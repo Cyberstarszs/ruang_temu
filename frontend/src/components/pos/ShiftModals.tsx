@@ -5,6 +5,20 @@ import { useShift } from '@/context/ShiftContext';
 import { useAuth } from '@/context/AuthContext';
 import { rupiah, formatDateTime, formatThousands, parseThousands } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Camera,
+  Check,
+  Coins,
+  Droplets,
+  Flame,
+  Image as ImageIcon,
+  Milk,
+  Snowflake,
+  Sparkles,
+} from 'lucide-react';
 import { api } from '@/lib/api';
 import {
   Select,
@@ -986,12 +1000,12 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
       : ['Setoran Tambahan Modal', 'Pengembalian Uang', 'Lain-lain'];
 
   const quickExpenseTemplates = [
-    { label: '🧊 Beli Es Batu', desc: 'Beli es batu kristal', cat: 'Bahan Baku Darurat', defaultAmount: 15000 },
-    { label: '💧 Air Galon', desc: 'Beli air galon isi ulang', cat: 'Bahan Baku Darurat', defaultAmount: 20000 },
-    { label: '🔥 Gas LPG', desc: 'Beli tabung gas LPG', cat: 'Operasional Toko', defaultAmount: 25000 },
-    { label: '🥛 Bahan Darurat', desc: 'Beli bahan baku darurat', cat: 'Bahan Baku Darurat', defaultAmount: 30000 },
-    { label: '🧹 Perlengkapan Toko', desc: 'Beli kantong plastik / tissue / kebersihan', cat: 'Operasional Toko', defaultAmount: 20000 },
-    { label: '🪙 Uang Pecahan Kasir', desc: 'Tukar uang receh kasir', cat: 'Kembalian Kasir', defaultAmount: 50000 },
+    { label: 'Beli Es Batu', icon: Snowflake, desc: 'Beli es batu kristal', cat: 'Bahan Baku Darurat', defaultAmount: 15000 },
+    { label: 'Air Galon', icon: Droplets, desc: 'Beli air galon isi ulang', cat: 'Bahan Baku Darurat', defaultAmount: 20000 },
+    { label: 'Gas LPG', icon: Flame, desc: 'Beli tabung gas LPG', cat: 'Operasional Toko', defaultAmount: 25000 },
+    { label: 'Bahan Darurat', icon: Milk, desc: 'Beli bahan baku darurat', cat: 'Bahan Baku Darurat', defaultAmount: 30000 },
+    { label: 'Perlengkapan Toko', icon: Sparkles, desc: 'Beli kantong plastik / tissue / kebersihan', cat: 'Operasional Toko', defaultAmount: 20000 },
+    { label: 'Uang Pecahan Kasir', icon: Coins, desc: 'Tukar uang receh kasir', cat: 'Kembalian Kasir', defaultAmount: 50000 },
   ];
 
   const handleApplyTemplate = (tpl: typeof quickExpenseTemplates[0]) => {
@@ -1126,9 +1140,13 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 borderRadius: '8px',
                 fontSize: '12.5px',
                 lineHeight: 1.4,
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '8px',
               }}
             >
-              ⚠️ Kasir belum membuka sesi sif. Harap buka sif terlebih dahulu agar pencatatan ini masuk ke rekap kas kasir.
+              <AlertTriangle size={15} style={{ flexShrink: 0, marginTop: '2px' }} />
+              <span>Kasir belum membuka sesi sif. Harap buka sif terlebih dahulu agar pencatatan ini masuk ke rekap kas kasir.</span>
             </div>
           )}
 
@@ -1160,9 +1178,14 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 background: type === 'CASH_OUT' ? '#ffffff' : 'transparent',
                 color: type === 'CASH_OUT' ? '#b91c1c' : '#64748b',
                 boxShadow: type === 'CASH_OUT' ? '0 1px 3px rgba(0, 0, 0, 0.1)' : 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
               }}
             >
-              💸 Kas Keluar (Pengeluaran)
+              <ArrowUpRight size={15} />
+              <span>Kas Keluar (Pengeluaran)</span>
             </button>
             <button
               type="button"
@@ -1181,9 +1204,14 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 background: type === 'CASH_IN' ? '#ffffff' : 'transparent',
                 color: type === 'CASH_IN' ? '#57695b' : '#64748b',
                 boxShadow: type === 'CASH_IN' ? '0 1px 3px rgba(0, 0, 0, 0.1)' : 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '6px',
               }}
             >
-              💰 Kas Masuk (Modal / Setor)
+              <ArrowDownLeft size={15} />
+              <span>Kas Masuk (Modal / Setor)</span>
             </button>
           </div>
 
@@ -1194,27 +1222,34 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 Pengeluaran Cepat Operasional:
               </span>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {quickExpenseTemplates.map((tpl) => (
-                  <button
-                    key={tpl.label}
-                    type="button"
-                    onClick={() => handleApplyTemplate(tpl)}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      border: '1px solid #e2e8f0',
-                      background: description === tpl.desc ? '#edf3ee' : '#ffffff',
-                      borderColor: description === tpl.desc ? '#57695b' : '#e2e8f0',
-                      color: description === tpl.desc ? '#57695b' : '#334155',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s',
-                    }}
-                  >
-                    {tpl.label}
-                  </button>
-                ))}
+                {quickExpenseTemplates.map((tpl) => {
+                  const TplIcon = tpl.icon;
+                  return (
+                    <button
+                      key={tpl.label}
+                      type="button"
+                      onClick={() => handleApplyTemplate(tpl)}
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #e2e8f0',
+                        background: description === tpl.desc ? '#edf3ee' : '#ffffff',
+                        borderColor: description === tpl.desc ? '#57695b' : '#e2e8f0',
+                        color: description === tpl.desc ? '#57695b' : '#334155',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        transition: 'all 0.15s',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <TplIcon size={13.5} />
+                      <span>{tpl.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1435,9 +1470,13 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                       fontSize: '12.5px',
                       fontWeight: 700,
                       cursor: cameraStarting ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
                     }}
                   >
-                    {cameraStarting ? 'Menyiapkan Kamera...' : '📸 Ambil Foto Nota'}
+                    {!cameraStarting && <Camera size={14} />}
+                    <span>{cameraStarting ? 'Menyiapkan Kamera...' : 'Ambil Foto Nota'}</span>
                   </button>
                 </div>
               </div>
@@ -1476,7 +1515,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                       gap: '6px',
                     }}
                   >
-                    <span>📷</span>
+                    <Camera size={15} />
                     <span>Foto Nota</span>
                   </button>
                   <button
@@ -1497,7 +1536,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                       gap: '6px',
                     }}
                   >
-                    <span>🖼️</span>
+                    <ImageIcon size={15} />
                     <span>Pilih Foto Nota</span>
                   </button>
                 </div>
@@ -1527,8 +1566,9 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                   }}
                 />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#15803d', display: 'block' }}>
-                    ✓ Bukti Nota Terlampir
+                  <span style={{ fontSize: '12px', fontWeight: 700, color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                    <Check size={14} strokeWidth={2.5} />
+                    <span>Bukti Nota Terlampir</span>
                   </span>
                   <span
                     style={{

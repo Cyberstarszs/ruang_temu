@@ -10,7 +10,7 @@ import {
   removePromoAndRetryOfflineOrder,
   deleteOfflineOrder,
 } from '@/lib/offlineQueue';
-import { api } from '@/lib/api';
+import { api, resolveApiOrigin } from '@/lib/api';
 
 interface OfflineSyncContextType {
   isOnline: boolean;
@@ -141,12 +141,13 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // Heartbeat ping every 20 seconds to confirm actual connectivity to local backend
+    // Heartbeat ping every 20 seconds to confirm actual connectivity to backend (same-origin via proxy/tunnel)
     const interval = setInterval(async () => {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4000);
-        const res = await fetch('http://localhost:5000/health', {
+        const healthUrl = `${resolveApiOrigin()}/health`;
+        const res = await fetch(healthUrl, {
           method: 'GET',
           signal: controller.signal,
         });

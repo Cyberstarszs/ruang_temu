@@ -3,10 +3,10 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev -H 0.0.0.0 -p 3000",
+    "dev": "next dev -H 0.0.0.0 -p 3003",
     "build": "next build",
-    "start": "next start -H 0.0.0.0 -p 3000",
-    "preview": "next start -H 0.0.0.0 -p 3000"
+    "start": "next start -H 0.0.0.0 -p 3003",
+    "preview": "next start -H 0.0.0.0 -p 3003"
   },
   "dependencies": {
     "@radix-ui/react-select": "^2.4.1",

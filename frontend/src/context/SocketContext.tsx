@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
+import { resolveSocketUrl } from '@/lib/socket';
 import { useAuth } from './AuthContext';
 
 interface SocketContextValue {
@@ -29,7 +30,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000';
+    const socketUrl = resolveSocketUrl();
     const instance = io(socketUrl, {
       transports: ['websocket', 'polling'],
       auth: { token },

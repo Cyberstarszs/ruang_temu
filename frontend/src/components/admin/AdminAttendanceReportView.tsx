@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { api } from '@/lib/api';
+import { api, resolveApiOrigin } from '@/lib/api';
 import { AttendanceRecord, StaffUser } from '@/types';
 import {
   Select,
@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/select';
 import { Download, Printer, RotateCcw, X, Camera } from 'lucide-react';
 
-const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/api\/v1\/?$/, '');
+const API_ORIGIN = resolveApiOrigin();
 
 function resolveAssetUrl(path: string | null | undefined): string {
   if (!path) return '';

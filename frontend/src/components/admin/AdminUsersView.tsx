@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo } from 'react';
-import { api } from '@/lib/api';
+import { api, resolveApiOrigin } from '@/lib/api';
 import { StaffUser, UserRole } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { FaceScanner, FaceCaptureResult } from '@/components/common/FaceScanner';
@@ -22,7 +22,7 @@ import {
   Camera,
 } from 'lucide-react';
 
-const API_ORIGIN = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/api\/v1\/?$/, '');
+const API_ORIGIN = resolveApiOrigin();
 
 function resolveFacePhotoUrl(path: string | null | undefined): string {
   if (!path) return '';

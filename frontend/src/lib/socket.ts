@@ -1,11 +1,30 @@
 import { io, Socket } from 'socket.io-client';
+import { resolveApiOrigin } from '@/lib/api';
 
 let socket: Socket | null = null;
 
+/** Resolve Socket.IO endpoint: uses NEXT_PUBLIC_SOCKET_URL, NEXT_PUBLIC_API_URL origin, local :5000 in HTTP dev, or same-origin HTTPS in production/tunnel. */
+export function resolveSocketUrl(): string {
+  const configuredSocket = (process.env.NEXT_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
+  if (configuredSocket) {
+    return configuredSocket;
+  }
+  const apiOrigin = resolveApiOrigin();
+  if (apiOrigin) {
+    return apiOrigin;
+  }
+  if (typeof window !== 'undefined') {
+    const isLocalHttp =
+      window.location.protocol === 'http:' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    return isLocalHttp ? `http://${window.location.hostname}:5000` : window.location.origin;
+  }
+  return 'http://localhost:5000';
+}
+
 export function getSocket(): Socket {
   if (!socket && typeof window !== 'undefined') {
-    const socketUrl = process.env.NEXT_PUBLIC_SOCKET_URL || 'http://localhost:5000';
-    socket = io(socketUrl, {
+    socket = io(resolveSocketUrl(), {
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
       reconnectionDelay: 2000,

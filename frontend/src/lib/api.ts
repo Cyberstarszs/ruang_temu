@@ -1,4 +1,22 @@
-const API_BASE = '/api/v1';
+/** Normalize configured NEXT_PUBLIC_API_URL (accepts origin or .../api/v1) or fall back to same-origin /api/v1 proxy. */
+export function resolveApiBase(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  if (!configured) {
+    return '/api/v1';
+  }
+  return configured.endsWith('/api/v1') ? configured : `${configured}/api/v1`;
+}
+
+/** Return API origin without /api/v1 suffix (empty string when using same-origin proxy). */
+export function resolveApiOrigin(): string {
+  const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  if (!configured) {
+    return '';
+  }
+  return configured.replace(/\/api\/v1$/, '');
+}
+
+const API_BASE = resolveApiBase();
 
 export class ApiError extends Error {
   statusCode: number;
