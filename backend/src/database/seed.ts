@@ -296,9 +296,9 @@ export async function runSeed() {
       const iid = ingMap[r.ing];
       if (pid && iid) {
         await client.query(`
-          INSERT INTO product_recipes (product_id, ingredient_id, quantity, is_packaging_only)
-          VALUES ($1, $2, $3, $4)
-          ON CONFLICT (product_id, ingredient_id) DO NOTHING;
+          INSERT INTO product_recipes (product_id, variant_id, ingredient_id, quantity, is_packaging_only)
+          VALUES ($1, NULL, $2, $3, $4)
+          ON CONFLICT (product_id, ingredient_id) WHERE variant_id IS NULL DO NOTHING;
         `, [pid, iid, r.qty, r.pack]);
       }
     }
