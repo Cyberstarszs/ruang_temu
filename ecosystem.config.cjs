@@ -21,7 +21,7 @@ module.exports = {
       name: 'ruang-temu-frontend',
       cwd: './frontend',
       script: './node_modules/next/dist/bin/next',
-      args: 'start -H 127.0.0.1 -p 3000',
+      args: 'start -H 127.0.0.1 -p 3003',
       exec_mode: 'fork',
       instances: 1,
       autorestart: true,
