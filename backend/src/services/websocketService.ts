@@ -4,9 +4,22 @@ import { Server as HttpServer } from 'http';
 let io: SocketIOServer | null = null;
 
 export function initializeWebSocket(httpServer: HttpServer, frontendUrl: string): SocketIOServer {
+  const configuredOrigins = (frontendUrl || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const corsOrigin =
+    configuredOrigins.length === 0
+      ? '*'
+      : [
+          'http://localhost:3000',
+          'http://127.0.0.1:3000',
+          ...configuredOrigins,
+        ];
+
   io = new SocketIOServer(httpServer, {
     cors: {
-      origin: frontendUrl || '*',
+      origin: corsOrigin,
       methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE'],
       credentials: true,
     },

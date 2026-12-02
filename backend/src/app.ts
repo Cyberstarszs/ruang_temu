@@ -27,16 +27,21 @@ export function createApp(): Application {
   const app = express();
 
   // Security & Hardening
+  app.set('trust proxy', 1); // Respect X-Forwarded-For behind Cloudflare Tunnel / reverse proxy
   app.disable('x-powered-by');
   app.use(helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
   }));
 
-  // Safe CORS with allowed origins
+  // Safe CORS with allowed origins (supports comma-separated FRONTEND_URL)
+  const envOrigins = (process.env.FRONTEND_URL || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   const allowedOrigins = [
     'http://localhost:3000',
     'http://127.0.0.1:3000',
-    ...(process.env.FRONTEND_URL ? [process.env.FRONTEND_URL] : []),
+    ...envOrigins,
   ];
 
   app.use(cors({
