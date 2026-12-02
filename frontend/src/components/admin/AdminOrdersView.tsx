@@ -572,7 +572,7 @@ export function AdminOrdersView() {
           <DateRangePicker
             value={dateRange}
             onChange={(r) => setDateRange(r)}
-            placeholder="Pilih Tanggal..."
+            placeholder="Tanggal"
             align="right"
             showApplyButton={false}
           />
@@ -904,7 +904,7 @@ export function AdminOrdersView() {
           <div style={{ width: '180px' }}>
             <Select value={paymentFilter} onValueChange={setPaymentFilter}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Metode Pembayaran" />
+                <SelectValue placeholder="Metode" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Pembayaran</SelectItem>
@@ -920,7 +920,7 @@ export function AdminOrdersView() {
           <div style={{ width: '180px' }}>
             <Select value={cashierFilter} onValueChange={setCashierFilter}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Semua Kasir" />
+                <SelectValue placeholder="Kasir" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Kasir ({cashierList.length})</SelectItem>
@@ -951,7 +951,7 @@ export function AdminOrdersView() {
             <Search size={13} color="#71717a" />
             <input
               type="text"
-              placeholder="Cari order, meja, kasir..."
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -2158,7 +2158,7 @@ export function AdminOrdersView() {
                 </label>
                 <Select value={voidReason} onValueChange={setVoidReason}>
                   <SelectTrigger style={{ width: '100%', height: '38px', background: '#ffffff', borderRadius: '7px', border: '1px solid #d1d5db' }}>
-                    <SelectValue placeholder="Pilih Alasan Pembatalan" />
+                    <SelectValue placeholder="Alasan" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Kesalahan Pesanan Pelanggan">Kesalahan Pesanan Pelanggan</SelectItem>

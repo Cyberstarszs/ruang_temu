@@ -616,7 +616,7 @@ export function AdminPurchasingView() {
             <div style={{ width: '175px' }}>
               <Select value={filterPoStatus} onValueChange={(val) => setFilterPoStatus(val as any)}>
                 <SelectTrigger style={{ height: '30px', background: '#ffffff', fontSize: '11.5px' }}>
-                  <SelectValue placeholder="Semua Status PO" />
+                  <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="ALL">Semua Status PO</SelectItem>
@@ -646,7 +646,7 @@ export function AdminPurchasingView() {
             <Search size={13} color="#64746b" />
             <input
               type="text"
-              placeholder={activeTab === 'PO' ? 'Cari no. PO atau supplier...' : 'Cari nama, telp, alamat...'}
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -1446,8 +1446,8 @@ export function AdminPurchasingView() {
                   options={supplierOptions}
                   value={poSupplierId}
                   onChange={setPoSupplierId}
-                  placeholder="Pilih atau cari supplier..."
-                  searchPlaceholder="Ketik nama, telepon, atau syarat bayar supplier..."
+                  placeholder="Supplier"
+                  searchPlaceholder="Cari"
                   emptyMessage="Supplier tidak ditemukan."
                 />
               </div>
@@ -1533,8 +1533,8 @@ export function AdminPurchasingView() {
                                 }
                                 setPoItems(newItems);
                               }}
-                              placeholder="Cari & pilih bahan..."
-                              searchPlaceholder="Ketik nama bahan atau kode..."
+                              placeholder="Bahan"
+                              searchPlaceholder="Cari"
                               emptyMessage="Bahan tidak ditemukan."
                             />
 
@@ -1596,7 +1596,7 @@ export function AdminPurchasingView() {
 
                             <NumberInput
                               allowDecimal
-                              placeholder="Harga Satuan"
+                              placeholder="Harga"
                               value={item.unitCost}
                               onChange={(e) => {
                                 const newItems = [...poItems];
@@ -1682,7 +1682,7 @@ export function AdminPurchasingView() {
                 </label>
                 <input
                   type="text"
-                  placeholder="Contoh: Pengiriman paling lambat besok sore..."
+                  placeholder="Catatan"
                   value={poNotes}
                   onChange={(e) => setPoNotes(e.target.value)}
                   style={{
@@ -1809,7 +1809,7 @@ export function AdminPurchasingView() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: PT Kopi Nusantara"
+                    placeholder="Nama"
                     value={supName}
                     onChange={(e) => setSupName(e.target.value)}
                     style={{
@@ -1830,7 +1830,7 @@ export function AdminPurchasingView() {
                   <input
                     type="text"
                     required
-                    placeholder="08123456789"
+                    placeholder="Telepon"
                     value={supPhone}
                     onChange={(e) => setSupPhone(e.target.value)}
                     style={{
@@ -1852,7 +1852,7 @@ export function AdminPurchasingView() {
                   </label>
                   <input
                     type="email"
-                    placeholder="sales@kopinusantara.id"
+                    placeholder="Email"
                     value={supEmail}
                     onChange={(e) => setSupEmail(e.target.value)}
                     style={{
@@ -1872,7 +1872,7 @@ export function AdminPurchasingView() {
                   </label>
                   <Select value={supTerms} onValueChange={setSupTerms}>
                     <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                      <SelectValue placeholder="Pilih Syarat Bayar" />
+                      <SelectValue placeholder="Syarat" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CASH">CASH (Tunai)</SelectItem>
@@ -1890,7 +1890,7 @@ export function AdminPurchasingView() {
                 </label>
                 <input
                   type="text"
-                  placeholder="Jl. Merdeka No. 45, Jakarta"
+                  placeholder="Alamat"
                   value={supAddress}
                   onChange={(e) => setSupAddress(e.target.value)}
                   style={{
@@ -2019,7 +2019,7 @@ export function AdminPurchasingView() {
                 </label>
                 <Select value={payMethod} onValueChange={(v) => setPayMethod(v as any)}>
                   <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                    <SelectValue placeholder="Pilih Metode Bayar" />
+                    <SelectValue placeholder="Metode" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="BANK_TRANSFER">Transfer Bank / Rekening Usaha</SelectItem>
@@ -2063,7 +2063,7 @@ export function AdminPurchasingView() {
                 </label>
                 <input
                   type="text"
-                  placeholder="Contoh: Transfer BCA No. Ref 882190"
+                  placeholder="Referensi"
                   value={payNotes}
                   onChange={(e) => setPayNotes(e.target.value)}
                   style={{

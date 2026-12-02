@@ -301,7 +301,7 @@ export function ProductCustomizationModal({
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Cth: es sedikit, tidak pedas, pisah saus..."
+              placeholder="Catatan"
               maxLength={80}
               style={{
                 width: '100%',

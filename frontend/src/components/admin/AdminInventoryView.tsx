@@ -633,7 +633,7 @@ export function AdminInventoryView() {
           <div style={{ width: '140px' }}>
             <Select value={filterUnit} onValueChange={setFilterUnit}>
               <SelectTrigger style={{ height: '30px', background: '#ffffff', fontSize: '11.5px' }}>
-                <SelectValue placeholder="Semua Satuan" />
+                <SelectValue placeholder="Satuan" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Satuan</SelectItem>
@@ -661,7 +661,7 @@ export function AdminInventoryView() {
             <Search size={13} color="#64746b" />
             <input
               type="text"
-              placeholder="Cari kode atau nama..."
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -1078,7 +1078,7 @@ export function AdminInventoryView() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: Kopi House Blend"
+                    placeholder="Nama"
                     value={ingName}
                     onChange={(e) => setIngName(e.target.value)}
                     style={{
@@ -1101,7 +1101,7 @@ export function AdminInventoryView() {
                   </label>
                   <Select value={ingUsageUnit} onValueChange={(val) => handleUsageUnitChange(val as any)}>
                     <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                      <SelectValue placeholder="Pilih Satuan" />
+                      <SelectValue placeholder="Satuan" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="gram">gram (gr)</SelectItem>
@@ -1118,7 +1118,7 @@ export function AdminInventoryView() {
                   <input
                     type="text"
                     required
-                    placeholder="kg, liter, pack"
+                    placeholder="Satuan"
                     value={ingPurchaseUnit}
                     onChange={(e) => setIngPurchaseUnit(e.target.value)}
                     style={{
@@ -1170,7 +1170,7 @@ export function AdminInventoryView() {
                     Harga Beli per {ingPurchaseUnit || 'Satuan'} (Rp)
                   </label>
                   <NumberInput
-                    placeholder="Contoh: 150.000"
+                    placeholder="Harga"
                     value={ingPurchasePrice}
                     onChange={(e) => handlePurchasePriceChange(e.target.value)}
                     style={{
@@ -1408,7 +1408,7 @@ export function AdminInventoryView() {
                 <Search size={13} color="#64746b" />
                 <input
                   type="text"
-                  placeholder="Cari bahan..."
+                  placeholder="Cari"
                   value={opnameSearch}
                   onChange={(e) => setOpnameSearch(e.target.value)}
                   style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11.5px', width: '100%' }}
@@ -1479,7 +1479,7 @@ export function AdminInventoryView() {
                           <td style={{ padding: '8px' }}>
                             <input
                               type="text"
-                              placeholder="Alasan..."
+                              placeholder="Alasan"
                               value={opnameNotes[ing.id] ?? ''}
                               onChange={(e) => setOpnameNotes({ ...opnameNotes, [ing.id]: e.target.value })}
                               style={{
@@ -1624,8 +1624,8 @@ export function AdminInventoryView() {
                   options={ingredientOptions}
                   value={wasteIngredientId}
                   onChange={setWasteIngredientId}
-                  placeholder="Pilih atau cari bahan baku..."
-                  searchPlaceholder="Ketik nama bahan atau kode..."
+                  placeholder="Bahan"
+                  searchPlaceholder="Cari"
                   emptyMessage="Bahan baku tidak ditemukan."
                 />
               </div>
@@ -1637,7 +1637,7 @@ export function AdminInventoryView() {
                 <NumberInput
                   allowDecimal
                   required
-                  placeholder="Contoh: 250"
+                  placeholder="Jumlah"
                   value={wasteQuantity}
                   onChange={(e) => setWasteQuantity(e.target.value)}
                   style={{
@@ -1662,7 +1662,7 @@ export function AdminInventoryView() {
                 </label>
                 <Select value={wasteReason} onValueChange={setWasteReason}>
                   <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                    <SelectValue placeholder="Pilih Alasan Limbah" />
+                    <SelectValue placeholder="Alasan" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Kedaluwarsa / Rusak">Kedaluwarsa / Rusak</SelectItem>

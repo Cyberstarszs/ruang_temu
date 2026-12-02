@@ -43,6 +43,8 @@ interface CartSidebarProps {
   onSetTakeawayName: (name: string) => void;
   onOpenPayment: () => void;
   onOpenSplitBill: () => void;
+  tableWarningNonce?: number;
+  onTriggerTableWarning?: () => void;
   onValidatePromo: (code: string) => Promise<void>;
   onClearPromo?: () => void;
   promoError?: string;
@@ -73,6 +75,8 @@ export function CartSidebar({
   onSetTakeawayName,
   onOpenPayment,
   onOpenSplitBill,
+  tableWarningNonce = 0,
+  onTriggerTableWarning,
   onValidatePromo,
   onClearPromo,
   promoError,
@@ -87,6 +91,22 @@ export function CartSidebar({
   const [showPromoBox, setShowPromoBox] = useState(false);
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFeeDetails, setShowFeeDetails] = useState(false);
+  const [tableAttentionActive, setTableAttentionActive] = useState(false);
+
+  const isTableMissing = orderType === 'DINE_IN' && !selectedTable?.number?.trim();
+  const showTableWarning = isTableMissing && tableAttentionActive;
+
+  useEffect(() => {
+    if (tableWarningNonce > 0 && isTableMissing) {
+      setTableAttentionActive(true);
+    }
+  }, [tableWarningNonce, isTableMissing]);
+
+  useEffect(() => {
+    if (!isTableMissing) {
+      setTableAttentionActive(false);
+    }
+  }, [isTableMissing]);
 
   useEffect(() => {
     setPromoInput(promoCode);
@@ -358,18 +378,31 @@ export function CartSidebar({
                         e.preventDefault();
                       }
                     }}
-                    placeholder="No. Meja (angka)..."
-                    title="Ketik nomor meja (hanya angka)"
+                    placeholder="Meja"
+                    title="Masukkan nomor meja untuk pesanan Dine In"
+                    aria-invalid={showTableWarning}
                     style={{
                       width: '100%',
                       height: '30px',
                       padding: '0 24px 0 26px',
                       borderRadius: '6px',
-                      border: selectedTable?.number ? '1.5px solid #57695b' : '1px solid #d1cfc7',
+                      border: selectedTable?.number
+                        ? '1.5px solid #57695b'
+                        : showTableWarning
+                        ? '1.5px solid #e11d48'
+                        : '1px solid #d1cfc7',
                       fontSize: '12px',
                       fontWeight: selectedTable?.number ? 700 : 500,
-                      backgroundColor: selectedTable?.number ? '#f3f6f3' : '#ffffff',
+                      backgroundColor: selectedTable?.number
+                        ? '#f3f6f3'
+                        : showTableWarning
+                        ? '#fff5f5'
+                        : '#ffffff',
                       color: selectedTable?.number ? '#57695b' : '#1f2937',
+                      boxShadow: showTableWarning
+                        ? '0 0 0 3px rgba(225, 29, 72, 0.12)'
+                        : 'none',
+                      transition: 'all 0.15s ease',
                       outline: 'none',
                     }}
                   />
@@ -379,7 +412,11 @@ export function CartSidebar({
                       left: '8px',
                       top: '50%',
                       transform: 'translateY(-50%)',
-                      color: selectedTable?.number ? '#57695b' : '#9ca3af',
+                      color: selectedTable?.number
+                        ? '#57695b'
+                        : showTableWarning
+                        ? '#e11d48'
+                        : '#9ca3af',
                       pointerEvents: 'none',
                       display: 'flex',
                       alignItems: 'center',
@@ -415,7 +452,7 @@ export function CartSidebar({
                   type="text"
                   value={takeawayName}
                   onChange={(e) => onSetTakeawayName(e.target.value)}
-                  placeholder="Nama Pemesan..."
+                  placeholder="Pemesan"
                   style={{
                     width: '100%',
                     height: '30px',
@@ -462,6 +499,22 @@ export function CartSidebar({
               <ChevronRight size={12} color={customer ? '#57695b' : '#9ca3af'} />
             </button>
           </div>
+
+          {/* Subtle helper notice only when cashier forgets & clicks Pay */}
+          {showTableWarning && (
+            <div
+              role="alert"
+              style={{
+                color: '#e11d48',
+                fontSize: '11px',
+                fontWeight: 600,
+                paddingLeft: '2px',
+                lineHeight: 1.25,
+              }}
+            >
+              Mohon isi nomor meja terlebih dahulu
+            </div>
+          )}
         </div>
 
         {/* 3. HERO SECTION: SCROLLABLE CART ITEMS LIST (ROOMY & LEGIBLE) */}
@@ -847,7 +900,7 @@ export function CartSidebar({
                   type="text"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                  placeholder="KODE PROMO..."
+                  placeholder="Promo"
                   style={{
                     flex: 1,
                     height: '32px',
@@ -931,7 +984,7 @@ export function CartSidebar({
                   type="text"
                   value={orderNote}
                   onChange={(e) => onSetOrderNote(e.target.value)}
-                  placeholder="Catatan ke koki / barista..."
+                  placeholder="Catatan"
                   style={{
                     flex: 1,
                     height: '32px',
@@ -1134,7 +1187,13 @@ export function CartSidebar({
             <button
               type="button"
               disabled={cart.length === 0}
-              onClick={onOpenSplitBill}
+              onClick={() => {
+                if (isTableMissing) {
+                  onTriggerTableWarning?.();
+                  return;
+                }
+                onOpenSplitBill();
+              }}
               title="Pisah tagihan sama rata (Split Bill)"
               style={{
                 width: '36px',
@@ -1156,28 +1215,34 @@ export function CartSidebar({
             {(() => {
               const isTableNeeded = orderType === 'DINE_IN' && !selectedTable?.number?.trim();
               const isCartEmpty = cart.length === 0;
-              const isDisabled = isCartEmpty || isTableNeeded;
 
               return (
                 <button
                   type="button"
-                  disabled={isDisabled}
-                  onClick={onOpenPayment}
+                  disabled={isCartEmpty}
+                  onClick={() => {
+                    if (isTableNeeded) {
+                      onTriggerTableWarning?.();
+                      onOpenPayment();
+                      return;
+                    }
+                    onOpenPayment();
+                  }}
                   style={{
                     flex: 1,
                     height: '38px',
                     borderRadius: '8px',
-                    backgroundColor: isDisabled ? '#f3f4f6' : '#57695b',
-                    color: isDisabled ? '#4b5563' : '#ffffff',
-                    border: isDisabled ? '1.5px dashed #cbd5e1' : 'none',
+                    backgroundColor: isCartEmpty ? '#f3f4f6' : '#57695b',
+                    color: isCartEmpty ? '#4b5563' : '#ffffff',
+                    border: isCartEmpty ? '1.5px dashed #cbd5e1' : 'none',
                     fontWeight: 700,
                     fontSize: '12.5px',
-                    cursor: isDisabled ? 'not-allowed' : 'pointer',
+                    cursor: isCartEmpty ? 'not-allowed' : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '6px',
-                    boxShadow: !isDisabled ? '0 2px 6px rgba(87, 105, 91, 0.25)' : 'none',
+                    boxShadow: !isCartEmpty ? '0 2px 6px rgba(87, 105, 91, 0.25)' : 'none',
                     transition: 'all 0.15s ease',
                   }}
                 >
@@ -1185,8 +1250,6 @@ export function CartSidebar({
                   <span>
                     {isCartEmpty
                       ? 'Pilih Menu Terlebih Dahulu'
-                      : isTableNeeded
-                      ? 'Masukkan Nomor Meja (Angka)'
                       : `Bayar ${rupiah(grandTotal)} (F4)`}
                   </span>
                 </button>

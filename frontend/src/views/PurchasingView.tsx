@@ -399,7 +399,7 @@ export const PurchasingView: React.FC<PurchasingViewProps> = ({ onNotify }) => {
                           type="number"
                           min="100"
                           step="500"
-                          placeholder="Harga Satuan"
+                          placeholder="Harga"
                           value={item.unitPrice}
                           onChange={(e) => handleUpdateItemLine(idx, 'unitPrice', Number(e.target.value))}
                           className="w-28 bg-[#1c1e24] border border-[#2e313b] rounded-lg px-2 py-1.5 text-xs text-white font-mono text-right"
@@ -421,7 +421,7 @@ export const PurchasingView: React.FC<PurchasingViewProps> = ({ onNotify }) => {
                   <label className="block text-xs font-semibold text-zinc-300 mb-1">Catatan PO (Opsional):</label>
                   <input
                     type="text"
-                    placeholder="Contoh: Pengiriman sebelum hari Jumat"
+                    placeholder="Catatan"
                     value={poNotes}
                     onChange={(e) => setPoNotes(e.target.value)}
                     className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -462,7 +462,7 @@ export const PurchasingView: React.FC<PurchasingViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nama Usaha / PT / Supplier:</label>
                 <input
                   type="text"
-                  placeholder="Contoh: PT Sumber Biji Kopi Nusantara"
+                  placeholder="Supplier"
                   value={supplierName}
                   onChange={(e) => setSupplierName(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -475,7 +475,7 @@ export const PurchasingView: React.FC<PurchasingViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nama Kontak PIC:</label>
                 <input
                   type="text"
-                  placeholder="Contoh: Budi Santoso"
+                  placeholder="PIC"
                   value={supplierContact}
                   onChange={(e) => setSupplierContact(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -486,7 +486,7 @@ export const PurchasingView: React.FC<PurchasingViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nomor Telepon / WhatsApp:</label>
                 <input
                   type="tel"
-                  placeholder="Contoh: 081234567890"
+                  placeholder="WhatsApp"
                   value={supplierPhone}
                   onChange={(e) => setSupplierPhone(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -497,7 +497,7 @@ export const PurchasingView: React.FC<PurchasingViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Alamat Supplier:</label>
                 <textarea
                   rows={2}
-                  placeholder="Alamat kantor / gudang supplier..."
+                  placeholder="Alamat"
                   value={supplierAddress}
                   onChange={(e) => setSupplierAddress(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"

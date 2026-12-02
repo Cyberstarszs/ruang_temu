@@ -896,7 +896,7 @@ export function AdminProductsView() {
           <div style={{ width: '180px' }}>
             <Select value={availabilityFilter} onValueChange={(val) => setAvailabilityFilter(val as any)}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Semua Ketersediaan" />
+                <SelectValue placeholder="Stok" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Ketersediaan</SelectItem>
@@ -910,7 +910,7 @@ export function AdminProductsView() {
           <div style={{ width: '185px' }}>
             <Select value={recipeFilter} onValueChange={(val) => setRecipeFilter(val as any)}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Semua Resep" />
+                <SelectValue placeholder="Resep" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Resep</SelectItem>
@@ -924,7 +924,7 @@ export function AdminProductsView() {
           <div style={{ width: '175px' }}>
             <Select value={stationFilter} onValueChange={(val) => setStationFilter(val as any)}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Semua Station" />
+                <SelectValue placeholder="Station" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Station</SelectItem>
@@ -953,7 +953,7 @@ export function AdminProductsView() {
             <Search size={13} color="#71717a" />
             <input
               type="text"
-              placeholder="Cari nama menu, SKU..."
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -1801,7 +1801,7 @@ export function AdminProductsView() {
                         >
                           <input
                             type="text"
-                            placeholder="Nama varian (cth: Besar 16oz / Jumbo)"
+                            placeholder="Varian"
                             value={variantFormName}
                             onChange={(e) => setVariantFormName(e.target.value)}
                             maxLength={60}
@@ -1820,7 +1820,7 @@ export function AdminProductsView() {
                           />
                           <div style={{ width: '130px' }}>
                             <NumberInput
-                              placeholder="Harga jual (Rp)"
+                              placeholder="Harga"
                               min={0}
                               value={variantFormPrice}
                               onValueChange={(val) => setVariantFormPrice(val)}
@@ -2053,7 +2053,7 @@ export function AdminProductsView() {
                     <Search size={13} color="#71717a" style={{ flexShrink: 0 }} />
                     <input
                       type="text"
-                      placeholder="Pilih bahan baku..."
+                      placeholder="Bahan"
                       value={ingredientSearch}
                       onFocus={() => setIsIngredientDropdownOpen(true)}
                       onChange={(e) => {
@@ -2638,7 +2638,7 @@ export function AdminProductsView() {
                   <input
                     type="text"
                     required
-                    placeholder="Nama menu..."
+                    placeholder="Nama"
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
                     style={{
@@ -2665,7 +2665,7 @@ export function AdminProductsView() {
                         type="text"
                         autoFocus
                         maxLength={50}
-                        placeholder="Kategori baru..."
+                        placeholder="Kategori"
                         value={newCategoryName}
                         onChange={(e) => setNewCategoryName(e.target.value)}
                         onKeyDown={(e) => {
@@ -2740,7 +2740,7 @@ export function AdminProductsView() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <Select value={formCategory} onValueChange={handleCategoryChange}>
                           <SelectTrigger style={{ width: '100%', height: '34px', background: '#ffffff', borderRadius: '6px', border: '1px solid #d1d5db' }}>
-                            <SelectValue placeholder="Pilih Kategori" />
+                            <SelectValue placeholder="Kategori" />
                           </SelectTrigger>
                           <SelectContent>
                             {availableCategories.map((cat) => (
@@ -2789,7 +2789,7 @@ export function AdminProductsView() {
                   </label>
                   <NumberInput
                     required
-                    placeholder="cth: 25.000"
+                    placeholder="Harga"
                     value={formPrice}
                     onChange={(e) => setFormPrice(e.target.value)}
                     style={{
@@ -2818,7 +2818,7 @@ export function AdminProductsView() {
                 </div>
                 <Select value={formPrintTarget} onValueChange={(val) => setFormPrintTarget(val as any)}>
                   <SelectTrigger style={{ width: '100%', height: '34px', background: '#ffffff', borderRadius: '6px', border: '1px solid #d1d5db' }}>
-                    <SelectValue placeholder="Pilih Station" />
+                    <SelectValue placeholder="Station" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="BAR_PRINTER">Bar (Minuman)</SelectItem>

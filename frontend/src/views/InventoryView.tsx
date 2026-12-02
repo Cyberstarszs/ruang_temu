@@ -251,7 +251,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onNotify }) => {
                   type="number"
                   step="0.01"
                   min="0.01"
-                  placeholder={`Contoh: 50 ${wastageItem.unit}`}
+                  placeholder="Jumlah"
                   value={wastageQty}
                   onChange={(e) => setWastageQty(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-rose-400 font-mono"
@@ -318,7 +318,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({ onNotify }) => {
                     <div className="flex items-center gap-2">
                       <input
                         type="number"
-                        placeholder="Hitung riil"
+                        placeholder="Jumlah"
                         value={stocktakeCounts[it.id] ?? ''}
                         onChange={(e) =>
                           setStocktakeCounts({ ...stocktakeCounts, [it.id]: e.target.value })

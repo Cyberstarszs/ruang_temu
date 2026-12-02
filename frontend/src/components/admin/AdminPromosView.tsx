@@ -448,7 +448,7 @@ export function AdminPromosView() {
             <Search size={14} color="#71717a" style={{ flexShrink: 0 }} />
             <input
               type="text"
-              placeholder="Cari kode atau nama promo..."
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -898,7 +898,7 @@ export function AdminPromosView() {
                   <input
                     type="text"
                     required
-                    placeholder="TEMUKOPI"
+                    placeholder="Kode"
                     value={code}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
                     style={{
@@ -921,7 +921,7 @@ export function AdminPromosView() {
                   <input
                     type="text"
                     required
-                    placeholder="Contoh: Diskon Ngopi Santai 20%"
+                    placeholder="Nama"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     style={{
@@ -944,7 +944,7 @@ export function AdminPromosView() {
                   </label>
                   <Select value={discountType} onValueChange={(val) => setDiscountType(val as any)}>
                     <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                      <SelectValue placeholder="Pilih Jenis Diskon" />
+                      <SelectValue placeholder="Jenis" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="PERCENT">Persentase (%)</SelectItem>
@@ -959,7 +959,7 @@ export function AdminPromosView() {
                   </label>
                   <NumberInput
                     required
-                    placeholder={discountType === 'PERCENT' ? '20' : '15.000'}
+                    placeholder="Nilai"
                     value={discountValue}
                     onChange={(e) => setDiscountValue(e.target.value)}
                     style={{
@@ -982,7 +982,7 @@ export function AdminPromosView() {
                     Minimal Belanja (Rp)
                   </label>
                   <NumberInput
-                    placeholder="0 (Tanpa Minimum)"
+                    placeholder="0"
                     value={minSpend}
                     onChange={(e) => setMinSpend(e.target.value)}
                     style={{
@@ -1002,7 +1002,7 @@ export function AdminPromosView() {
                   </label>
                   <NumberInput
                     disabled={discountType === 'FIXED_AMOUNT'}
-                    placeholder={discountType === 'PERCENT' ? 'Kosongkan jika bebas' : '-'}
+                    placeholder={discountType === 'PERCENT' ? 'Maksimal' : '-'}
                     value={discountType === 'PERCENT' ? maxDiscount : ''}
                     onChange={(e) => setMaxDiscount(e.target.value)}
                     style={{
@@ -1025,7 +1025,7 @@ export function AdminPromosView() {
                     Batas Kuota
                   </label>
                   <NumberInput
-                    placeholder="∞ (Bebas)"
+                    placeholder="∞"
                     value={quota}
                     onChange={(e) => setQuota(e.target.value)}
                     style={{
@@ -1046,7 +1046,7 @@ export function AdminPromosView() {
                   <DatePicker
                     value={startDate}
                     onChange={(val) => setStartDate(val)}
-                    placeholder="Pilih tanggal mulai..."
+                    placeholder="Mulai"
                     fullWidth
                     position="top"
                     align="left"
@@ -1060,7 +1060,7 @@ export function AdminPromosView() {
                   <DatePicker
                     value={endDate}
                     onChange={(val) => setEndDate(val)}
-                    placeholder="Pilih tanggal selesai..."
+                    placeholder="Selesai"
                     fullWidth
                     position="top"
                     align="right"

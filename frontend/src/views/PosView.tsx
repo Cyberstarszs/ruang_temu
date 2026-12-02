@@ -315,7 +315,7 @@ export const PosView: React.FC<PosViewProps> = ({ currentShift, onOpenShift, onN
               <Search size={18} className="absolute left-3.5 top-2.5 text-zinc-400" />
               <input
                 type="text"
-                placeholder="Cari menu kopi, makanan, camilan..."
+                placeholder="Cari"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-[#1e2026] border border-[#2e313c] rounded-xl pl-10 pr-4 py-2 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-[#c59a68]"
@@ -466,7 +466,7 @@ export const PosView: React.FC<PosViewProps> = ({ currentShift, onOpenShift, onN
                 </label>
                 <input
                   type="text"
-                  placeholder="Misal: Meja 12"
+                  placeholder="Meja"
                   value={tableNumberFallback}
                   onChange={(e) => setTableNumberFallback(e.target.value)}
                   className="w-full bg-[#1e2026] border border-[#2e313c] rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -479,7 +479,7 @@ export const PosView: React.FC<PosViewProps> = ({ currentShift, onOpenShift, onN
           <div>
             <input
               type="text"
-              placeholder="Nama Pelanggan (Opsional)"
+              placeholder="Pelanggan"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
               className="w-full bg-[#1e2026] border border-[#2e313c] rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#c59a68]"
@@ -568,7 +568,7 @@ export const PosView: React.FC<PosViewProps> = ({ currentShift, onOpenShift, onN
           <div className="flex items-center gap-1.5">
             <input
               type="text"
-              placeholder="Kode Kupon Promo..."
+              placeholder="Promo"
               value={promoCode}
               onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
               className="flex-1 bg-[#1e2026] border border-[#2e313c] rounded-xl px-3 py-1.5 text-xs text-white font-mono uppercase focus:outline-none focus:border-[#c59a68]"

@@ -309,7 +309,7 @@ export const CustomerMenuView: React.FC = () => {
                       </label>
                       <input
                         type="text"
-                        placeholder="Contoh: 05"
+                        placeholder="Meja"
                         value={tableNumber}
                         onChange={(e) => setTableNumber(e.target.value.toUpperCase())}
                         className="w-full bg-[#1b1c23] border border-[#2e313c] rounded-xl px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-[#c59a68]"
@@ -322,7 +322,7 @@ export const CustomerMenuView: React.FC = () => {
                       </label>
                       <input
                         type="text"
-                        placeholder="Nama Anda"
+                        placeholder="Nama"
                         value={customerName}
                         onChange={(e) => setCustomerName(e.target.value)}
                         className="w-full bg-[#1b1c23] border border-[#2e313c] rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-[#c59a68]"
@@ -333,7 +333,7 @@ export const CustomerMenuView: React.FC = () => {
                   <div>
                     <input
                       type="tel"
-                      placeholder="No. WhatsApp (Opsional untuk status pesanan)"
+                      placeholder="WhatsApp"
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
                       className="w-full bg-[#1b1c23] border border-[#2e313c] rounded-xl px-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#c59a68]"

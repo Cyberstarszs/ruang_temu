@@ -549,7 +549,7 @@ export function AdminUsersView() {
           <Search size={15} color="#8b968f" style={{ position: 'absolute', left: '12px' }} />
           <input
             type="text"
-            placeholder="Cari nama atau username staf..."
+            placeholder="Cari"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             style={{
@@ -665,7 +665,7 @@ export function AdminUsersView() {
           <div style={{ width: '170px' }}>
             <Select value={statusFilter} onValueChange={(val) => setStatusFilter(val as any)}>
               <SelectTrigger style={{ height: '34px', background: '#ffffff', fontSize: '12px' }}>
-                <SelectValue placeholder="Semua Status" />
+                <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Status ({totalCount})</SelectItem>
@@ -1244,7 +1244,7 @@ export function AdminUsersView() {
                 <input
                   type="text"
                   required
-                  placeholder="Nama staf"
+                  placeholder="Nama"
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   style={{
@@ -1267,7 +1267,7 @@ export function AdminUsersView() {
                   <input
                     type="text"
                     required
-                    placeholder="username"
+                    placeholder="Username"
                     value={editUsername}
                     onChange={(e) => setEditUsername(e.target.value)}
                     style={{
@@ -1288,7 +1288,7 @@ export function AdminUsersView() {
                   </label>
                   <Select value={editRole} onValueChange={(val) => setEditRole(val as any)}>
                     <SelectTrigger style={{ width: '100%', height: '38px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                      <SelectValue placeholder="Pilih Role" />
+                      <SelectValue placeholder="Role" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="EMPLOYEE">Karyawan (Absensi)</SelectItem>
@@ -1391,7 +1391,7 @@ export function AdminUsersView() {
                     <input
                       type="password"
                       maxLength={6}
-                      placeholder="Masukkan 4-6 digit PIN baru"
+                      placeholder="PIN"
                       value={editPinCode}
                       onChange={(e) => setEditPinCode(e.target.value.replace(/\D/g, ''))}
                       style={{
@@ -1436,7 +1436,7 @@ export function AdminUsersView() {
                 </label>
                 <input
                   type="password"
-                  placeholder="Kosongkan jika tidak ingin mengubah password"
+                  placeholder="Password"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
                   style={{
@@ -1590,7 +1590,7 @@ export function AdminUsersView() {
                 <input
                   type="text"
                   required
-                  placeholder="cth: Rian Barista"
+                  placeholder="Nama"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   style={{
@@ -1611,7 +1611,7 @@ export function AdminUsersView() {
                   <input
                     type="text"
                     required
-                    placeholder="rian"
+                    placeholder="Username"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     style={{
@@ -1631,7 +1631,7 @@ export function AdminUsersView() {
                   </label>
                   <Select value={role} onValueChange={(val) => setRole(val as any)}>
                     <SelectTrigger style={{ width: '100%', height: '38px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                      <SelectValue placeholder="Pilih Role" />
+                      <SelectValue placeholder="Role" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="EMPLOYEE">Karyawan (Absensi)</SelectItem>
@@ -1670,7 +1670,7 @@ export function AdminUsersView() {
                   <input
                     type="password"
                     maxLength={6}
-                    placeholder="4-6 digit angka"
+                    placeholder="PIN"
                     value={pinCode}
                     onChange={(e) => setPinCode(e.target.value.replace(/\D/g, ''))}
                     style={{

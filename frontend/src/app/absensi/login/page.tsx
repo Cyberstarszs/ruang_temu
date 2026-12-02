@@ -80,7 +80,7 @@ export default function AttendanceLoginPage() {
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Masukkan username karyawan"
+              placeholder="Username"
               required
               autoFocus
               disabled={processing}
@@ -95,7 +95,7 @@ export default function AttendanceLoginPage() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Masukkan kata sandi"
+                placeholder="Password"
                 required
                 disabled={processing}
               />

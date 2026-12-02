@@ -458,7 +458,7 @@ export function AdminCustomersView() {
               <Search size={14} color="#71717a" style={{ flexShrink: 0 }} />
               <input
                 type="text"
-                placeholder="Cari nama / WhatsApp..."
+                placeholder="Cari"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -1238,7 +1238,7 @@ export function AdminCustomersView() {
                 </label>
                 <input
                   type="text"
-                  placeholder="Contoh: Dimas Anggara"
+                  placeholder="Nama"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   required
@@ -1259,7 +1259,7 @@ export function AdminCustomersView() {
                 </label>
                 <input
                   type="tel"
-                  placeholder="081234567890"
+                  placeholder="WhatsApp"
                   value={formPhone}
                   onChange={(e) => setFormPhone(e.target.value)}
                   required
@@ -1283,7 +1283,7 @@ export function AdminCustomersView() {
                   </label>
                   <Select value={formTier} onValueChange={(val: any) => setFormTier(val)}>
                     <SelectTrigger style={{ width: '100%', height: '38px', background: '#ffffff', borderRadius: '8px', border: '1px solid #e4e4e7', fontSize: '13px', fontWeight: 600 }}>
-                      <SelectValue placeholder="Pilih Tier" />
+                      <SelectValue placeholder="Tier" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="CLASSIC">Classic</SelectItem>

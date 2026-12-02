@@ -170,7 +170,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
                 </label>
                 <textarea
                   rows={2}
-                  placeholder="Keterangan kondisi kas / shift..."
+                  placeholder="Catatan"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500"
@@ -184,7 +184,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
                 <input
                   type="password"
                   maxLength={6}
-                  placeholder="PIN Owner 6 digit"
+                  placeholder="PIN"
                   value={managerPin}
                   onChange={(e) => setManagerPin(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono tracking-widest"
@@ -279,7 +279,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
                 <label className="block text-xs font-medium text-zinc-300 mb-1">Keterangan / Alasan:</label>
                 <input
                   type="text"
-                  placeholder="Misal: Beli 2 kantong es batu kristal"
+                  placeholder="Keterangan"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500"

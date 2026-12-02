@@ -170,7 +170,7 @@ export function OrderHistoryModal({
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Cari no. struk / nama pelanggan / meja..."
+                  placeholder="Cari"
                   style={{
                     width: '100%',
                     padding: '8px 12px 8px 34px',
@@ -420,7 +420,7 @@ export function OrderHistoryModal({
                   type="text"
                   value={voidReason}
                   onChange={(e) => setVoidReason(e.target.value)}
-                  placeholder="Contoh: Tamu salah pesan / Urusan mendadak"
+                  placeholder="Alasan"
                   autoFocus
                   style={{
                     width: '100%',
@@ -442,7 +442,7 @@ export function OrderHistoryModal({
                   maxLength={6}
                   value={voidPin}
                   onChange={(e) => setVoidPin(e.target.value)}
-                  placeholder="PIN Owner (Contoh: 123456)"
+                  placeholder="PIN"
                   style={{
                     width: '100%',
                     padding: '10px 14px',

@@ -106,6 +106,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [isCartOpen, setIsCartOpen] = useState(true);
   const [splitBillOpen, setSplitBillOpen] = useState(false);
   const [splitCount, setSplitCount] = useState(2);
+  const [tableWarningNonce, setTableWarningNonce] = useState(0);
+
+  const triggerTableWarning = () => {
+    setIsCartOpen(true);
+    setTableWarningNonce((n) => n + 1);
+    setTimeout(() => {
+      const el = document.getElementById('pos-table-number-input') as HTMLInputElement | null;
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el?.focus();
+    }, 30);
+    showToast('Mohon isi nomor meja terlebih dahulu');
+  };
 
 
   // Toast Notification
@@ -218,8 +230,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           e.preventDefault();
           setIsCartOpen(true);
           if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-            document.getElementById('pos-table-number-input')?.focus();
-            showToast('Ketik nomor meja terlebih dahulu.');
+            triggerTableWarning();
           } else {
             setPaymentModalOpen(true);
           }
@@ -647,7 +658,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari menu kafe (Tekan F2)..."
+                placeholder="Cari"
                 style={{
                   width: '100%',
                   padding: '12px 40px 12px 40px',
@@ -808,15 +819,22 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             onOpenCustomerModal={() => setCustomerModalOpen(true)}
             onSetOrderNote={setOrderNote}
             onSetTakeawayName={setTakeawayName}
+            tableWarningNonce={tableWarningNonce}
+            onTriggerTableWarning={triggerTableWarning}
             onOpenPayment={() => {
               if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                document.getElementById('pos-table-number-input')?.focus();
-                showToast('Wajib mengisi nomor meja terlebih dahulu.');
+                triggerTableWarning();
               } else {
                 setPaymentModalOpen(true);
               }
             }}
-            onOpenSplitBill={() => setSplitBillOpen(true)}
+            onOpenSplitBill={() => {
+              if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
+                triggerTableWarning();
+              } else {
+                setSplitBillOpen(true);
+              }
+            }}
             onValidatePromo={handleValidatePromo}
             onClearPromo={() => {
               setPromoId(null);

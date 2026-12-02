@@ -106,7 +106,7 @@ export function DateRangePicker({
   value = { from: '', to: '' },
   onChange,
   onApply,
-  placeholder = 'Pilih rentang tanggal...',
+  placeholder = 'Tanggal',
   className = '',
   align = 'left',
   showApplyButton = true,

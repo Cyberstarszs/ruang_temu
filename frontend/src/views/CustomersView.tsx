@@ -86,7 +86,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNotify }) => {
               <Search size={16} className="absolute left-3 top-2.5 text-zinc-400" />
               <input
                 type="text"
-                placeholder="Cari nomor HP / nama..."
+                placeholder="Cari"
                 value={searchPhone}
                 onChange={(e) => setSearchPhone(e.target.value)}
                 className="bg-[#1e2026] border border-[#2e313c] rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#c59a68]"
@@ -180,7 +180,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nama Lengkap:</label>
                 <input
                   type="text"
-                  placeholder="Contoh: Nadya Aruna"
+                  placeholder="Nama"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -193,7 +193,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nomor WhatsApp:</label>
                 <input
                   type="tel"
-                  placeholder="Contoh: 081234567890"
+                  placeholder="WhatsApp"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -205,7 +205,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({ onNotify }) => {
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Email (Opsional):</label>
                 <input
                   type="email"
-                  placeholder="Contoh: nadya@gmail.com"
+                  placeholder="Email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"

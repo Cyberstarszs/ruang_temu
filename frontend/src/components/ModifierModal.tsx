@@ -141,7 +141,7 @@ export const ModifierModal: React.FC<ModifierModalProps> = ({ product, onClose, 
           <label className="block text-xs font-semibold text-zinc-300 mb-1">Catatan Tambahan (Opsional):</label>
           <input
             type="text"
-            placeholder="Contoh: Pisahkan es, jangan terlalu pedas, dll."
+            placeholder="Catatan"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"

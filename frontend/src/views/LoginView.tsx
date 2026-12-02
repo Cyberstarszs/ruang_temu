@@ -140,7 +140,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onCancel }) => 
                   autoFocus
                   autoComplete="username"
                   inputMode="text"
-                  placeholder="owner atau kasir"
+                  placeholder="Username"
                   value={username}
                   disabled={processing}
                   aria-invalid={submitted && !username.trim()}

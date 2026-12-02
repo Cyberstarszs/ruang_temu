@@ -345,7 +345,7 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
           <DateRangePicker
             value={dateRange}
             onChange={(r) => setDateRange(r)}
-            placeholder="Pilih Tanggal..."
+            placeholder="Tanggal"
             align="right"
             showApplyButton={false}
           />

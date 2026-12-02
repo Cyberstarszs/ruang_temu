@@ -368,7 +368,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
           <div style={{ width: '185px' }}>
             <Select value={selectedUserId} onValueChange={setSelectedUserId}>
               <SelectTrigger style={{ height: '34px', background: '#ffffff', fontSize: '12px' }}>
-                <SelectValue placeholder="Semua Karyawan" />
+                <SelectValue placeholder="Karyawan" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Karyawan</SelectItem>
@@ -385,7 +385,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
           <div style={{ width: '145px' }}>
             <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as any)}>
               <SelectTrigger style={{ height: '34px', background: '#ffffff', fontSize: '12px' }}>
-                <SelectValue placeholder="Semua Status" />
+                <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Status</SelectItem>

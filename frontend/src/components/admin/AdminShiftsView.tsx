@@ -403,7 +403,7 @@ export function AdminShiftsView() {
           <DateRangePicker
             value={dateRange}
             onChange={(r) => setDateRange(r)}
-            placeholder="Pilih Tanggal Shift..."
+            placeholder="Tanggal"
             align="right"
             showApplyButton={false}
           />
@@ -600,7 +600,7 @@ export function AdminShiftsView() {
               <div style={{ width: '180px' }}>
                 <Select value={cashierFilter} onValueChange={setCashierFilter}>
                   <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                    <SelectValue placeholder="Semua Kasir" />
+                    <SelectValue placeholder="Kasir" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">Semua Kasir ({cashierList.length})</SelectItem>
@@ -629,7 +629,7 @@ export function AdminShiftsView() {
                 <Search size={13} color="#71717a" />
                 <input
                   type="text"
-                  placeholder="Cari kategori, keterangan, atau kasir..."
+                  placeholder="Cari"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
@@ -951,7 +951,7 @@ export function AdminShiftsView() {
           <div style={{ width: '180px' }}>
             <Select value={cashierFilter} onValueChange={setCashierFilter}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Semua Kasir" />
+                <SelectValue placeholder="Kasir" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Kasir ({cashierList.length})</SelectItem>
@@ -968,7 +968,7 @@ export function AdminShiftsView() {
           <div style={{ width: '140px' }}>
             <Select value={shiftSeqFilter} onValueChange={setShiftSeqFilter}>
               <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
-                <SelectValue placeholder="Semua Shift" />
+                <SelectValue placeholder="Shift" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Shift</SelectItem>
@@ -997,7 +997,7 @@ export function AdminShiftsView() {
             <Search size={13} color="#71717a" />
             <input
               type="text"
-              placeholder="Cari kasir / catatan shift..."
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{
@@ -2025,7 +2025,7 @@ export function AdminShiftsView() {
                 <NumberInput
                   value={forceCloseActualCash}
                   onChange={(e) => setForceCloseActualCash(e.target.value)}
-                  placeholder="Contoh: 500.000"
+                  placeholder="Nominal"
                   style={{
                     width: '100%',
                     height: '36px',
@@ -2049,7 +2049,7 @@ export function AdminShiftsView() {
                   type="text"
                   value={forceCloseNotes}
                   onChange={(e) => setForceCloseNotes(e.target.value)}
-                  placeholder="Contoh: Kasir lupa tutup shift sebelum pulang"
+                  placeholder="Alasan"
                   style={{
                     width: '100%',
                     height: '36px',

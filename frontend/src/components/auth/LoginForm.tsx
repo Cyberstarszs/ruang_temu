@@ -69,7 +69,7 @@ export function LoginForm() {
               autoComplete="username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Masukkan username"
+              placeholder="Username"
               required
               autoFocus
               disabled={processing}
@@ -84,7 +84,7 @@ export function LoginForm() {
                 autoComplete="current-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Masukkan kata sandi"
+                placeholder="Password"
                 required
                 disabled={processing}
               />

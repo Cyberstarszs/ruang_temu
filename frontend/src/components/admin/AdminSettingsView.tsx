@@ -461,7 +461,7 @@ export function AdminSettingsView() {
                       type="text"
                       value={tagline}
                       onChange={(e) => setTagline(e.target.value)}
-                      placeholder="Coffee, Eatery, Community"
+                      placeholder="Tagline"
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -503,7 +503,7 @@ export function AdminSettingsView() {
                       type="text"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="081234567890"
+                      placeholder="Telepon"
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -523,7 +523,7 @@ export function AdminSettingsView() {
                       type="text"
                       value={instagram}
                       onChange={(e) => setInstagram(e.target.value)}
-                      placeholder="@ruangtemu.cafe"
+                      placeholder="Instagram"
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -545,7 +545,7 @@ export function AdminSettingsView() {
                       type="text"
                       value={wifiSsid}
                       onChange={(e) => setWifiSsid(e.target.value)}
-                      placeholder="Ruang Temu Cafe"
+                      placeholder="SSID"
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -565,7 +565,7 @@ export function AdminSettingsView() {
                       type="text"
                       value={wifiPassword}
                       onChange={(e) => setWifiPassword(e.target.value)}
-                      placeholder="temudulu123"
+                      placeholder="Password"
                       style={{
                         width: '100%',
                         padding: '8px 10px',
@@ -590,7 +590,7 @@ export function AdminSettingsView() {
                     </label>
                     <Select value={roundingRule} onValueChange={setRoundingRule}>
                       <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
-                        <SelectValue placeholder="Pilih Pembulatan" />
+                        <SelectValue placeholder="Pembulatan" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="1">Tanpa Pembulatan (Rp 1)</SelectItem>
@@ -650,7 +650,7 @@ export function AdminSettingsView() {
                     rows={2}
                     value={receiptFooter}
                     onChange={(e) => setReceiptFooter(e.target.value)}
-                    placeholder="Terima kasih telah berkunjung ke Ruang Temu!"
+                    placeholder="Footer"
                     style={{
                       width: '100%',
                       padding: '8px 10px',
@@ -716,7 +716,7 @@ export function AdminSettingsView() {
                     type="text"
                     value={cashierPrinterName}
                     onChange={(e) => setCashierPrinterName(e.target.value)}
-                    placeholder="Nama printer kasir (ESC/POS)"
+                    placeholder="Printer"
                     style={{
                       width: '100%',
                       padding: '6px 10px',
@@ -745,7 +745,7 @@ export function AdminSettingsView() {
                     type="text"
                     value={barPrinterName}
                     onChange={(e) => setBarPrinterName(e.target.value)}
-                    placeholder="Printer Bar Checker (ESC/POS)"
+                    placeholder="Printer"
                     style={{
                       width: '100%',
                       padding: '6px 10px',
@@ -774,7 +774,7 @@ export function AdminSettingsView() {
                     type="text"
                     value={kitchenPrinterName}
                     onChange={(e) => setKitchenPrinterName(e.target.value)}
-                    placeholder="Printer Dapur Checker (ESC/POS)"
+                    placeholder="Printer"
                     style={{
                       width: '100%',
                       padding: '6px 10px',
@@ -1037,7 +1037,7 @@ export function AdminSettingsView() {
                       type="text"
                       value={attendanceAllowedIps}
                       onChange={(e) => setAttendanceAllowedIps(e.target.value)}
-                      placeholder="192.168.0.,192.168.1.,127.0.0.1,::1"
+                      placeholder="Subnet"
                       style={{
                         width: '100%',
                         padding: '7px 9px',

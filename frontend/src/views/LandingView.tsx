@@ -757,7 +757,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <span>Nama Pemesan</span>
                     <input
                       type="text"
-                      placeholder="Nama lengkap Anda"
+                      placeholder="Nama"
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                     />
@@ -766,7 +766,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     <span>No. WhatsApp</span>
                     <input
                       type="tel"
-                      placeholder="0812-XXXX-XXXX"
+                      placeholder="WhatsApp"
                       value={guestPhone}
                       onChange={(e) => setGuestPhone(e.target.value)}
                     />
@@ -919,7 +919,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <label>
                 <input
                   type="email"
-                  placeholder="Alamat email Anda"
+                  placeholder="Email"
                   aria-label="Alamat email Join the Table"
                 />
                 <button

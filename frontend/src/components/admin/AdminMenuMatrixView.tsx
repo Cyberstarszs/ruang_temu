@@ -229,7 +229,7 @@ export function AdminMenuMatrixView() {
           <DateRangePicker
             value={dateRange}
             onChange={(r) => setDateRange(r)}
-            placeholder="Pilih tanggal"
+            placeholder="Tanggal"
             align="left"
             showApplyButton={false}
           />
@@ -254,7 +254,7 @@ export function AdminMenuMatrixView() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari menu..."
+              placeholder="Cari"
               style={{
                 border: 'none',
                 background: 'transparent',

@@ -132,7 +132,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({ onNotify }) => {
           <div className="w-full sm:w-72 space-y-3">
             <input
               type="text"
-              placeholder="Catatan presensi (Opsional)..."
+              placeholder="Catatan"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#c59a68]"

@@ -93,7 +93,7 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari nama atau nomor WhatsApp..."
+                  placeholder="Cari"
                   autoFocus
                   style={{
                     width: '100%',
@@ -201,7 +201,7 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  placeholder="Contoh: Dina Maharani"
+                  placeholder="Nama"
                   required
                   style={{
                     width: '100%',
@@ -221,7 +221,7 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
                   type="tel"
                   value={newPhone}
                   onChange={(e) => setNewPhone(e.target.value)}
-                  placeholder="Contoh: 081234567890"
+                  placeholder="WhatsApp"
                   required
                   style={{
                     width: '100%',

@@ -350,7 +350,7 @@ export function PaymentModal({
                   type="text"
                   value={refNumber}
                   onChange={(e) => setRefNumber(e.target.value)}
-                  placeholder="Contoh: RRN-981247"
+                  placeholder="Referensi"
                   style={{
                     width: '100%',
                     padding: '8px 12px',
@@ -377,7 +377,7 @@ export function PaymentModal({
                   type="text"
                   value={refNumber}
                   onChange={(e) => setRefNumber(e.target.value)}
-                  placeholder="Contoh: APV-7341 / BCA 4821"
+                  placeholder="Referensi"
                   autoFocus
                   style={{
                     width: '100%',
@@ -406,7 +406,7 @@ export function PaymentModal({
                   type="text"
                   value={refNumber}
                   onChange={(e) => setRefNumber(e.target.value)}
-                  placeholder="Contoh: Bpk. Hendra Gunawan"
+                  placeholder="Pengirim"
                   autoFocus
                   style={{
                     width: '100%',

@@ -440,7 +440,7 @@ export function OpenShiftModal({
                         maxLength={6}
                         value={managerPin}
                         onChange={(e) => setManagerPin(e.target.value)}
-                        placeholder="Masukkan PIN Owner (6 digit)..."
+                        placeholder="PIN"
                         style={{
                           width: '100%',
                           padding: '8px 12px',
@@ -458,7 +458,7 @@ export function OpenShiftModal({
                         type="text"
                         value={openingNotes}
                         onChange={(e) => setOpeningNotes(e.target.value)}
-                        placeholder="Catatan alasan selisih (wajib diisi)..."
+                        placeholder="Alasan"
                         style={{
                           width: '100%',
                           padding: '8px 12px',
@@ -1317,7 +1317,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
             </span>
             <Select value={category} onValueChange={setCategory}>
               <SelectTrigger style={{ width: '100%', height: '42px', background: '#ffffff', borderRadius: '10px', border: '1.5px solid #cbd5e1', fontSize: '14px' }}>
-                <SelectValue placeholder="Pilih Kategori" />
+                <SelectValue placeholder="Kategori" />
               </SelectTrigger>
               <SelectContent>
                 {categories.map((c) => (
@@ -1338,7 +1338,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Contoh: Beli es kristal tambahan 2 pak"
+              placeholder="Keterangan"
               style={{
                 width: '100%',
                 padding: '10px 14px',
@@ -2097,7 +2097,7 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
                 maxLength={6}
                 value={managerPin}
                 onChange={(e) => setManagerPin(e.target.value)}
-                placeholder="Masukkan PIN Owner..."
+                placeholder="PIN"
                 style={{
                   width: '100%',
                   padding: '8px 12px',
@@ -2133,11 +2133,7 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder={
-                requiresPin
-                  ? 'Contoh: Selisih kembalian saat jam ramai, sudah diverifikasi Owner'
-                  : 'Contoh: pergantian sif aman, laci kas rapi'
-              }
+              placeholder={requiresPin ? 'Alasan' : 'Catatan'}
               style={{
                 width: '100%',
                 padding: '8px 12px',

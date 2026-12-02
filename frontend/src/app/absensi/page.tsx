@@ -781,7 +781,7 @@ export default function AbsensiPage() {
                   type="text"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Cth: Shift pagi, tugas bar..."
+                  placeholder="Catatan"
                   maxLength={120}
                   style={{
                     width: '100%',

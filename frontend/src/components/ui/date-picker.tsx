@@ -16,7 +16,7 @@ export interface DatePickerProps {
 export function DatePicker({
   value,
   onChange,
-  placeholder = 'Pilih tanggal...',
+  placeholder = 'Tanggal',
   fullWidth = false,
   align,
   position = 'auto',

@@ -454,7 +454,7 @@ export function AdminAuditView() {
             <Search size={14} color="#71717a" style={{ flexShrink: 0 }} />
             <input
               type="text"
-              placeholder="Cari nama staf, aktivitas, bahan..."
+              placeholder="Cari"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               style={{

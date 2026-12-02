@@ -218,7 +218,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({ onNotify }) 
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nama Pemesan:</label>
                 <input
                   type="text"
-                  placeholder="Contoh: Aruna Wijaya"
+                  placeholder="Nama"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -231,7 +231,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({ onNotify }) 
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Nomor WhatsApp:</label>
                 <input
                   type="tel"
-                  placeholder="Contoh: 081298765432"
+                  placeholder="WhatsApp"
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-[#c59a68]"
@@ -287,7 +287,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({ onNotify }) 
                     type="number"
                     min="0"
                     step="10000"
-                    placeholder="Contoh: 50000"
+                    placeholder="Nominal"
                     value={downPayment}
                     onChange={(e) => setDownPayment(e.target.value)}
                     className="w-full bg-[#121316] border border-[#2e313b] rounded-xl pl-9 pr-3 py-2 text-xs text-white font-mono"
@@ -299,7 +299,7 @@ export const ReservationsView: React.FC<ReservationsViewProps> = ({ onNotify }) 
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">Catatan Tambahan:</label>
                 <input
                   type="text"
-                  placeholder="Contoh: Meja dekat colokan listrik / area outdoor"
+                  placeholder="Catatan"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white"
