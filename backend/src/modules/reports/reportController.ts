@@ -62,15 +62,27 @@ export async function getDailySummary(req: Request, res: Response, next: NextFun
 
     const paymentBreakdownRes = await pool.query(
       `SELECT
-         CASE WHEN op.payment_method IS NULL OR UPPER(op.payment_method::text) = 'CASH' THEN 'CASH' ELSE 'NON_CASH' END as channel,
+         COALESCE(UPPER(op.payment_method::text), 'CASH') as method,
          COALESCE(SUM(COALESCE(op.amount_paid, o.total_amount)), 0) as amount,
-         COUNT(*)::int as tx_count
+         COUNT(DISTINCT o.id)::int as tx_count
        FROM orders o
        LEFT JOIN order_payments op ON op.order_id = o.id
        WHERE o.status = 'PAID'
          AND DATE(COALESCE(o.paid_at, o.created_at) AT TIME ZONE 'Asia/Jakarta') >= $1
          AND DATE(COALESCE(o.paid_at, o.created_at) AT TIME ZONE 'Asia/Jakarta') <= $2
        GROUP BY 1`,
+      [fromDate, toDate]
+    );
+
+    const paymentChannelCountRes = await pool.query(
+      `SELECT
+         COUNT(DISTINCT o.id) FILTER (WHERE op.payment_method IS NULL OR UPPER(op.payment_method::text) = 'CASH')::int as cash_orders,
+         COUNT(DISTINCT o.id) FILTER (WHERE op.payment_method IS NOT NULL AND UPPER(op.payment_method::text) != 'CASH')::int as non_cash_orders
+       FROM orders o
+       LEFT JOIN order_payments op ON op.order_id = o.id
+       WHERE o.status = 'PAID'
+         AND DATE(COALESCE(o.paid_at, o.created_at) AT TIME ZONE 'Asia/Jakarta') >= $1
+         AND DATE(COALESCE(o.paid_at, o.created_at) AT TIME ZONE 'Asia/Jakarta') <= $2`,
       [fromDate, toDate]
     );
 
@@ -86,19 +98,45 @@ export async function getDailySummary(req: Request, res: Response, next: NextFun
       [fromDate, toDate]
     );
 
+    const byMethod: Record<string, { amount: number; count: number }> = {
+      CASH: { amount: 0, count: 0 },
+      QRIS: { amount: 0, count: 0 },
+      BANK_TRANSFER: { amount: 0, count: 0 },
+      DEBIT_CARD: { amount: 0, count: 0 },
+      OTHER_NON_CASH: { amount: 0, count: 0 },
+    };
+
     let cashAmount = 0;
-    let cashCount = 0;
     let nonCashAmount = 0;
-    let nonCashCount = 0;
     for (const row of paymentBreakdownRes.rows) {
-      if (row.channel === 'CASH') {
-        cashAmount += Number(row.amount || 0);
-        cashCount += Number(row.tx_count || 0);
+      const rawMethod = String(row.method || 'CASH').toUpperCase();
+      const amount = Number(row.amount || 0);
+      const count = Number(row.tx_count || 0);
+
+      if (rawMethod === 'CASH') {
+        cashAmount += amount;
+        byMethod.CASH.amount += amount;
+        byMethod.CASH.count += count;
       } else {
-        nonCashAmount += Number(row.amount || 0);
-        nonCashCount += Number(row.tx_count || 0);
+        nonCashAmount += amount;
+        const normalized =
+          rawMethod === 'TRANSFER'
+            ? 'BANK_TRANSFER'
+            : rawMethod === 'DEBIT'
+            ? 'DEBIT_CARD'
+            : rawMethod;
+        if (byMethod[normalized]) {
+          byMethod[normalized].amount += amount;
+          byMethod[normalized].count += count;
+        } else {
+          byMethod.OTHER_NON_CASH.amount += amount;
+          byMethod.OTHER_NON_CASH.count += count;
+        }
       }
     }
+
+    const cashCount = Number(paymentChannelCountRes.rows[0]?.cash_orders || byMethod.CASH.count || 0);
+    const nonCashCount = Number(paymentChannelCountRes.rows[0]?.non_cash_orders || 0);
 
     let dineInCount = 0;
     let takeawayCount = 0;
@@ -154,6 +192,15 @@ export async function getDailySummary(req: Request, res: Response, next: NextFun
           cashCount,
           nonCashAmount,
           nonCashCount,
+          byMethod,
+          nonCashChannels: [
+            { method: 'QRIS', label: 'QRIS', ...byMethod.QRIS },
+            { method: 'BANK_TRANSFER', label: 'Transfer Bank', ...byMethod.BANK_TRANSFER },
+            { method: 'DEBIT_CARD', label: 'Kartu Debit / EDC', ...byMethod.DEBIT_CARD },
+            ...(byMethod.OTHER_NON_CASH.amount > 0 || byMethod.OTHER_NON_CASH.count > 0
+              ? [{ method: 'OTHER_NON_CASH', label: 'Non-Tunai Lainnya', ...byMethod.OTHER_NON_CASH }]
+              : []),
+          ],
         },
         orderTypeBreakdown: {
           dineInCount,

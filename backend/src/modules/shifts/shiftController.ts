@@ -73,22 +73,103 @@ export async function getCurrentShift(req: Request, res: Response, next: NextFun
   }
 }
 
+export async function getShiftHandoverInfo(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const userId = req.user?.id;
+
+    // Fetch all shifts opened today (Asia/Jakarta) so handover strictly applies to shifts on the same day
+    const todayShiftsRes = await pool.query(
+      `SELECT s.*, u.name as cashier_name
+       FROM cashier_shifts s
+       JOIN users u ON s.cashier_id = u.id
+       WHERE DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') = DATE(NOW() AT TIME ZONE 'Asia/Jakarta')
+       ORDER BY COALESCE(s.closed_at, s.opened_at) DESC, s.opened_at DESC`
+    );
+
+    const todayShifts = todayShiftsRes.rows;
+    const nextShiftSequence = todayShifts.length + 1;
+    const activeOtherShift = todayShifts.find((s) => s.status === 'OPEN' && s.cashier_id !== userId) || null;
+    const previousClosedShift = todayShifts.find((s) => s.status === 'CLOSED') || null;
+
+    const isHandoverRequired = Boolean(previousClosedShift);
+    const expectedOpeningCash = previousClosedShift
+      ? Number(previousClosedShift.blind_counted_cash ?? previousClosedShift.system_expected_cash ?? 0)
+      : null;
+
+    let lastHistoricalClosedShift: any = null;
+    if (!previousClosedShift) {
+      const histRes = await pool.query(
+        `SELECT s.id, s.shift_sequence, s.opened_at, s.closed_at, s.blind_counted_cash, s.system_expected_cash, u.name as cashier_name
+         FROM cashier_shifts s
+         JOIN users u ON s.cashier_id = u.id
+         WHERE s.status = 'CLOSED'
+         ORDER BY COALESCE(s.closed_at, s.opened_at) DESC
+         LIMIT 1`
+      );
+      lastHistoricalClosedShift = histRes.rows[0] || null;
+    }
+
+    res.json({
+      success: true,
+      data: {
+        isHandoverRequired,
+        nextShiftSequence,
+        expectedOpeningCash,
+        previousShift: previousClosedShift
+          ? {
+              id: previousClosedShift.id,
+              shift_sequence: Number(previousClosedShift.shift_sequence || 1),
+              cashier_name: previousClosedShift.cashier_name,
+              opened_at: previousClosedShift.opened_at,
+              closed_at: previousClosedShift.closed_at,
+              system_expected_cash: Number(previousClosedShift.system_expected_cash || 0),
+              blind_counted_cash: Number(previousClosedShift.blind_counted_cash || 0),
+              cash_difference: Number(previousClosedShift.cash_difference || 0),
+            }
+          : null,
+        activeOtherShift: activeOtherShift
+          ? {
+              id: activeOtherShift.id,
+              shift_sequence: Number(activeOtherShift.shift_sequence || 1),
+              cashier_name: activeOtherShift.cashier_name,
+              opened_at: activeOtherShift.opened_at,
+            }
+          : null,
+        lastHistoricalClosedShift: lastHistoricalClosedShift
+          ? {
+              id: lastHistoricalClosedShift.id,
+              shift_sequence: Number(lastHistoricalClosedShift.shift_sequence || 1),
+              cashier_name: lastHistoricalClosedShift.cashier_name,
+              closed_at: lastHistoricalClosedShift.closed_at,
+              blind_counted_cash: Number(lastHistoricalClosedShift.blind_counted_cash ?? lastHistoricalClosedShift.system_expected_cash ?? 0),
+            }
+          : null,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function openShift(req: Request, res: Response, next: NextFunction): Promise<void> {
   const client = await pool.connect();
   try {
     const userId = req.user?.id;
-    const { openingCash } = req.body;
+    const { openingCash, countedOpeningCash, openingNotes, managerPin } = req.body;
+    const rawCash = countedOpeningCash !== undefined ? countedOpeningCash : openingCash;
 
-    if (openingCash === undefined || Number(openingCash) < 0 || isNaN(Number(openingCash))) {
-      res.status(400).json({ success: false, message: 'Nominal modal awal kasir wajib diisi (minimal 0).' });
+    if (rawCash === undefined || Number(rawCash) < 0 || isNaN(Number(rawCash))) {
+      res.status(400).json({ success: false, message: 'Nominal uang kas fisik wajib diisi (minimal 0).' });
       return;
     }
+
+    const counted = Number(rawCash);
 
     await client.query('BEGIN');
 
     // Lock the cashier row so concurrent double-clicks / multi-tab calls serialize cleanly
     const userLock = await client.query(
-      `SELECT id FROM users WHERE id = $1 FOR UPDATE`,
+      `SELECT id, name FROM users WHERE id = $1 FOR UPDATE`,
       [userId]
     );
     if (userLock.rows.length === 0) {
@@ -109,18 +190,133 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
       return;
     }
 
+    // Lock today's shifts (Asia/Jakarta) to compute same-day handover & shift sequence
+    const todayShiftsRes = await client.query(
+      `SELECT s.*, u.name as cashier_name
+       FROM cashier_shifts s
+       JOIN users u ON s.cashier_id = u.id
+       WHERE DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') = DATE(NOW() AT TIME ZONE 'Asia/Jakarta')
+       ORDER BY COALESCE(s.closed_at, s.opened_at) DESC, s.opened_at DESC
+       FOR UPDATE OF s`
+    );
+
+    const todayShifts = todayShiftsRes.rows;
+    const nextShiftSequence = todayShifts.length + 1;
+    const previousClosedShift = todayShifts.find((s) => s.status === 'CLOSED') || null;
+
+    let previousShiftId: string | null = null;
+    let expectedOpeningCash = counted;
+    let openingCashDifference = 0;
+    let openingManagerId: string | null = null;
+    let openingManagerName: string | null = null;
+
+    if (previousClosedShift) {
+      previousShiftId = previousClosedShift.id;
+      expectedOpeningCash = Number(
+        previousClosedShift.blind_counted_cash ?? previousClosedShift.system_expected_cash ?? 0
+      );
+      openingCashDifference = counted - expectedOpeningCash;
+
+      if (openingCashDifference !== 0) {
+        const cleanPin = managerPin ? String(managerPin).trim() : '';
+        if (!cleanPin) {
+          await client.query('ROLLBACK');
+          res.status(403).json({
+            success: false,
+            requiresManagerPin: true,
+            expectedOpeningCash,
+            difference: openingCashDifference,
+            message:
+              'Terdeteksi selisih uang fisik dengan saldo akhir shift sebelumnya. Panggil Owner untuk memasukkan PIN otorisasi dan isi catatan selisih.',
+          });
+          return;
+        }
+
+        const mgrRes = await client.query(
+          `SELECT id, name FROM users WHERE role = 'OWNER' AND pin_code = $1 AND is_active = TRUE`,
+          [cleanPin]
+        );
+        if (mgrRes.rows.length === 0) {
+          await client.query('ROLLBACK');
+          res.status(403).json({
+            success: false,
+            requiresManagerPin: true,
+            expectedOpeningCash,
+            difference: openingCashDifference,
+            message: 'PIN Owner tidak valid untuk otorisasi selisih serah terima kas.',
+          });
+          return;
+        }
+
+        if (!openingNotes || !String(openingNotes).trim()) {
+          await client.query('ROLLBACK');
+          res.status(400).json({
+            success: false,
+            requiresManagerPin: true,
+            expectedOpeningCash,
+            difference: openingCashDifference,
+            message: 'Catatan alasan selisih saldo serah terima wajib diisi sebelum membuka sif.',
+          });
+          return;
+        }
+
+        openingManagerId = mgrRes.rows[0].id;
+        openingManagerName = mgrRes.rows[0].name;
+      }
+    }
+
     const insertRes = await client.query(
-      `INSERT INTO cashier_shifts (cashier_id, opening_cash, status)
-       VALUES ($1, $2, 'OPEN')
+      `INSERT INTO cashier_shifts (
+         cashier_id,
+         opening_cash,
+         shift_sequence,
+         previous_shift_id,
+         expected_opening_cash,
+         opening_cash_difference,
+         opening_notes,
+         opening_approved_by_manager_id,
+         status
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'OPEN')
        RETURNING *`,
-      [userId, Number(openingCash)]
+      [
+        userId,
+        counted,
+        nextShiftSequence,
+        previousShiftId,
+        expectedOpeningCash,
+        openingCashDifference,
+        openingNotes?.trim() || null,
+        openingManagerId,
+      ]
+    );
+
+    await client.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'OPEN_SHIFT', 'cashier_shifts', $2, $3)`,
+      [
+        openingManagerId || userId,
+        insertRes.rows[0].id,
+        JSON.stringify({
+          cashierName: userLock.rows[0].name,
+          shiftSequence: nextShiftSequence,
+          previousShiftId,
+          expectedOpeningCash,
+          countedOpeningCash: counted,
+          openingCashDifference,
+          approvedByOwner: openingManagerName,
+          openingNotes: openingNotes?.trim() || null,
+        }),
+      ]
     );
 
     await client.query('COMMIT');
 
     res.status(201).json({
       success: true,
-      message: 'Sif kasir berhasil dibuka.',
+      message: previousShiftId
+        ? `Shift ${nextShiftSequence} berhasil dibuka dengan serah terima kas.`
+        : `Shift ${nextShiftSequence} berhasil dibuka.`,
       data: insertRes.rows[0],
     });
   } catch (err: any) {
@@ -325,6 +521,15 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       return;
     }
 
+    // Mandatory receipt proof photo for every expense transaction (CASH_OUT)
+    if (type === 'CASH_OUT' && (!receipt_url || !String(receipt_url).trim())) {
+      res.status(400).json({
+        success: false,
+        message: 'Foto bukti nota atau struk wajib dilampirkan untuk setiap transaksi pengeluaran.',
+      });
+      return;
+    }
+
     await client.query('BEGIN');
 
     // Verify shift exists and is currently OPEN with row lock
@@ -483,9 +688,156 @@ export async function getCashMovements(req: Request, res: Response, next: NextFu
       [shiftId]
     );
 
+    let totalCashIn = 0;
+    let totalCashOut = 0;
+    let cashInCount = 0;
+    let cashOutCount = 0;
+    for (const row of result.rows) {
+      const amt = Number(row.amount || 0);
+      if (row.type === 'CASH_IN') {
+        totalCashIn += amt;
+        cashInCount += 1;
+      } else if (row.type === 'CASH_OUT') {
+        totalCashOut += amt;
+        cashOutCount += 1;
+      }
+    }
+
     res.json({
       success: true,
       data: result.rows,
+      summary: {
+        totalCashIn,
+        totalCashOut,
+        netMovement: totalCashIn - totalCashOut,
+        cashInCount,
+        cashOutCount,
+        totalCount: result.rows.length,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getCashJournalSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { from, to, cashierId, type } = req.query;
+    const shiftParams: any[] = [];
+    const shiftConditions: string[] = [];
+
+    if (from && to) {
+      shiftParams.push(String(to));
+      const pTo = shiftParams.length;
+      shiftParams.push(String(from));
+      const pFrom = shiftParams.length;
+      shiftConditions.push(
+        `(DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') <= $${pTo} AND (s.closed_at IS NULL OR DATE(s.closed_at AT TIME ZONE 'Asia/Jakarta') >= $${pFrom}))`
+      );
+    } else if (from) {
+      shiftParams.push(String(from));
+      shiftConditions.push(
+        `(s.closed_at IS NULL OR DATE(s.closed_at AT TIME ZONE 'Asia/Jakarta') >= $${shiftParams.length} OR DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') >= $${shiftParams.length})`
+      );
+    } else if (to) {
+      shiftParams.push(String(to));
+      shiftConditions.push(`DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') <= $${shiftParams.length}`);
+    }
+
+    if (cashierId && String(cashierId) !== 'ALL') {
+      shiftParams.push(String(cashierId));
+      shiftConditions.push(`s.cashier_id = $${shiftParams.length}`);
+    }
+
+    const shiftWhereClause = shiftConditions.length > 0 ? `WHERE ${shiftConditions.join(' AND ')}` : '';
+
+    const summaryRes = await pool.query(
+      `SELECT
+         COUNT(*)::int as shift_count,
+         COALESCE(SUM(s.opening_cash), 0) as total_opening_cash,
+         COALESCE(SUM(
+           (SELECT COALESCE(SUM(op.amount_paid), 0)
+            FROM orders o
+            JOIN order_payments op ON o.id = op.order_id
+            WHERE o.shift_id = s.id AND o.status = 'PAID' AND op.payment_method = 'CASH')
+         ), 0) as total_cash_sales,
+         COALESCE(SUM(
+           (SELECT COALESCE(SUM(op.amount_paid), 0)
+            FROM orders o
+            JOIN order_payments op ON o.id = op.order_id
+            WHERE o.shift_id = s.id AND o.status = 'PAID' AND op.payment_method != 'CASH')
+         ), 0) as total_non_cash_sales,
+         COALESCE(SUM(
+           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_IN' THEN cm.amount ELSE 0 END), 0)
+            FROM cash_movements cm WHERE cm.shift_id = s.id)
+         ), 0) as total_cash_in_movements,
+         COALESCE(SUM(
+           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_OUT' THEN cm.amount ELSE 0 END), 0)
+            FROM cash_movements cm WHERE cm.shift_id = s.id)
+         ), 0) as total_cash_out_movements,
+         COALESCE(SUM(
+           (SELECT COUNT(*) FROM cash_movements cm WHERE cm.shift_id = s.id AND cm.type = 'CASH_IN')
+         ), 0)::int as cash_in_count,
+         COALESCE(SUM(
+           (SELECT COUNT(*) FROM cash_movements cm WHERE cm.shift_id = s.id AND cm.type = 'CASH_OUT')
+         ), 0)::int as cash_out_count
+       FROM cashier_shifts s
+       ${shiftWhereClause}`,
+      shiftParams
+    );
+
+    const movParams = [...shiftParams];
+    const movConditions = [...shiftConditions];
+    if (type && ['CASH_IN', 'CASH_OUT'].includes(String(type))) {
+      movParams.push(String(type));
+      movConditions.push(`cm.type = $${movParams.length}`);
+    }
+    const movWhereClause = movConditions.length > 0 ? `WHERE ${movConditions.join(' AND ')}` : '';
+
+    const movementsRes = await pool.query(
+      `SELECT
+         cm.*,
+         s.shift_sequence,
+         s.opened_at as shift_opened_at,
+         s.status as shift_status,
+         u.name as cashier_name,
+         u.id as cashier_id
+       FROM cash_movements cm
+       JOIN cashier_shifts s ON cm.shift_id = s.id
+       JOIN users u ON s.cashier_id = u.id
+       ${movWhereClause}
+       ORDER BY cm.created_at DESC
+       LIMIT 300`,
+      movParams
+    );
+
+    const s = summaryRes.rows[0] || {};
+    const totalOpeningCash = Number(s.total_opening_cash || 0);
+    const totalCashSales = Number(s.total_cash_sales || 0);
+    const totalNonCashSales = Number(s.total_non_cash_sales || 0);
+    const totalCashInMovements = Number(s.total_cash_in_movements || 0);
+    const totalCashOutMovements = Number(s.total_cash_out_movements || 0);
+    const totalCashInAll = totalCashSales + totalCashInMovements;
+    const netCashFlow = totalCashInAll - totalCashOutMovements;
+
+    res.json({
+      success: true,
+      data: {
+        summary: {
+          shiftCount: Number(s.shift_count || 0),
+          totalOpeningCash,
+          totalCashSales,
+          totalNonCashSales,
+          totalCashInMovements,
+          totalCashInAll,
+          totalCashOutMovements,
+          netCashFlow,
+          cashInCount: Number(s.cash_in_count || 0),
+          cashOutCount: Number(s.cash_out_count || 0),
+          totalMovementCount: Number(s.cash_in_count || 0) + Number(s.cash_out_count || 0),
+        },
+        movements: movementsRes.rows,
+      },
     });
   } catch (err) {
     next(err);
@@ -520,6 +872,9 @@ export async function getShiftHistory(req: Request, res: Response, next: NextFun
         s.*,
         u.name as cashier_name,
         m.name as approved_by_name,
+        om.name as opening_approved_by_name,
+        prev_u.name as previous_cashier_name,
+        prev_s.shift_sequence as previous_shift_sequence,
         (SELECT COUNT(*) FROM orders o WHERE o.shift_id = s.id AND o.status = 'PAID') as total_orders,
         (SELECT COALESCE(SUM(total_amount), 0) FROM orders o WHERE o.shift_id = s.id AND o.status = 'PAID') as total_sales,
         (SELECT COALESCE(SUM(op.amount_paid), 0) FROM orders o JOIN order_payments op ON o.id = op.order_id WHERE o.shift_id = s.id AND o.status = 'PAID' AND op.payment_method = 'CASH') as cash_sales,
@@ -533,6 +888,9 @@ export async function getShiftHistory(req: Request, res: Response, next: NextFun
       FROM cashier_shifts s
       JOIN users u ON s.cashier_id = u.id
       LEFT JOIN users m ON s.approved_by_manager_id = m.id
+      LEFT JOIN users om ON s.opening_approved_by_manager_id = om.id
+      LEFT JOIN cashier_shifts prev_s ON s.previous_shift_id = prev_s.id
+      LEFT JOIN users prev_u ON prev_s.cashier_id = prev_u.id
       ${whereClause}
       ORDER BY s.opened_at DESC
       LIMIT $${params.length}

@@ -149,7 +149,7 @@ export function PosHeader({
               </b>
               <small style={{ fontSize: '10px', color: 'rgba(255, 255, 255, 0.82)', display: 'block' }}>
                 {hasActiveShift ? (
-                  <>Sif Aktif · {hours > 0 ? `${hours}j ` : ''}{mins}m</>
+                  <>Shift {shift?.shift_sequence || 1} Aktif · {hours > 0 ? `${hours}j ` : ''}{mins}m</>
                 ) : (
                   <span style={{ color: '#ffb4b4', fontWeight: 600 }}>Sif Belum Dibuka</span>
                 )}
@@ -224,6 +224,7 @@ export function PosHeader({
                       }}
                     >
                       {user?.role === 'OWNER' ? 'Owner / Pengelola' : 'Kasir Operasional'}
+                      {hasActiveShift ? ` · Shift ${shift?.shift_sequence || 1}` : ''}
                     </span>
                   </div>
                 </div>

@@ -4,7 +4,7 @@ import { getInventory, recordWastage, submitStocktake, createIngredient, updateI
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
 router.get('/', getInventory);
 router.post('/', requireRoles('OWNER'), createIngredient);

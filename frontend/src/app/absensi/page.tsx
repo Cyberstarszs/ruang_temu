@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { AttendanceConfig, AttendanceRecord } from '@/types';
 import { FaceScanner, FaceScannerHandle, FaceDetectionStatus } from '@/components/common/FaceScanner';
-import { MapPin, RefreshCw, LogOut, CheckCircle2, Clock, AlertCircle, Camera } from 'lucide-react';
+import { MapPin, RefreshCw, LogOut, CheckCircle2, Clock, AlertCircle, Camera, Wifi } from 'lucide-react';
 
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const toRad = (d: number) => (d * Math.PI) / 180;
@@ -65,8 +65,21 @@ export default function AbsensiPage() {
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  // GPS State
-  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number; accuracy: number } | null>(null);
+  // GPS & Network Security State
+  const [gpsCoords, setGpsCoords] = useState<{
+    lat: number;
+    lng: number;
+    accuracy: number;
+    altitude: number | null;
+    speed: number | null;
+    timestamp: number;
+  } | null>(null);
+  const prevGpsSampleRef = useRef<{ lat: number; lng: number; timestamp: number } | null>(null);
+  const [networkCheck, setNetworkCheck] = useState<{
+    clientIp: string;
+    isAllowed: boolean;
+    requireCafeWifi: boolean;
+  } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
 
@@ -97,6 +110,7 @@ export default function AbsensiPage() {
         setTodayRecord(res.data || null);
         if (res.meta) {
           setConfig(res.meta.config);
+          setNetworkCheck(res.meta.networkCheck || null);
           setHasFace(res.meta.hasFace);
           setFaceDescriptor(res.meta.faceDescriptor);
           setMyRecent(res.meta.myRecent || []);
@@ -134,10 +148,22 @@ export default function AbsensiPage() {
       settled = true;
       clearTimeout(promptGuard);
       setGpsError(null);
-      setGpsCoords({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy: Math.round(pos.coords.accuracy),
+      setGpsCoords((prev) => {
+        if (prev) {
+          prevGpsSampleRef.current = {
+            lat: prev.lat,
+            lng: prev.lng,
+            timestamp: prev.timestamp,
+          };
+        }
+        return {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: Math.round(pos.coords.accuracy),
+          altitude: pos.coords.altitude,
+          speed: pos.coords.speed,
+          timestamp: pos.timestamp || Date.now(),
+        };
       });
       setGpsLoading(false);
     };
@@ -190,12 +216,26 @@ export default function AbsensiPage() {
   const isWithinRadius =
     distanceMeters !== null && config ? distanceMeters <= config.radiusMeters : false;
 
+  const minFaceMatchPct = config?.minFaceMatchPct ?? 78;
+  const maxGpsAccuracyMeters = config?.maxGpsAccuracyMeters ?? 100;
+  const isGpsAccurateEnough =
+    gpsCoords !== null && gpsCoords.accuracy > 0 && gpsCoords.accuracy <= maxGpsAccuracyMeters;
+
+  const isNetworkBlocked = Boolean(networkCheck?.requireCafeWifi && !networkCheck?.isAllowed);
   const isCompletedToday = Boolean(todayRecord?.clock_in && todayRecord?.clock_out);
   const canClockIn = !todayRecord;
   const canClockOut = Boolean(todayRecord && !todayRecord.clock_out);
 
   const handleSubmitAttendance = async (action: 'IN' | 'OUT') => {
     setFeedback(null);
+
+    if (isNetworkBlocked) {
+      setFeedback({
+        type: 'error',
+        text: `Anda wajib terhubung ke WiFi resmi kafe untuk absen (IP terdeteksi: ${networkCheck?.clientIp || '-'}).`,
+      });
+      return;
+    }
 
     if (!hasFace) {
       setFeedback({
@@ -209,6 +249,14 @@ export default function AbsensiPage() {
       setFeedback({
         type: 'error',
         text: 'Lokasi GPS belum terdeteksi. Klik "Segarkan GPS" terlebih dahulu.',
+      });
+      return;
+    }
+
+    if (!isGpsAccurateEnough) {
+      setFeedback({
+        type: 'error',
+        text: `Akurasi GPS belum memenuhi syarat (±${gpsCoords.accuracy}m, batas maksimal ±${maxGpsAccuracyMeters}m). Coba pindah ke area terbuka/dekat jendela lalu klik Segarkan GPS.`,
       });
       return;
     }
@@ -233,10 +281,15 @@ export default function AbsensiPage() {
         return;
       }
 
-      if (captured.distance !== undefined && captured.distance > 0.58) {
+      const simPct =
+        captured.similarityPct ??
+        (captured.distance !== undefined
+          ? Math.max(0, Math.min(100, Math.round((1 - captured.distance * 0.45) * 100)))
+          : 100);
+      if (simPct < minFaceMatchPct) {
         setFeedback({
           type: 'error',
-          text: 'Wajah tidak cocok dengan wajah karyawan yang login. Coba pencahayaan yang cukup.',
+          text: `Akurasi kecocokan wajah (${simPct}%) belum mencapai batas minimal ${minFaceMatchPct}%. Pastikan pencahayaan cukup & wajah menghadap lurus ke kamera.`,
         });
         setSubmitting(false);
         return;
@@ -245,6 +298,11 @@ export default function AbsensiPage() {
       const payload = {
         latitude: gpsCoords.lat,
         longitude: gpsCoords.lng,
+        gpsAccuracy: gpsCoords.accuracy,
+        gpsAltitude: gpsCoords.altitude,
+        gpsSpeed: gpsCoords.speed,
+        gpsTimestamp: gpsCoords.timestamp,
+        prevGpsSample: prevGpsSampleRef.current,
         photoBase64: captured.photoBase64,
         faceDescriptor: captured.descriptor,
         notes: notes.trim() || undefined,
@@ -565,9 +623,9 @@ export default function AbsensiPage() {
                   }}
                 >
                   {faceStatus.faceMatched === true
-                    ? `Wajah Cocok (${faceStatus.similarityPct ?? 90}%) ✓`
+                    ? `Cocok ${faceStatus.similarityPct ?? 90}% (Min ${minFaceMatchPct}%) ✓`
                     : faceStatus.faceMatched === false
-                    ? 'Tidak Cocok'
+                    ? `Akurasi ${faceStatus.similarityPct ?? 0}% (Butuh ≥ ${minFaceMatchPct}%)`
                     : faceStatus.faceDetected
                     ? 'Terdeteksi'
                     : 'Menunggu Wajah'}
@@ -579,6 +637,7 @@ export default function AbsensiPage() {
                 mode="verify"
                 height={260}
                 referenceDescriptor={faceDescriptor}
+                minMatchPct={minFaceMatchPct}
                 onStatusChange={setFaceStatus}
               />
             </div>
@@ -620,27 +679,78 @@ export default function AbsensiPage() {
                 </button>
               </div>
 
+              {/* WiFi Kafe Network Check Card (Anti-Fake GPS) */}
+              {networkCheck && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: `1px solid ${isNetworkBlocked ? '#fecaca' : '#bbf7d0'}`,
+                    background: isNetworkBlocked ? '#fef2f2' : '#f0fdf4',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '3px',
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: isNetworkBlocked ? '#b91c1c' : '#15803d',
+                    }}
+                  >
+                    <Wifi size={13} />
+                    <span>
+                      {isNetworkBlocked
+                        ? 'Wajib Terhubung ke WiFi Kafe'
+                        : networkCheck.requireCafeWifi
+                        ? 'Jaringan WiFi Kafe Terverifikasi ✓'
+                        : 'Validasi WiFi Kafe (Opsional)'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '11px', color: isNetworkBlocked ? '#991b1b' : '#4b5563' }}>
+                    {isNetworkBlocked
+                      ? `IP Anda (${networkCheck.clientIp || '-'}) di luar jaringan WiFi kafe. Hubungkan ke WiFi kafe lalu segarkan.`
+                      : `IP Perangkat: ${networkCheck.clientIp || 'lokal'}`}
+                  </div>
+                </div>
+              )}
+
               {/* GPS Card */}
               <div
                 style={{
                   padding: '12px',
                   borderRadius: '10px',
                   border: `1px solid ${
-                    gpsError ? '#fecaca' : gpsCoords && isWithinRadius ? '#bbf7d0' : '#fde68a'
+                    gpsError ? '#fecaca' : gpsCoords && isWithinRadius && isGpsAccurateEnough ? '#bbf7d0' : '#fde68a'
                   }`,
-                  background: gpsError ? '#fef2f2' : gpsCoords && isWithinRadius ? '#f0fdf4' : '#fffbeb',
+                  background: gpsError ? '#fef2f2' : gpsCoords && isWithinRadius && isGpsAccurateEnough ? '#f0fdf4' : '#fffbeb',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '4px',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', fontWeight: 700, color: gpsError ? '#b91c1c' : isWithinRadius ? '#15803d' : '#92400e' }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    color: gpsError ? '#b91c1c' : isWithinRadius && isGpsAccurateEnough ? '#15803d' : '#92400e',
+                  }}
+                >
                   <MapPin size={14} />
                   <span>
                     {gpsError
                       ? 'GPS Tidak Aktif'
                       : !gpsCoords
                       ? 'Mendeteksi lokasi...'
+                      : !isGpsAccurateEnough
+                      ? `Akurasi Lokasi Kurang Presisi (±${gpsCoords.accuracy} m)`
                       : isWithinRadius
                       ? `Di Area Kafe (${distanceMeters} m)`
                       : `Di Luar Area Kafe (${distanceMeters} m)`}
@@ -652,7 +762,11 @@ export default function AbsensiPage() {
                   gpsCoords &&
                   config && (
                     <div style={{ fontSize: '11.5px', color: '#4b5563' }}>
-                      Jarak: <strong>{distanceMeters} m</strong> · Batas radius: {config.radiusMeters} m (akurasi ±{gpsCoords.accuracy}m)
+                      Jarak: <strong>{distanceMeters} m</strong> (batas {config.radiusMeters} m) · Akurasi GPS:{' '}
+                      <strong style={{ color: isGpsAccurateEnough ? '#15803d' : '#b91c1c' }}>
+                        ±{gpsCoords.accuracy} m
+                      </strong>{' '}
+                      (maks ±{maxGpsAccuracyMeters} m)
                     </div>
                   )
                 )}
@@ -684,19 +798,43 @@ export default function AbsensiPage() {
               {canClockIn && (
                 <button
                   type="button"
-                  disabled={submitting || !hasFace || !gpsCoords || !isWithinRadius}
+                  disabled={
+                    submitting ||
+                    !hasFace ||
+                    !gpsCoords ||
+                    !isWithinRadius ||
+                    !isGpsAccurateEnough ||
+                    isNetworkBlocked ||
+                    faceStatus.faceMatched === false
+                  }
                   onClick={() => handleSubmitAttendance('IN')}
                   style={{
                     height: '42px',
                     borderRadius: '9px',
                     border: 'none',
                     background:
-                      submitting || !hasFace || !gpsCoords || !isWithinRadius ? '#cbd5cc' : '#57695b',
+                      submitting ||
+                      !hasFace ||
+                      !gpsCoords ||
+                      !isWithinRadius ||
+                      !isGpsAccurateEnough ||
+                      isNetworkBlocked ||
+                      faceStatus.faceMatched === false
+                        ? '#cbd5cc'
+                        : '#57695b',
                     color: '#ffffff',
                     fontSize: '13.5px',
                     fontWeight: 700,
                     cursor:
-                      submitting || !hasFace || !gpsCoords || !isWithinRadius ? 'not-allowed' : 'pointer',
+                      submitting ||
+                      !hasFace ||
+                      !gpsCoords ||
+                      !isWithinRadius ||
+                      !isGpsAccurateEnough ||
+                      isNetworkBlocked ||
+                      faceStatus.faceMatched === false
+                        ? 'not-allowed'
+                        : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -711,19 +849,43 @@ export default function AbsensiPage() {
               {canClockOut && (
                 <button
                   type="button"
-                  disabled={submitting || !hasFace || !gpsCoords || !isWithinRadius}
+                  disabled={
+                    submitting ||
+                    !hasFace ||
+                    !gpsCoords ||
+                    !isWithinRadius ||
+                    !isGpsAccurateEnough ||
+                    isNetworkBlocked ||
+                    faceStatus.faceMatched === false
+                  }
                   onClick={() => handleSubmitAttendance('OUT')}
                   style={{
                     height: '42px',
                     borderRadius: '9px',
                     border: 'none',
                     background:
-                      submitting || !hasFace || !gpsCoords || !isWithinRadius ? '#cbd5cc' : '#b45309',
+                      submitting ||
+                      !hasFace ||
+                      !gpsCoords ||
+                      !isWithinRadius ||
+                      !isGpsAccurateEnough ||
+                      isNetworkBlocked ||
+                      faceStatus.faceMatched === false
+                        ? '#cbd5cc'
+                        : '#b45309',
                     color: '#ffffff',
                     fontSize: '13.5px',
                     fontWeight: 700,
                     cursor:
-                      submitting || !hasFace || !gpsCoords || !isWithinRadius ? 'not-allowed' : 'pointer',
+                      submitting ||
+                      !hasFace ||
+                      !gpsCoords ||
+                      !isWithinRadius ||
+                      !isGpsAccurateEnough ||
+                      isNetworkBlocked ||
+                      faceStatus.faceMatched === false
+                        ? 'not-allowed'
+                        : 'pointer',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',

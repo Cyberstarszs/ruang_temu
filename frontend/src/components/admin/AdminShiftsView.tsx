@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
-import { ShiftAuditItem, CashMovement } from '@/types';
+import { ShiftAuditItem, CashMovement, CashJournalData } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
   Select,
@@ -21,11 +21,18 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Camera,
+  BookOpen,
 } from 'lucide-react';
 
 export function AdminShiftsView() {
   const [shifts, setShifts] = useState<ShiftAuditItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<'SHIFTS' | 'JOURNAL'>('SHIFTS');
+
+  // Cash Journal States (Total Jurnal Kas)
+  const [journalData, setJournalData] = useState<CashJournalData | null>(null);
+  const [isLoadingJournal, setIsLoadingJournal] = useState(false);
+  const [journalTypeFilter, setJournalTypeFilter] = useState<'ALL' | 'CASH_IN' | 'CASH_OUT'>('ALL');
 
   // Shift Movements Modal
   const [selectedShift, setSelectedShift] = useState<ShiftAuditItem | null>(null);
@@ -48,6 +55,7 @@ export function AdminShiftsView() {
   });
   const [diffFilter, setDiffFilter] = useState<'ALL' | 'BALANCED' | 'DIFF' | 'OPEN'>('ALL');
   const [cashierFilter, setCashierFilter] = useState<string>('ALL');
+  const [shiftSeqFilter, setShiftSeqFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Force Close Shift Modal (Owner Only)
@@ -100,25 +108,37 @@ export function AdminShiftsView() {
 
   const loadShifts = async () => {
     setIsLoading(true);
+    setIsLoadingJournal(true);
     try {
       const params: { limit?: number; from?: string; to?: string } = { limit: 150 };
       if (dateRange.from) params.from = dateRange.from;
       if (dateRange.to) params.to = dateRange.to;
 
-      const res = await api.shifts.getHistory(params);
-      if (res.success && res.data) {
-        setShifts(res.data);
+      const [shiftRes, journalRes] = await Promise.all([
+        api.shifts.getHistory(params),
+        api.shifts.getCashJournal({
+          from: dateRange.from,
+          to: dateRange.to,
+          type: journalTypeFilter,
+        }),
+      ]);
+      if (shiftRes.success && shiftRes.data) {
+        setShifts(shiftRes.data);
+      }
+      if (journalRes.success && journalRes.data) {
+        setJournalData(journalRes.data);
       }
     } catch (err) {
       console.error('Failed to load shift history:', err);
     } finally {
       setIsLoading(false);
+      setIsLoadingJournal(false);
     }
   };
 
   useEffect(() => {
     loadShifts();
-  }, [dateRange.from, dateRange.to]);
+  }, [dateRange.from, dateRange.to, journalTypeFilter]);
 
   const handleOpenForceClose = (shift: ShiftAuditItem) => {
     setForceCloseTarget(shift);
@@ -201,6 +221,10 @@ export function AdminShiftsView() {
         return false;
       }
 
+      if (shiftSeqFilter !== 'ALL' && String(s.shift_sequence || 1) !== shiftSeqFilter) {
+        return false;
+      }
+
       const isOpen = s.status === 'OPEN';
       const diff = Number(s.cash_difference || 0);
 
@@ -217,7 +241,7 @@ export function AdminShiftsView() {
 
       return true;
     });
-  }, [shifts, cashierFilter, diffFilter, searchQuery]);
+  }, [shifts, cashierFilter, shiftSeqFilter, diffFilter, searchQuery]);
 
   // KPI Calculations
   const closedShifts = useMemo(() => shifts.filter((s) => s.status === 'CLOSED'), [shifts]);
@@ -243,6 +267,21 @@ export function AdminShiftsView() {
     [shifts]
   );
 
+  const filteredJournalMovements = useMemo(() => {
+    const rows = journalData?.movements || [];
+    return rows.filter((m) => {
+      if (cashierFilter !== 'ALL' && m.cashier_name !== cashierFilter) return false;
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchCat = m.category?.toLowerCase().includes(q);
+        const matchDesc = m.description?.toLowerCase().includes(q);
+        const matchName = m.cashier_name?.toLowerCase().includes(q);
+        if (!matchCat && !matchDesc && !matchName) return false;
+      }
+      return true;
+    });
+  }, [journalData, cashierFilter, searchQuery]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {/* 1. TOP BAR KONTROL: Rentang Tanggal & Tombol Segarkan */}
@@ -259,22 +298,51 @@ export function AdminShiftsView() {
           border: '1px solid #e7e8e3',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '14px', fontWeight: 700, color: '#1c2826' }}>
-            Riwayat Shift Kasir
-          </span>
-          <span
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <div
             style={{
-              fontSize: '11px',
-              padding: '2px 8px',
-              borderRadius: '6px',
-              background: '#f2f4ef',
-              color: '#57695b',
-              fontWeight: 700,
+              display: 'flex',
+              background: '#f4f5f1',
+              padding: '3px',
+              borderRadius: '10px',
+              border: '1px solid #e5e7e0',
             }}
           >
-            {filteredShifts.length} Shift
-          </span>
+            <button
+              onClick={() => setActiveTab('SHIFTS')}
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: 'none',
+                background: activeTab === 'SHIFTS' ? '#57695b' : 'transparent',
+                color: activeTab === 'SHIFTS' ? '#ffffff' : '#4b5563',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Riwayat & Audit Shift ({filteredShifts.length})
+            </button>
+            <button
+              onClick={() => setActiveTab('JOURNAL')}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '5px',
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: 'none',
+                background: activeTab === 'JOURNAL' ? '#57695b' : 'transparent',
+                color: activeTab === 'JOURNAL' ? '#ffffff' : '#4b5563',
+                fontSize: '12.5px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <BookOpen size={13} />
+              Total Jurnal Kas ({journalData?.summary?.totalMovementCount || 0})
+            </button>
+          </div>
         </div>
 
         {/* Presets & Actions */}
@@ -369,7 +437,347 @@ export function AdminShiftsView() {
         </div>
       </div>
 
-      {/* 2. 4 KARTU METRIK UTAMA (Simpel & Minimalis) */}
+      {/* 2. KONTEN UTAMA BERDASARKAN TAB */}
+      {activeTab === 'JOURNAL' ? (
+        <>
+          {/* KARTU REKAPITULASI TOTAL JURNAL KAS */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
+              gap: '14px',
+            }}
+          >
+            <div
+              style={{
+                background: '#ffffff',
+                padding: '16px 18px',
+                borderRadius: '12px',
+                border: '1px solid #e7e8e3',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase' }}>
+                Total Pemasukan Kas
+              </span>
+              <div style={{ fontSize: '22px', fontWeight: 800, color: '#15803d' }}>
+                Rp {Number(journalData?.summary?.totalCashInAll || 0).toLocaleString('id-ID')}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#71717a' }}>
+                Tunai Rp {Number(journalData?.summary?.totalCashSales || 0).toLocaleString('id-ID')} + Kas Masuk Rp{' '}
+                {Number(journalData?.summary?.totalCashInMovements || 0).toLocaleString('id-ID')}
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: '#fff8f6',
+                padding: '16px 18px',
+                borderRadius: '12px',
+                border: '1px solid #ffccbc',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#c62828', textTransform: 'uppercase' }}>
+                Total Pengeluaran Kas
+              </span>
+              <div style={{ fontSize: '22px', fontWeight: 800, color: '#b91c1c' }}>
+                -Rp {Number(journalData?.summary?.totalCashOutMovements || 0).toLocaleString('id-ID')}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#991b1b' }}>
+                {journalData?.summary?.cashOutCount || 0} transaksi pengeluaran (dengan bukti nota)
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: '#ffffff',
+                padding: '16px 18px',
+                borderRadius: '12px',
+                border: '1px solid #e7e8e3',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase' }}>
+                Arus Kas Bersih (Net)
+              </span>
+              <div
+                style={{
+                  fontSize: '22px',
+                  fontWeight: 800,
+                  color: Number(journalData?.summary?.netCashFlow || 0) >= 0 ? '#1c2826' : '#b91c1c',
+                }}
+              >
+                Rp {Number(journalData?.summary?.netCashFlow || 0).toLocaleString('id-ID')}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#71717a' }}>
+                Pemasukan kas dikurangi pengeluaran kas
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: '#ffffff',
+                padding: '16px 18px',
+                borderRadius: '12px',
+                border: '1px solid #e7e8e3',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+              }}
+            >
+              <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase' }}>
+                Modal Awal & Non-Tunai
+              </span>
+              <div style={{ fontSize: '22px', fontWeight: 800, color: '#1c2826' }}>
+                Rp {Number(journalData?.summary?.totalOpeningCash || 0).toLocaleString('id-ID')}
+              </div>
+              <div style={{ fontSize: '11.5px', color: '#0369a1', fontWeight: 600 }}>
+                Omzet Non-Tunai: Rp {Number(journalData?.summary?.totalNonCashSales || 0).toLocaleString('id-ID')}
+              </div>
+            </div>
+          </div>
+
+          {/* FILTER BAR JURNAL KAS */}
+          <div
+            style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '10px',
+              background: '#ffffff',
+              padding: '12px 18px',
+              borderRadius: '12px',
+              border: '1px solid #e7e8e3',
+            }}
+          >
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', flex: 1 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  background: '#f4f5f1',
+                  padding: '2px',
+                  borderRadius: '8px',
+                  border: '1px solid #e5e7e0',
+                }}
+              >
+                {(
+                  [
+                    { id: 'ALL', label: `Semua Mutasi (${journalData?.summary?.totalMovementCount || 0})` },
+                    { id: 'CASH_IN', label: `Kas Masuk (${journalData?.summary?.cashInCount || 0})` },
+                    { id: 'CASH_OUT', label: `Pengeluaran (${journalData?.summary?.cashOutCount || 0})` },
+                  ] as const
+                ).map((t) => {
+                  const active = journalTypeFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() => setJournalTypeFilter(t.id)}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        background: active ? '#57695b' : 'transparent',
+                        color: active ? '#ffffff' : '#4b5563',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div style={{ width: '180px' }}>
+                <Select value={cashierFilter} onValueChange={setCashierFilter}>
+                  <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
+                    <SelectValue placeholder="Semua Kasir" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua Kasir ({cashierList.length})</SelectItem>
+                    {cashierList.map((cName) => (
+                      <SelectItem key={cName} value={cName}>
+                        Kasir: {cName}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  background: '#f7f7f5',
+                  padding: '0 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #e2e4dc',
+                  height: '34px',
+                  flex: '1 1 200px',
+                }}
+              >
+                <Search size={13} color="#71717a" />
+                <input
+                  type="text"
+                  placeholder="Cari kategori, keterangan, atau kasir..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    outline: 'none',
+                    fontSize: '12px',
+                    color: '#1c2826',
+                    width: '100%',
+                  }}
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* TABEL GABUNGAN TOTAL JURNAL KAS */}
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              border: '1px solid #e7e8e3',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '12px', whiteSpace: 'nowrap' }}>
+                <thead>
+                  <tr style={{ background: '#fafbf9', borderBottom: '1px solid #e7e8e3', color: '#71717a' }}>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase' }}>Waktu</th>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase' }}>Kasir / Shift</th>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase' }}>Tipe</th>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase' }}>Kategori</th>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase' }}>Keterangan</th>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', textAlign: 'center' }}>Bukti Nota</th>
+                    <th style={{ padding: '10px 12px', fontWeight: 700, fontSize: '11px', textTransform: 'uppercase', textAlign: 'right' }}>Nominal</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {isLoadingJournal ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#71717a' }}>
+                        Memuat total jurnal kas...
+                      </td>
+                    </tr>
+                  ) : filteredJournalMovements.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: '#9ca3af' }}>
+                        Belum ada catatan mutasi kas masuk / pengeluaran pada periode ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredJournalMovements.map((m) => {
+                      const isCashIn = m.type === 'CASH_IN';
+                      return (
+                        <tr key={m.id} style={{ borderBottom: '1px solid #f2f4ef', height: '44px' }}>
+                          <td style={{ padding: '8px 12px', color: '#475569' }}>
+                            {new Date(m.created_at).toLocaleString('id-ID', {
+                              day: 'numeric',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </td>
+                          <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1c2826' }}>
+                            {m.cashier_name || '-'}{' '}
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                background: '#f2f4ef',
+                                color: '#57695b',
+                                fontWeight: 700,
+                              }}
+                            >
+                              Shift {m.shift_sequence || 1}
+                            </span>
+                          </td>
+                          <td style={{ padding: '8px 12px' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '2px 7px',
+                                borderRadius: '4px',
+                                background: isCashIn ? '#dcfce7' : '#fee2e2',
+                                color: isCashIn ? '#15803d' : '#b91c1c',
+                                fontWeight: 700,
+                                fontSize: '10.5px',
+                              }}
+                            >
+                              {isCashIn ? <ArrowDownLeft size={11} /> : <ArrowUpRight size={11} />}
+                              {isCashIn ? 'Kas Masuk' : 'Kas Keluar'}
+                            </span>
+                          </td>
+                          <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1c2826' }}>{m.category}</td>
+                          <td style={{ padding: '8px 12px', color: '#64746b', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {m.description || '-'}
+                          </td>
+                          <td style={{ padding: '8px 12px', textAlign: 'center' }}>
+                            {m.receipt_url ? (
+                              <button
+                                type="button"
+                                onClick={() => setViewingReceipt(m.receipt_url!)}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px',
+                                  padding: '3px 8px',
+                                  borderRadius: '6px',
+                                  background: '#edf3ee',
+                                  border: '1px solid #cbd5e1',
+                                  color: '#57695b',
+                                  fontSize: '11px',
+                                  fontWeight: 600,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <Camera size={12} />
+                                <span>Lihat Nota</span>
+                              </button>
+                            ) : (
+                              <span style={{ color: '#94a3b8' }}>-</span>
+                            )}
+                          </td>
+                          <td
+                            style={{
+                              padding: '8px 12px',
+                              textAlign: 'right',
+                              fontWeight: 700,
+                              color: isCashIn ? '#15803d' : '#b91c1c',
+                            }}
+                          >
+                            {isCashIn ? '+' : '-'}Rp {Number(m.amount || 0).toLocaleString('id-ID')}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* 2. 4 KARTU METRIK UTAMA (Simpel & Minimalis) */}
       <div
         style={{
           display: 'grid',
@@ -556,6 +964,21 @@ export function AdminShiftsView() {
             </Select>
           </div>
 
+          {/* Shift Rotation Filter (Shift 1 / Shift 2) */}
+          <div style={{ width: '140px' }}>
+            <Select value={shiftSeqFilter} onValueChange={setShiftSeqFilter}>
+              <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
+                <SelectValue placeholder="Semua Shift" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Semua Shift</SelectItem>
+                <SelectItem value="1">Shift 1</SelectItem>
+                <SelectItem value="2">Shift 2</SelectItem>
+                <SelectItem value="3">Shift 3</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
           {/* Search Box */}
           <div
             style={{
@@ -598,11 +1021,12 @@ export function AdminShiftsView() {
           </div>
 
           {/* Reset Filter Button */}
-          {(searchQuery || diffFilter !== 'ALL' || cashierFilter !== 'ALL') && (
+          {(searchQuery || diffFilter !== 'ALL' || cashierFilter !== 'ALL' || shiftSeqFilter !== 'ALL') && (
             <button
               onClick={() => {
                 setDiffFilter('ALL');
                 setCashierFilter('ALL');
+                setShiftSeqFilter('ALL');
                 setSearchQuery('');
               }}
               style={{
@@ -743,7 +1167,21 @@ export function AdminShiftsView() {
                     <tr key={s.id} style={{ borderBottom: '1px solid #f2f4ef', height: '46px' }}>
                       {/* 1. Kasir */}
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 700, color: '#1c2826' }}>
-                        {s.cashier_name}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span>{s.cashier_name}</span>
+                          <span
+                            style={{
+                              fontSize: '10px',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              background: '#edf3ee',
+                              color: '#57695b',
+                              fontWeight: 700,
+                            }}
+                          >
+                            Shift {s.shift_sequence || 1}
+                          </span>
+                        </div>
                       </td>
 
                       {/* 2. Waktu Sif */}
@@ -817,9 +1255,79 @@ export function AdminShiftsView() {
                         </div>
                       </td>
 
-                      {/* 3. Modal Awal */}
+                      {/* 3. Modal Awal & Kontrol Handover Antar-Shift */}
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle', color: '#4b5563', fontSize: '12px' }}>
-                        Rp {openingCashNum.toLocaleString('id-ID')}
+                        {s.previous_shift_id ? (
+                          <button
+                            onClick={(e) => {
+                              const openDiff = Number(s.opening_cash_difference || 0);
+                              const expOpen = Number(s.expected_opening_cash ?? openingCashNum);
+                              openShiftPopover(
+                                e,
+                                `Kontrol Saldo Antar-Shift (Shift ${s.shift_sequence || 2})`,
+                                [
+                                  {
+                                    label: 'Shift Sebelumnya',
+                                    value: `Shift ${s.previous_shift_sequence || 1} (${s.previous_cashier_name || 'Kasir'})`,
+                                  },
+                                  {
+                                    label: 'Saldo Akhir Shift Sebelumnya',
+                                    value: `Rp ${expOpen.toLocaleString('id-ID')}`,
+                                  },
+                                  {
+                                    label: 'Cek Fisik Awal Kasir',
+                                    value: `Rp ${openingCashNum.toLocaleString('id-ID')}`,
+                                  },
+                                  {
+                                    label: 'Selisih Serah Terima',
+                                    value:
+                                      openDiff === 0
+                                        ? 'Rp 0 (Seimbang)'
+                                        : openDiff > 0
+                                        ? `+Rp ${openDiff.toLocaleString('id-ID')}`
+                                        : `-Rp ${Math.abs(openDiff).toLocaleString('id-ID')}`,
+                                    isHighlight: true,
+                                    color: openDiff === 0 ? '#15803d' : openDiff > 0 ? '#0369a1' : '#b91c1c',
+                                  },
+                                  ...(s.opening_notes ? [{ label: 'Catatan Selisih Awal', value: s.opening_notes }] : []),
+                                  ...(s.opening_approved_by_name
+                                    ? [{ label: 'Otorisasi PIN Owner', value: s.opening_approved_by_name }]
+                                    : []),
+                                ],
+                                `Kasir: ${s.cashier_name}`
+                              );
+                            }}
+                            style={{
+                              background: 'transparent',
+                              border: 'none',
+                              cursor: 'pointer',
+                              padding: 0,
+                              textAlign: 'left',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '2px',
+                            }}
+                            title="Klik untuk rincian kontrol saldo antar-shift"
+                          >
+                            <span style={{ fontWeight: 700, color: '#1c2826', textDecoration: 'underline', textDecorationStyle: 'dotted' }}>
+                              Rp {openingCashNum.toLocaleString('id-ID')}
+                            </span>
+                            {Number(s.opening_cash_difference || 0) === 0 ? (
+                              <span style={{ fontSize: '9.5px', color: '#15803d', fontWeight: 600 }}>
+                                ✓ Handover Shift {s.previous_shift_sequence || 1}
+                              </span>
+                            ) : (
+                              <span style={{ fontSize: '9.5px', color: '#b91c1c', fontWeight: 700 }}>
+                                ⚠ Selisih Awal{' '}
+                                {Number(s.opening_cash_difference) > 0
+                                  ? `+Rp ${Number(s.opening_cash_difference).toLocaleString('id-ID')}`
+                                  : `-Rp ${Math.abs(Number(s.opening_cash_difference)).toLocaleString('id-ID')}`}
+                              </span>
+                            )}
+                          </button>
+                        ) : (
+                          `Rp ${openingCashNum.toLocaleString('id-ID')}`
+                        )}
                       </td>
 
                       {/* 4. Ekspektasi Kas */}
@@ -1042,6 +1550,8 @@ export function AdminShiftsView() {
           </table>
         </div>
       </div>
+        </>
+      )}
 
       {/* 5. CASH MOVEMENTS MODAL */}
       {selectedShift && (
@@ -1110,6 +1620,34 @@ export function AdminShiftsView() {
             </div>
 
             <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* Ringkasan Total Jurnal Kas Shift Ini */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
+                <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+                  <span style={{ fontSize: '10.5px', color: '#166534', fontWeight: 600, display: 'block' }}>
+                    Pemasukan Kas (Tunai + Masuk)
+                  </span>
+                  <b style={{ fontSize: '13px', color: '#15803d' }}>
+                    +Rp {(Number(selectedShift.cash_sales || 0) + Number(selectedShift.total_cash_in || 0)).toLocaleString('id-ID')}
+                  </b>
+                </div>
+                <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca' }}>
+                  <span style={{ fontSize: '10.5px', color: '#991b1b', fontWeight: 600, display: 'block' }}>
+                    Total Pengeluaran Kas
+                  </span>
+                  <b style={{ fontSize: '13px', color: '#b91c1c' }}>
+                    -Rp {Number(selectedShift.total_cash_out || 0).toLocaleString('id-ID')}
+                  </b>
+                </div>
+                <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: '10.5px', color: '#475569', fontWeight: 600, display: 'block' }}>
+                    Non-Tunai (QRIS/Transfer)
+                  </span>
+                  <b style={{ fontSize: '13px', color: '#0369a1' }}>
+                    Rp {Number(selectedShift.non_cash_sales || 0).toLocaleString('id-ID')}
+                  </b>
+                </div>
+              </div>
+
               {selectedShift.closing_notes && (
                 <div
                   style={{

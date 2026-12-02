@@ -20,6 +20,8 @@ import {
   RotateCcw,
   Coffee,
   MapPin,
+  ShieldCheck,
+  Wifi,
 } from 'lucide-react';
 
 export function AdminSettingsView() {
@@ -60,6 +62,11 @@ export function AdminSettingsView() {
   const [attendanceClockInTime, setAttendanceClockInTime] = useState('09:00');
   const [attendanceClockOutTime, setAttendanceClockOutTime] = useState('17:00');
   const [attendanceLateTolerance, setAttendanceLateTolerance] = useState('15');
+  const [attendanceRequireCafeWifi, setAttendanceRequireCafeWifi] = useState(true);
+  const [attendanceAllowedIps, setAttendanceAllowedIps] = useState('192.168.0.,192.168.1.,127.0.0.1,::1');
+  const [attendanceMinFaceMatchPct, setAttendanceMinFaceMatchPct] = useState('78');
+  const [attendanceMaxGpsAccuracy, setAttendanceMaxGpsAccuracy] = useState('100');
+  const [detectedNetwork, setDetectedNetwork] = useState<{ clientIp: string; suggestedSubnet: string } | null>(null);
   const [isGettingGps, setIsGettingGps] = useState(false);
 
   // Feedback Toast
@@ -115,6 +122,21 @@ export function AdminSettingsView() {
             ? String(d.attendance_late_tolerance_minutes)
             : '15'
         );
+        setAttendanceRequireCafeWifi(d.attendance_require_cafe_wifi !== false);
+        setAttendanceAllowedIps(d.attendance_allowed_ips || '192.168.0.,192.168.1.,127.0.0.1,::1');
+        setAttendanceMinFaceMatchPct(
+          d.attendance_min_face_match_pct !== null && d.attendance_min_face_match_pct !== undefined
+            ? String(d.attendance_min_face_match_pct)
+            : '78'
+        );
+        setAttendanceMaxGpsAccuracy(
+          d.attendance_max_gps_accuracy_meters !== null && d.attendance_max_gps_accuracy_meters !== undefined
+            ? String(d.attendance_max_gps_accuracy_meters)
+            : '100'
+        );
+        if (res.meta) {
+          setDetectedNetwork(res.meta);
+        }
       }
     } catch (err: any) {
       console.error('Failed to load store settings:', err);
@@ -158,6 +180,10 @@ export function AdminSettingsView() {
         attendance_clock_in_time: attendanceClockInTime || '09:00',
         attendance_clock_out_time: attendanceClockOutTime || '17:00',
         attendance_late_tolerance_minutes: Math.max(0, Number(attendanceLateTolerance) || 0),
+        attendance_require_cafe_wifi: attendanceRequireCafeWifi,
+        attendance_allowed_ips: attendanceAllowedIps.trim() || '192.168.0.,192.168.1.,127.0.0.1,::1',
+        attendance_min_face_match_pct: Math.min(95, Math.max(60, Number(attendanceMinFaceMatchPct) || 78)),
+        attendance_max_gps_accuracy_meters: Math.min(1000, Math.max(10, Number(attendanceMaxGpsAccuracy) || 100)),
       };
 
       const res = await api.settings.update(payload);
@@ -938,6 +964,181 @@ export function AdminSettingsView() {
                     </div>
                   </div>
                 </div>
+
+                {/* Keamanan Anti-Fake GPS: Validasi WiFi Kafe */}
+                <div
+                  style={{
+                    background: '#f3f6f3',
+                    padding: '12px',
+                    borderRadius: '8px',
+                    border: '1px solid #d4dfd5',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <ShieldCheck size={14} color="#57695b" />
+                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Proteksi Anti-Fake GPS (Wajib WiFi Kafe)</strong>
+                    </div>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#1c2826', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={attendanceRequireCafeWifi}
+                        onChange={(e) => setAttendanceRequireCafeWifi(e.target.checked)}
+                      />
+                      <span>Aktifkan Kunci Jaringan WiFi</span>
+                    </label>
+                  </div>
+
+                  <p style={{ margin: 0, fontSize: '11.5px', color: '#4b5563', lineHeight: 1.4 }}>
+                    Karyawan yang tidak terhubung ke IP/subnet WiFi resmi kafe otomatis ditolak meskipun memakai aplikasi Fake GPS di HP.
+                  </p>
+
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px', gap: '8px', flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: '11px', fontWeight: 600, color: '#4b5563' }}>
+                        IP / Subnet WiFi Kafe yang Diizinkan (pisahkan dengan koma)
+                      </label>
+                      {detectedNetwork?.suggestedSubnet && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const list = attendanceAllowedIps
+                              .split(',')
+                              .map((x) => x.trim())
+                              .filter(Boolean);
+                            if (!list.includes(detectedNetwork.suggestedSubnet)) {
+                              setAttendanceAllowedIps([...list, detectedNetwork.suggestedSubnet].join(','));
+                            }
+                            showToast(`Subnet ${detectedNetwork.suggestedSubnet} ditambahkan.`);
+                          }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #ccd5cd',
+                            background: '#ffffff',
+                            color: '#57695b',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <Wifi size={11} />
+                          <span>Tambah IP Saat Ini ({detectedNetwork.clientIp})</span>
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={attendanceAllowedIps}
+                      onChange={(e) => setAttendanceAllowedIps(e.target.value)}
+                      placeholder="192.168.0.,192.168.1.,127.0.0.1,::1"
+                      style={{
+                        width: '100%',
+                        padding: '7px 9px',
+                        borderRadius: '7px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12px',
+                        fontFamily: 'monospace',
+                        outline: 'none',
+                        background: '#ffffff',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Batas Akurasi Wajah & Lokasi GPS */}
+                <div
+                  style={{
+                    background: '#fbfbf9',
+                    padding: '12px',
+                    borderRadius: '8px',
+                    border: '1px solid #e7e8e3',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <strong style={{ fontSize: '12px', color: '#1c2826' }}>
+                    Batas Akurasi Kamera Wajah &amp; Lokasi GPS
+                  </strong>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#4b5563', marginBottom: '4px' }}>
+                        Minimal Kecocokan Wajah (%)
+                      </label>
+                      <NumberInput
+                        min={60}
+                        max={95}
+                        value={attendanceMinFaceMatchPct}
+                        onValueChange={(v) => setAttendanceMinFaceMatchPct(v)}
+                        placeholder="78"
+                        style={{
+                          width: '100%',
+                          padding: '7px 9px',
+                          borderRadius: '7px',
+                          border: '1px solid #d1d5db',
+                          fontSize: '12px',
+                          background: '#ffffff',
+                        }}
+                      />
+                      <div style={{ display: 'flex', gap: '4px', marginTop: '5px', flexWrap: 'wrap' }}>
+                        {[
+                          { label: '74% Longgar', val: '74' },
+                          { label: '78% Ideal', val: '78' },
+                          { label: '84% Ketat', val: '84' },
+                        ].map((p) => (
+                          <button
+                            key={p.val}
+                            type="button"
+                            onClick={() => setAttendanceMinFaceMatchPct(p.val)}
+                            style={{
+                              padding: '2px 7px',
+                              borderRadius: '5px',
+                              border: '1px solid #d1d5db',
+                              background: attendanceMinFaceMatchPct === p.val ? '#edf3ee' : '#ffffff',
+                              color: attendanceMinFaceMatchPct === p.val ? '#57695b' : '#4b5563',
+                              fontSize: '10.5px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#4b5563', marginBottom: '4px' }}>
+                        Akurasi Lokasi GPS Maksimal (±meter)
+                      </label>
+                      <NumberInput
+                        min={10}
+                        max={1000}
+                        value={attendanceMaxGpsAccuracy}
+                        onValueChange={(v) => setAttendanceMaxGpsAccuracy(v)}
+                        placeholder="100"
+                        style={{
+                          width: '100%',
+                          padding: '7px 9px',
+                          borderRadius: '7px',
+                          border: '1px solid #d1d5db',
+                          fontSize: '12px',
+                          background: '#ffffff',
+                        }}
+                      />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '4px' }}>
+                        Standar HP di dalam kafe: ±50 – 100 m
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
           </form>
@@ -997,6 +1198,18 @@ export function AdminSettingsView() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
                       <span style={{ color: '#64746b' }}>Batas Tepat Waktu</span>
                       <strong style={{ color: '#b45309' }}>{dH}:{dM} WIB (+{tol} mnt)</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: attendanceRequireCafeWifi ? '#f0fdf4' : '#fbfbf9', borderRadius: '8px', border: attendanceRequireCafeWifi ? '1px solid #bbf7d0' : '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Proteksi Anti-Fake GPS (WiFi)</span>
+                      <strong style={{ color: attendanceRequireCafeWifi ? '#15803d' : '#64746b' }}>
+                        {attendanceRequireCafeWifi ? 'Aktif (Wajib WiFi Kafe)' : 'Nonaktif'}
+                      </strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Batas Akurasi Wajah &amp; GPS</span>
+                      <strong style={{ color: '#1c2826' }}>
+                        ≥ {attendanceMinFaceMatchPct || 78}% · Maks ±{attendanceMaxGpsAccuracy || 100}m
+                      </strong>
                     </div>
                   </>
                 );
@@ -1112,7 +1325,27 @@ export function AdminSettingsView() {
               {previewStation === 'CASHIER' && (
                 <>
                   <div style={{ textAlign: 'center', borderBottom: '1px dashed #94a3b8', paddingBottom: '10px', marginBottom: '10px' }}>
-                    <div style={{ fontSize: '14px', fontWeight: 800, color: '#000000' }}>{storeName || 'RUANG TEMU'}</div>
+                    <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                      <img
+                        src="/brand/ruang-temu-logo-black.png"
+                        alt={storeName || 'ruang temu.'}
+                        style={{
+                          height: '28px',
+                          width: 'auto',
+                          maxWidth: '150px',
+                          objectFit: 'contain',
+                          display: 'block',
+                        }}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLElement).style.display = 'none';
+                          const fallback = e.currentTarget.nextElementSibling as HTMLElement;
+                          if (fallback) fallback.style.display = 'block';
+                        }}
+                      />
+                      <div style={{ fontSize: '14px', fontWeight: 800, color: '#000000', display: 'none' }}>
+                        {storeName || 'RUANG TEMU'}
+                      </div>
+                    </div>
                     <div style={{ fontSize: '10px', color: '#475569' }}>{tagline}</div>
                     <div style={{ fontSize: '9.5px', color: '#64748b', marginTop: '2px' }}>{address}</div>
                     <div style={{ fontSize: '9.5px', color: '#64748b' }}>Telp: {phone}</div>

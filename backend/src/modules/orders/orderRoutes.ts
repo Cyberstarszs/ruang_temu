@@ -7,7 +7,7 @@ import { checkoutDirect, voidOrder, getOrders } from './orderController';
 const router = Router();
 
 // Cashier & Owner endpoints
-router.get('/', requireAuth, getOrders);
+router.get('/', requireAuth, requireRoles('OWNER', 'CASHIER'), getOrders);
 router.post('/checkout-direct', requireAuth, requireRoles('OWNER', 'CASHIER'), validateBody(directCheckoutSchema), checkoutDirect);
 router.post('/:id/void', requireAuth, requireRoles('OWNER', 'CASHIER'), validateBody(voidOrderSchema), voidOrder);
 

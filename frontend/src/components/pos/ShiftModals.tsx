@@ -14,7 +14,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 
-// 1. OPEN SHIFT MODAL (MANDATORY ON FIRST LOGIN)
+// 1. OPEN SHIFT MODAL (MANDATORY ON FIRST LOGIN + SAME-DAY SHIFT HANDOVER CONTROL)
 export function OpenShiftModal({
   onClose,
   isMandatory = false,
@@ -25,25 +25,104 @@ export function OpenShiftModal({
   const { openShift } = useShift();
   const { user, logout } = useAuth();
   const [openingCash, setOpeningCash] = useState<number>(500000);
+  const [handoverInfo, setHandoverInfo] = useState<any>(null);
+  const [loadingHandover, setLoadingHandover] = useState<boolean>(true);
+  const [useDetailedDenomination, setUseDetailedDenomination] = useState<boolean>(false);
+  const [denominations, setDenominations] = useState<{ [key: string]: number }>({
+    '100000': 0,
+    '50000': 0,
+    '20000': 0,
+    '10000': 0,
+    '5000': 0,
+    '2000': 0,
+    '1000': 0,
+    'coins': 0,
+  });
+  const [openingNotes, setOpeningNotes] = useState<string>('');
+  const [managerPin, setManagerPin] = useState<string>('');
+  const [serverRequiresPin, setServerRequiresPin] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
   const quickFloats = [200000, 300000, 500000, 1000000];
 
+  useEffect(() => {
+    let mounted = true;
+    setLoadingHandover(true);
+    api.shifts
+      .getHandoverInfo()
+      .then((res) => {
+        if (!mounted || !res.success || !res.data) return;
+        setHandoverInfo(res.data);
+        if (res.data.isHandoverRequired) {
+          // Kasir Shift 2+ wajib menghitung fisik sendiri mulai dari 0 (tidak otomatis terisi agar benar-benar dicek)
+          setOpeningCash(0);
+          setUseDetailedDenomination(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setLoadingHandover(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const calculatedFromDenominations = Object.entries(denominations).reduce((sum, [key, count]) => {
+    if (key === 'coins') return sum + (count || 0);
+    return sum + Number(key) * (count || 0);
+  }, 0);
+
+  const isHandover = Boolean(handoverInfo?.isHandoverRequired);
+  const expectedOpeningCash =
+    isHandover && handoverInfo?.expectedOpeningCash !== null && handoverInfo?.expectedOpeningCash !== undefined
+      ? Number(handoverInfo.expectedOpeningCash)
+      : null;
+
+  const countedPhysicalCash = isHandover && useDetailedDenomination ? calculatedFromDenominations : openingCash;
+  const handoverDiff = expectedOpeningCash !== null ? countedPhysicalCash - expectedOpeningCash : 0;
+  const needsOwnerPin = (isHandover && handoverDiff !== 0) || serverRequiresPin;
+
+  const handleDenomChange = (denom: string, val: number) => {
+    setDenominations((prev) => ({
+      ...prev,
+      [denom]: Math.max(0, val),
+    }));
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (openingCash < 0) {
-      setError('Nominal modal awal kasir tidak boleh minus.');
+    if (countedPhysicalCash < 0) {
+      setError('Nominal uang kas fisik tidak boleh minus.');
       return;
+    }
+
+    if (needsOwnerPin) {
+      if (!managerPin.trim() || managerPin.trim().length < 4) {
+        setError('Terdeteksi selisih saldo serah terima. PIN Owner (minimal 4 digit) wajib diisi.');
+        return;
+      }
+      if (!openingNotes.trim()) {
+        setError('Catatan alasan selisih saldo serah terima wajib diisi.');
+        return;
+      }
     }
 
     try {
       setLoading(true);
-      const res = await openShift(openingCash);
+      const res = await openShift({
+        countedOpeningCash: countedPhysicalCash,
+        openingNotes: openingNotes.trim() || undefined,
+        managerPin: needsOwnerPin ? managerPin.trim() || undefined : undefined,
+      });
       if (res.success) {
         onClose();
       } else {
+        if (res.requiresManagerPin) {
+          setServerRequiresPin(true);
+        }
         setError(res.message || 'Gagal membuka sif kasir.');
       }
     } catch (err: any) {
@@ -65,14 +144,35 @@ export function OpenShiftModal({
         className="bo-modal"
         role="dialog"
         aria-modal="true"
-        style={{ maxWidth: '480px', width: '92%' }}
+        style={{ maxWidth: isHandover ? '560px' : '480px', width: '92%' }}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="bo-modal-head">
           <div>
-            <h2>{isMandatory ? 'Buka Sif Kasir' : 'Buka Sif Baru'}</h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h2>{isMandatory ? 'Buka Sif Kasir' : 'Buka Sif Baru'}</h2>
+              {handoverInfo?.nextShiftSequence && (
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: '#edf3ee',
+                    color: '#57695b',
+                  }}
+                >
+                  Shift {handoverInfo.nextShiftSequence}
+                </span>
+              )}
+            </div>
             {isMandatory && (
-              <p>Halo {user?.name || 'Kasir'}, masukkan modal awal laci kasir.</p>
+              <p>
+                Halo {user?.name || 'Kasir'},{' '}
+                {isHandover
+                  ? 'hitung uang fisik di laci untuk serah terima dari shift sebelumnya.'
+                  : 'masukkan modal awal laci kasir.'}
+              </p>
             )}
           </div>
           {!isMandatory && (
@@ -82,90 +182,389 @@ export function OpenShiftModal({
           )}
         </header>
 
-        <form onSubmit={handleSubmit} style={{ flex: '1 1 auto', overflowY: 'auto', padding: '18px 20px', display: 'flex', flexDirection: 'column' }}>
+        <form onSubmit={handleSubmit} style={{ flex: '1 1 auto', overflowY: 'auto', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {error && (
             <div
               style={{
-                padding: '8px 12px',
+                padding: '10px 12px',
                 backgroundColor: '#fde8e8',
                 color: '#a32424',
-                borderRadius: '6px',
-                fontSize: '13px',
-                marginBottom: '12px',
+                borderRadius: '8px',
+                fontSize: '12.5px',
+                border: '1px solid #fecaca',
               }}
             >
               {error}
             </div>
           )}
 
-          <label style={{ display: 'block', marginBottom: '14px' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#4a4a4a', display: 'block', marginBottom: '6px' }}>
-              Modal Uang Awal di Laci Kasir
-            </span>
-            <div style={{ position: 'relative' }}>
-              <span
-                style={{
-                  position: 'absolute',
-                  left: '14px',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
-                  fontSize: '18px',
-                  fontWeight: 700,
-                  color: '#57695b',
-                  pointerEvents: 'none',
-                }}
-              >
-                Rp
-              </span>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={formatThousands(openingCash)}
-                onChange={(e) => setOpeningCash(parseThousands(e.target.value))}
-                autoFocus
-                required
-                placeholder="0"
-                style={{
-                  width: '100%',
-                  padding: '12px 14px 12px 48px',
-                  border: '1.5px solid #57695b',
-                  borderRadius: '8px',
-                  fontSize: '20px',
-                  fontWeight: 700,
-                  color: '#272727',
-                  outline: 'none',
-                }}
-              />
+          {loadingHandover ? (
+            <div style={{ padding: '14px', textAlign: 'center', fontSize: '12.5px', color: '#64748b' }}>
+              Memeriksa saldo akhir shift sebelumnya...
             </div>
-          </label>
+          ) : (
+            <>
+              {/* Peringatan jika ada shift kasir lain hari ini yang belum ditutup */}
+              {handoverInfo?.activeOtherShift && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    backgroundColor: '#fffbeb',
+                    border: '1px solid #fde68a',
+                    borderRadius: '8px',
+                    fontSize: '12px',
+                    color: '#92400e',
+                    lineHeight: 1.4,
+                  }}
+                >
+                  ⚠️ <b>Perhatian:</b> Shift {handoverInfo.activeOtherShift.shift_sequence} atas nama{' '}
+                  <b>{handoverInfo.activeOtherShift.cashier_name}</b> masih berstatus <b>AKTIF</b>. Pastikan shift tersebut
+                  ditutup terlebih dahulu agar saldo akhir serah terima terbaca otomatis.
+                </div>
+              )}
 
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
-            {quickFloats.map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setOpeningCash(val)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: '6px',
-                  border: '1px solid #d1d1d1',
-                  backgroundColor: openingCash === val ? '#eef6ef' : '#fff',
-                  color: openingCash === val ? '#57695b' : '#333',
-                  fontWeight: 600,
-                  fontSize: '12px',
-                  cursor: 'pointer',
-                }}
-              >
-                {rupiah(val)}
-              </button>
-            ))}
-          </div>
+              {/* KONTROL SALDO ANTAR-SHIFT (Jika sudah ada shift tutup di hari yang sama) */}
+              {isHandover && handoverInfo?.previousShift ? (
+                <>
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      backgroundColor: '#f3f6f3',
+                      border: '1.5px solid #cbd9cd',
+                      borderRadius: '10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#57695b', textTransform: 'uppercase' }}>
+                        Kontrol Saldo Antar-Shift
+                      </span>
+                      <span style={{ fontSize: '11px', color: '#64748b' }}>
+                        Tutup: {handoverInfo.previousShift.closed_at ? formatDateTime(handoverInfo.previousShift.closed_at) : '-'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#334155' }}>
+                      Serah terima dari <b>Shift {handoverInfo.previousShift.shift_sequence}</b> ({handoverInfo.previousShift.cashier_name})
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        paddingTop: '6px',
+                        borderTop: '1px dashed #cbd9cd',
+                      }}
+                    >
+                      <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#1e293b' }}>
+                        Saldo Akhir Shift Sebelumnya (Otomatis Saldo Awal):
+                      </span>
+                      <b style={{ fontSize: '16px', color: '#1e293b' }}>
+                        {rupiah(expectedOpeningCash || 0)}
+                      </b>
+                    </div>
+                  </div>
 
-          <p style={{ fontSize: '12px', color: '#666', lineHeight: 1.4 }}>
-            Uang modal awal ini wajib dihitung fisik saat mulai bertugas dan akan dicocokkan saat kasir melakukan tutup sif.
-          </p>
+                  {/* Toggle Hitung Pecahan vs Input Total Langsung */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
+                      Input & Cek Uang Fisik di Laci (Wajib)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setUseDetailedDenomination(!useDetailedDenomination)}
+                      style={{
+                        fontSize: '12px',
+                        color: '#57695b',
+                        background: 'none',
+                        border: 'none',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        padding: 0,
+                      }}
+                    >
+                      {useDetailedDenomination ? 'Input Total Langsung' : 'Hitung Pecahan Lembar'}
+                    </button>
+                  </div>
 
-          <div className="modal-actions" style={{ marginTop: '20px' }}>
+                  {useDetailedDenomination ? (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      {[
+                        ['100000', 'Rp 100.000'],
+                        ['50000', 'Rp 50.000'],
+                        ['20000', 'Rp 20.000'],
+                        ['10000', 'Rp 10.000'],
+                        ['5000', 'Rp 5.000'],
+                        ['2000', 'Rp 2.000'],
+                        ['1000', 'Rp 1.000'],
+                        ['coins', 'Koin / Receh (Rp)'],
+                      ].map(([key, label]) => (
+                        <label
+                          key={key}
+                          style={{
+                            padding: '6px 10px',
+                            border: '1px solid #d1d1d1',
+                            borderRadius: '6px',
+                            backgroundColor: '#fff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                          }}
+                        >
+                          <span style={{ fontSize: '11px', color: '#444' }}>{label}</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            value={key === 'coins' ? formatThousands(denominations[key]) : (denominations[key] || '')}
+                            onChange={(e) =>
+                              handleDenomChange(
+                                key,
+                                key === 'coins' ? parseThousands(e.target.value) : Number(e.target.value.replace(/\D/g, ''))
+                              )
+                            }
+                            placeholder="0"
+                            style={{
+                              width: key === 'coins' ? '90px' : '70px',
+                              textAlign: 'right',
+                              padding: '4px 6px',
+                              border: '1px solid #ccc',
+                              borderRadius: '4px',
+                              fontWeight: 700,
+                              fontSize: '13px',
+                              outline: 'none',
+                            }}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <div style={{ position: 'relative' }}>
+                      <span
+                        style={{
+                          position: 'absolute',
+                          left: '14px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          fontSize: '18px',
+                          fontWeight: 700,
+                          color: '#57695b',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        Rp
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={formatThousands(openingCash)}
+                        onChange={(e) => setOpeningCash(parseThousands(e.target.value))}
+                        autoFocus
+                        required
+                        placeholder="0"
+                        style={{
+                          width: '100%',
+                          padding: '12px 14px 12px 48px',
+                          border: '1.5px solid #57695b',
+                          borderRadius: '8px',
+                          fontSize: '20px',
+                          fontWeight: 700,
+                          color: '#272727',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  )}
+
+                  {/* Perhitungan Selisih Live */}
+                  <div
+                    style={{
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      backgroundColor: handoverDiff === 0 ? '#f0fdf4' : handoverDiff > 0 ? '#eff6ff' : '#fef2f2',
+                      border: `1.5px solid ${handoverDiff === 0 ? '#86efac' : handoverDiff > 0 ? '#93c5fd' : '#fca5a5'}`,
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                      fontSize: '12.5px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', color: '#475569' }}>
+                      <span>Total Uang Fisik Diinput:</span>
+                      <b>{rupiah(countedPhysicalCash)}</b>
+                    </div>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        fontWeight: 700,
+                        color: handoverDiff === 0 ? '#15803d' : handoverDiff > 0 ? '#1d4ed8' : '#b91c1c',
+                      }}
+                    >
+                      <span>Selisih dengan Saldo Shift Sebelumnya:</span>
+                      <span>
+                        {handoverDiff === 0
+                          ? 'Rp 0 (Cocok / Seimbang)'
+                          : handoverDiff > 0
+                          ? `+${rupiah(handoverDiff)} (Lebih)`
+                          : `-${rupiah(Math.abs(handoverDiff))} (Kurang)`}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Panel Otorisasi PIN Owner + Catatan jika ada selisih */}
+                  {needsOwnerPin && (
+                    <div
+                      style={{
+                        padding: '12px 14px',
+                        backgroundColor: '#fffbeb',
+                        border: '1.5px solid #f59e0b',
+                        borderRadius: '8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <b style={{ fontSize: '12.5px', color: '#92400e' }}>
+                        ⚠️ Otorisasi PIN Owner & Catatan Selisih Diperlukan
+                      </b>
+                      <p style={{ fontSize: '11.5px', color: '#78350f', margin: 0 }}>
+                        Jumlah uang fisik berbeda dengan saldo akhir shift sebelumnya. Panggil Owner untuk memasukkan PIN dan isi alasan selisih di bawah.
+                      </p>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={managerPin}
+                        onChange={(e) => setManagerPin(e.target.value)}
+                        placeholder="Masukkan PIN Owner (6 digit)..."
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          border: '1.5px solid #d97706',
+                          borderRadius: '6px',
+                          fontSize: '14px',
+                          fontWeight: 700,
+                          letterSpacing: '2px',
+                          backgroundColor: '#ffffff',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                      <input
+                        type="text"
+                        value={openingNotes}
+                        onChange={(e) => setOpeningNotes(e.target.value)}
+                        placeholder="Catatan alasan selisih (wajib diisi)..."
+                        style={{
+                          width: '100%',
+                          padding: '8px 12px',
+                          border: '1px solid #f59e0b',
+                          borderRadius: '6px',
+                          fontSize: '12.5px',
+                          backgroundColor: '#ffffff',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* SHIFT 1 HARI INI: Input Modal Awal Standar */}
+                  {handoverInfo?.lastHistoricalClosedShift && (
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '8px',
+                        fontSize: '11.5px',
+                        color: '#475569',
+                      }}
+                    >
+                      ℹ️ Shift pertama hari ini. (Referensi saldo tutup shift hari sebelumnya:{' '}
+                      <b>{rupiah(handoverInfo.lastHistoricalClosedShift.blind_counted_cash)}</b>)
+                    </div>
+                  )}
+
+                  <label style={{ display: 'block' }}>
+                    <span style={{ fontSize: '13px', fontWeight: 600, color: '#4a4a4a', display: 'block', marginBottom: '6px' }}>
+                      Modal Uang Awal di Laci Kasir (Cek Fisik)
+                    </span>
+                    <div style={{ position: 'relative' }}>
+                      <span
+                        style={{
+                          position: 'absolute',
+                          left: '14px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          fontSize: '18px',
+                          fontWeight: 700,
+                          color: '#57695b',
+                          pointerEvents: 'none',
+                        }}
+                      >
+                        Rp
+                      </span>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={formatThousands(openingCash)}
+                        onChange={(e) => setOpeningCash(parseThousands(e.target.value))}
+                        autoFocus
+                        required
+                        placeholder="0"
+                        style={{
+                          width: '100%',
+                          padding: '12px 14px 12px 48px',
+                          border: '1.5px solid #57695b',
+                          borderRadius: '8px',
+                          fontSize: '20px',
+                          fontWeight: 700,
+                          color: '#272727',
+                          outline: 'none',
+                          boxSizing: 'border-box',
+                        }}
+                      />
+                    </div>
+                  </label>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {quickFloats.map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => setOpeningCash(val)}
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '6px',
+                          border: '1px solid #d1d1d1',
+                          backgroundColor: openingCash === val ? '#eef6ef' : '#fff',
+                          color: openingCash === val ? '#57695b' : '#333',
+                          fontWeight: 600,
+                          fontSize: '12px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {rupiah(val)}
+                      </button>
+                    ))}
+                  </div>
+
+                  <p style={{ fontSize: '12px', color: '#666', lineHeight: 1.4, margin: 0 }}>
+                    Uang modal awal ini wajib dihitung fisik saat mulai bertugas dan akan menjadi acuan saat tutup sif serta serah terima sif berikutnya di hari yang sama.
+                  </p>
+                </>
+              )}
+            </>
+          )}
+
+          <div className="modal-actions" style={{ marginTop: '8px' }}>
             {isMandatory ? (
               <button
                 type="button"
@@ -180,8 +579,12 @@ export function OpenShiftModal({
               </button>
             )}
 
-            <button type="submit" className="bo-primary" disabled={loading}>
-              {loading ? 'Membuka Sif...' : 'Konfirmasi Buka Sif Kasir'}
+            <button type="submit" className="bo-primary" disabled={loading || loadingHandover}>
+              {loading
+                ? 'Membuka Sif...'
+                : needsOwnerPin
+                ? 'Verifikasi PIN & Buka Sif'
+                : 'Konfirmasi Buka Sif Kasir'}
             </button>
           </div>
         </form>
@@ -222,7 +625,7 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
       >
         <header className="bo-modal-head">
           <div>
-            <h2>Rekap Sif</h2>
+            <h2>Rekap Sif {shift?.shift_sequence ? `(${`Shift ${shift.shift_sequence}`})` : ''}</h2>
             <p>{shift ? formatDateTime(shift.opened_at) : '—'}</p>
           </div>
           <button onClick={onClose} aria-label="Tutup">
@@ -248,6 +651,33 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
               Status Sif
               <b style={{ color: '#2d6a4f' }}>AKTIF BERJALAN</b>
             </span>
+          </div>
+
+          {/* Ringkasan Jurnal Petty Cash Sif Ini */}
+          <div
+            style={{
+              marginTop: '12px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: '8px',
+            }}
+          >
+            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
+              <span style={{ fontSize: '10.5px', color: '#166534', display: 'block', fontWeight: 600 }}>Kas Masuk</span>
+              <b style={{ fontSize: '12.5px', color: '#15803d' }}>
+                +{rupiah(movements.filter((m) => m.type === 'CASH_IN').reduce((s, m) => s + Number(m.amount || 0), 0))}
+              </b>
+            </div>
+            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca' }}>
+              <span style={{ fontSize: '10.5px', color: '#991b1b', display: 'block', fontWeight: 600 }}>Pengeluaran Kas</span>
+              <b style={{ fontSize: '12.5px', color: '#b91c1c' }}>
+                -{rupiah(movements.filter((m) => m.type === 'CASH_OUT').reduce((s, m) => s + Number(m.amount || 0), 0))}
+              </b>
+            </div>
+            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '10.5px', color: '#475569', display: 'block', fontWeight: 600 }}>Total Mutasi</span>
+              <b style={{ fontSize: '12.5px', color: '#1e293b' }}>{movements.length} catatan</b>
+            </div>
           </div>
 
           {/* Riwayat Mutasi Kas Sif Ini (Pengeluaran & Kas Masuk) */}
@@ -464,7 +894,91 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [receiptFileName, setReceiptFileName] = useState<string>('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+
+  const stopNotaCamera = () => {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      cameraStreamRef.current = null;
+    }
+    if (cameraVideoRef.current) {
+      cameraVideoRef.current.srcObject = null;
+    }
+    setCameraOpen(false);
+    setCameraStarting(false);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (cameraStreamRef.current) {
+        cameraStreamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+        });
+      }
+    };
+  }, []);
+
+  const handleOpenNotaCamera = async () => {
+    setError('');
+    if (typeof window === 'undefined' || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+    setCameraStarting(true);
+    setCameraOpen(true);
+    try {
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false,
+        });
+      } catch {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+      cameraStreamRef.current = stream;
+      if (cameraVideoRef.current) {
+        cameraVideoRef.current.srcObject = stream;
+        await cameraVideoRef.current.play().catch(() => {});
+      }
+    } catch {
+      stopNotaCamera();
+      cameraInputRef.current?.click();
+    } finally {
+      setCameraStarting(false);
+    }
+  };
+
+  const handleCaptureNotaSnapshot = () => {
+    const video = cameraVideoRef.current;
+    if (!video || video.readyState < 2) return;
+    const canvas = document.createElement('canvas');
+    const vw = video.videoWidth || 640;
+    const vh = video.videoHeight || 480;
+    const maxW = 1024;
+    const scale = vw > maxW ? maxW / vw : 1;
+    canvas.width = Math.round(vw * scale);
+    canvas.height = Math.round(vh * scale);
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    }
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    setReceiptImage(dataUrl);
+    setReceiptFileName(`kamera_nota_${Date.now()}.jpg`);
+    stopNotaCamera();
+  };
 
   const categories =
     type === 'CASH_OUT'
@@ -523,21 +1037,24 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
       return;
     }
 
+    if (type === 'CASH_OUT' && !receiptImage) {
+      setError('Foto bukti nota atau struk wajib dilampirkan untuk setiap transaksi pengeluaran.');
+      return;
+    }
+
     try {
       setLoading(true);
       let receiptUrl: string | null = null;
       if (receiptImage) {
-        try {
-          const upRes = await api.shifts.uploadReceipt({
-            image: receiptImage,
-            filename: receiptFileName,
-          });
-          if (upRes.success && upRes.data?.url) {
-            receiptUrl = upRes.data.url;
-          }
-        } catch {
-          // If dedicated upload route fails, receiptImage base64 still captured
-          receiptUrl = receiptImage;
+        const upRes = await api.shifts.uploadReceipt({
+          image: receiptImage,
+          filename: receiptFileName,
+        });
+        if (upRes.success && upRes.data?.url) {
+          receiptUrl = upRes.data.url;
+        } else {
+          setError('Gagal mengunggah foto bukti nota. Silakan coba lagi.');
+          return;
         }
       }
 
@@ -836,14 +1353,23 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
             />
           </div>
 
-          {/* Upload Bukti Nota / Struk Fisik (Agar Akuntabel & Terpercaya) */}
+          {/* Upload Bukti Nota / Struk Fisik (Wajib untuk Pengeluaran) */}
           <div>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
               <span style={{ fontSize: '13px', fontWeight: 600, color: '#1e293b' }}>
-                Foto Bukti Nota / Struk Pembelian
+                Foto Bukti Nota / Struk Pembelian {type === 'CASH_OUT' && <span style={{ color: '#dc2626' }}>*</span>}
               </span>
-              <span style={{ fontSize: '11px', color: '#64748b' }}>
-                {type === 'CASH_OUT' ? 'Dianjurkan (Bukti Fisik)' : 'Opsional'}
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: type === 'CASH_OUT' ? 700 : 500,
+                  padding: type === 'CASH_OUT' ? '2px 7px' : undefined,
+                  borderRadius: '4px',
+                  background: type === 'CASH_OUT' ? '#fef2f2' : undefined,
+                  color: type === 'CASH_OUT' ? '#dc2626' : '#64748b',
+                }}
+              >
+                {type === 'CASH_OUT' ? 'Wajib Dilampirkan' : 'Opsional'}
               </span>
             </div>
 
@@ -854,54 +1380,126 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
               onChange={handleFileChange}
               style={{ display: 'none' }}
             />
+            <input
+              type="file"
+              ref={cameraInputRef}
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileChange}
+              style={{ display: 'none' }}
+            />
 
-            {!receiptImage ? (
+            {cameraOpen ? (
               <div
-                role="button"
-                tabIndex={0}
-                onClick={() => fileInputRef.current?.click()}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') fileInputRef.current?.click();
-                }}
                 style={{
-                  border: '1.5px dashed #cbd5e1',
+                  border: '1.5px solid #57695b',
                   borderRadius: '10px',
-                  padding: '14px',
-                  textAlign: 'center',
-                  cursor: 'pointer',
-                  backgroundColor: '#f8fafc',
-                  transition: 'all 0.2s',
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = '#57695b';
-                  e.currentTarget.style.backgroundColor = '#edf3ee';
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = '#cbd5e1';
-                  e.currentTarget.style.backgroundColor = '#f8fafc';
+                  overflow: 'hidden',
+                  background: '#0f172a',
                 }}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '5px' }}>
-                  <div
+                <video
+                  ref={cameraVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  style={{ width: '100%', maxHeight: '220px', objectFit: 'cover', display: 'block' }}
+                />
+                <div style={{ display: 'flex', gap: '8px', padding: '8px 10px', background: '#1e293b', justifyContent: 'space-between' }}>
+                  <button
+                    type="button"
+                    onClick={stopNotaCamera}
                     style={{
-                      width: '36px',
-                      height: '36px',
-                      borderRadius: '50%',
+                      padding: '6px 12px',
+                      borderRadius: '7px',
+                      border: '1px solid #475569',
+                      background: 'transparent',
+                      color: '#e2e8f0',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cameraStarting}
+                    onClick={handleCaptureNotaSnapshot}
+                    style={{
+                      padding: '6px 16px',
+                      borderRadius: '7px',
+                      border: 'none',
+                      background: '#22c55e',
+                      color: '#ffffff',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: cameraStarting ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {cameraStarting ? 'Menyiapkan Kamera...' : '📸 Ambil Foto Nota'}
+                  </button>
+                </div>
+              </div>
+            ) : !receiptImage ? (
+              <div
+                style={{
+                  border: type === 'CASH_OUT' ? '1.5px dashed #fca5a5' : '1.5px dashed #cbd5e1',
+                  borderRadius: '10px',
+                  padding: '12px',
+                  textAlign: 'center',
+                  backgroundColor: type === 'CASH_OUT' ? '#fffbfb' : '#f8fafc',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ fontSize: '11.5px', color: '#475569' }}>
+                  Pilih cara melampirkan bukti nota / struk {type === 'CASH_OUT' ? '(Wajib)' : '(Opsional)'}:
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={handleOpenNotaCamera}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #57695b',
                       background: '#edf3ee',
+                      color: '#2b3b2e',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      color: '#57695b',
+                      gap: '6px',
                     }}
                   >
-                    <Icon name="receipt" size={18} />
-                  </div>
-                  <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#1e293b' }}>
-                    📸 Ambil Foto / Unggah Bukti Nota
-                  </span>
-                  <span style={{ fontSize: '11px', color: '#64748b' }}>
-                    Lampirkan foto nota (es batu, galon, dll) agar pengeluaran terpercaya
-                  </span>
+                    <span>📷</span>
+                    <span>Foto Nota</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#1e293b',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <span>🖼️</span>
+                    <span>Pilih Foto Nota</span>
+                  </button>
                 </div>
               </div>
             ) : (
@@ -950,6 +1548,22 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 <div style={{ display: 'flex', gap: '5px' }}>
                   <button
                     type="button"
+                    onClick={handleOpenNotaCamera}
+                    style={{
+                      padding: '4px 8px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      color: '#475569',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Foto Ulang
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
                     style={{
                       padding: '4px 8px',
@@ -962,7 +1576,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                       cursor: 'pointer',
                     }}
                   >
-                    Ganti
+                    Pilih File
                   </button>
                   <button
                     type="button"
@@ -1020,7 +1634,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
             </button>
             <button
               type="submit"
-              disabled={loading || amount <= 0}
+              disabled={loading || amount <= 0 || (type === 'CASH_OUT' && !receiptImage)}
               style={{
                 padding: '9px 20px',
                 borderRadius: '8px',
@@ -1029,10 +1643,11 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 color: '#ffffff',
                 fontSize: '13px',
                 fontWeight: 600,
-                cursor: loading || amount <= 0 ? 'not-allowed' : 'pointer',
-                opacity: loading || amount <= 0 ? 0.6 : 1,
+                cursor: loading || amount <= 0 || (type === 'CASH_OUT' && !receiptImage) ? 'not-allowed' : 'pointer',
+                opacity: loading || amount <= 0 || (type === 'CASH_OUT' && !receiptImage) ? 0.55 : 1,
                 boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
               }}
+              title={type === 'CASH_OUT' && !receiptImage ? 'Lampirkan foto bukti nota terlebih dahulu' : undefined}
             >
               {loading
                 ? 'Menyimpan...'

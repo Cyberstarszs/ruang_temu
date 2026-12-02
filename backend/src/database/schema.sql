@@ -28,9 +28,15 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS cashier_shifts (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     cashier_id UUID NOT NULL REFERENCES users(id),
+    shift_sequence INT NOT NULL DEFAULT 1,
+    previous_shift_id UUID NULL REFERENCES cashier_shifts(id),
     opened_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     closed_at TIMESTAMP WITH TIME ZONE NULL,
     opening_cash NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    expected_opening_cash NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    opening_cash_difference NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    opening_notes TEXT NULL,
+    opening_approved_by_manager_id UUID NULL REFERENCES users(id),
     system_expected_cash NUMERIC(12, 2) NULL,
     blind_counted_cash NUMERIC(12, 2) NULL,
     cash_difference NUMERIC(12, 2) NULL,
@@ -452,6 +458,20 @@ ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS unit_type VARCHAR(20) 
 ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS conversion_rate NUMERIC(10, 3) NOT NULL DEFAULT 1;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS redeemed_points INT NOT NULL DEFAULT 0;
 ALTER TABLE orders ADD COLUMN IF NOT EXISTS points_discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0;
+
+-- Kontrol Saldo Antar-Shift (Handover Shift 1 -> Shift 2)
+ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS shift_sequence INT NOT NULL DEFAULT 1;
+ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS previous_shift_id UUID NULL REFERENCES cashier_shifts(id);
+ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS expected_opening_cash NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_cash_difference NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_notes TEXT NULL;
+ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_approved_by_manager_id UUID NULL REFERENCES users(id);
+
+-- Kontrol Keamanan Absensi Anti-Fake GPS & Akurasi Presensi
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_require_cafe_wifi BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_allowed_ips TEXT NOT NULL DEFAULT '192.168.0.,192.168.1.,127.0.0.1,::1';
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_min_face_match_pct INT NOT NULL DEFAULT 78;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_max_gps_accuracy_meters INT NOT NULL DEFAULT 100;
 
 -- Guard against duplicate concurrent OPEN shifts per cashier while staying safe on legacy DBs
 DO $$ BEGIN

@@ -11,7 +11,7 @@ import {
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
 router.get('/stats', getCustomerStats);
 router.get('/', getCustomers);

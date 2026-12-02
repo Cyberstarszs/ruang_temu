@@ -184,6 +184,12 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
       const cashCount = Number(summary.paymentBreakdown.cashCount || 0);
       const qrisAmount = Number(summary.paymentBreakdown.nonCashAmount || 0);
       const qrisCount = Number(summary.paymentBreakdown.nonCashCount || 0);
+      const byMethod = summary.paymentBreakdown.byMethod;
+      const nonCashChannels = summary.paymentBreakdown.nonCashChannels || [
+        { method: 'QRIS', label: 'QRIS', amount: byMethod?.QRIS?.amount || 0, count: byMethod?.QRIS?.count || 0 },
+        { method: 'BANK_TRANSFER', label: 'Transfer Bank', amount: byMethod?.BANK_TRANSFER?.amount || 0, count: byMethod?.BANK_TRANSFER?.count || 0 },
+        { method: 'DEBIT_CARD', label: 'Kartu Debit / EDC', amount: byMethod?.DEBIT_CARD?.amount || 0, count: byMethod?.DEBIT_CARD?.count || 0 },
+      ];
       const dineInCount = Number(summary.orderTypeBreakdown.dineInCount || 0);
       const takeawayCount = Number(summary.orderTypeBreakdown.takeawayCount || 0);
       const totalRevenue = cashAmount + qrisAmount || 1;
@@ -196,6 +202,7 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
         qrisAmount,
         qrisCount,
         qrisPct: Math.round((qrisAmount / totalRevenue) * 100),
+        nonCashChannels,
         dineInCount,
         dineInPct: Math.round((dineInCount / totalOrders) * 100),
         takeawayCount,
@@ -244,6 +251,11 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
       qrisAmount,
       qrisCount,
       qrisPct: Math.round((qrisAmount / totalRevenue) * 100),
+      nonCashChannels: [
+        { method: 'QRIS', label: 'QRIS', amount: qrisAmount, count: qrisCount },
+        { method: 'BANK_TRANSFER', label: 'Transfer Bank', amount: 0, count: 0 },
+        { method: 'DEBIT_CARD', label: 'Kartu Debit / EDC', amount: 0, count: 0 },
+      ],
       dineInCount,
       dineInPct: Math.round((dineInCount / totalOrders) * 100),
       takeawayCount,
@@ -784,17 +796,48 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
 
           {/* Pembayaran Tunai vs Non-Tunai */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', fontWeight: 600 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px', fontWeight: 600, gap: '8px', flexWrap: 'wrap' }}>
               <span style={{ color: '#57695b' }}>
-                Tunai: Rp {breakdown.cashAmount.toLocaleString('id-ID')} ({breakdown.cashPct}%)
+                Tunai ({breakdown.cashCount} trx): Rp {breakdown.cashAmount.toLocaleString('id-ID')} ({breakdown.cashPct}%)
               </span>
               <span style={{ color: '#2563eb' }}>
-                Non-Tunai: Rp {breakdown.qrisAmount.toLocaleString('id-ID')} ({breakdown.qrisPct}%)
+                Non-Tunai ({breakdown.qrisCount} trx): Rp {breakdown.qrisAmount.toLocaleString('id-ID')} ({breakdown.qrisPct}%)
               </span>
             </div>
             <div style={{ height: '8px', width: '100%', background: '#e5e7eb', borderRadius: '4px', overflow: 'hidden', display: 'flex' }}>
               <div style={{ width: `${breakdown.cashPct}%`, background: '#57695b' }} />
               <div style={{ width: `${breakdown.qrisPct}%`, background: '#3b82f6' }} />
+            </div>
+
+            {/* Rincian Laporan Non-Tunai (QRIS, Transfer Bank, Debit/EDC) */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+                gap: '6px',
+                marginTop: '6px',
+              }}
+            >
+              {breakdown.nonCashChannels.map((ch) => (
+                <div
+                  key={ch.method}
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: '8px',
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '1px',
+                  }}
+                >
+                  <span style={{ fontSize: '10.5px', color: '#475569', fontWeight: 600 }}>{ch.label}</span>
+                  <b style={{ fontSize: '12px', color: '#1e293b' }}>
+                    Rp {Number(ch.amount || 0).toLocaleString('id-ID')}
+                  </b>
+                  <span style={{ fontSize: '10px', color: '#64748b' }}>{ch.count} transaksi</span>
+                </div>
+              ))}
             </div>
           </div>
 

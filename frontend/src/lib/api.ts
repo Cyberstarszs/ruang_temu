@@ -230,11 +230,25 @@ export const api = {
       request<{ success: boolean; data: { shift: any; summary: { openingCash: number; orderCount: number } } | null }>(
         '/shifts/current'
       ),
-    open: (openingCash: number) =>
-      request<{ success: boolean; data: any; message: string }>('/shifts/open', {
+    getHandoverInfo: () =>
+      request<{ success: boolean; data: any }>('/shifts/handover-info'),
+    open: (payload: number | { countedOpeningCash: number; openingNotes?: string; managerPin?: string }) => {
+      const bodyPayload =
+        typeof payload === 'number'
+          ? { openingCash: payload, countedOpeningCash: payload }
+          : { openingCash: payload.countedOpeningCash, ...payload };
+      return request<{
+        success: boolean;
+        data?: any;
+        message: string;
+        requiresManagerPin?: boolean;
+        expectedOpeningCash?: number;
+        difference?: number;
+      }>('/shifts/open', {
         method: 'POST',
-        body: JSON.stringify({ openingCash }),
-      }),
+        body: JSON.stringify(bodyPayload),
+      });
+    },
     close: (payload: { shiftId: string; blindCountedCash: number; notes?: string; managerPin?: string }) =>
       request<{
         success: boolean;
@@ -275,7 +289,27 @@ export const api = {
         body: JSON.stringify(payload),
       }),
     getMovements: (shiftId: string) =>
-      request<{ success: boolean; data: any[] }>(`/shifts/cash-movements?shiftId=${shiftId}`),
+      request<{
+        success: boolean;
+        data: any[];
+        summary?: {
+          totalCashIn: number;
+          totalCashOut: number;
+          netMovement: number;
+          cashInCount: number;
+          cashOutCount: number;
+          totalCount: number;
+        };
+      }>(`/shifts/cash-movements?shiftId=${shiftId}`),
+    getCashJournal: (params?: { from?: string; to?: string; cashierId?: string; type?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.from) q.append('from', params.from);
+      if (params?.to) q.append('to', params.to);
+      if (params?.cashierId && params.cashierId !== 'ALL') q.append('cashierId', params.cashierId);
+      if (params?.type && params.type !== 'ALL') q.append('type', params.type);
+      const queryStr = q.toString() ? `?${q.toString()}` : '';
+      return request<{ success: boolean; data: any }>(`/shifts/cash-journal${queryStr}`);
+    },
     getHistory: (params?: { limit?: number; from?: string; to?: string } | number) => {
       if (typeof params === 'number') {
         return request<{ success: boolean; data: any[] }>(`/shifts/history?limit=${params}`);
@@ -329,7 +363,12 @@ export const api = {
 
   // Store Settings
   settings: {
-    get: () => request<{ success: boolean; data: any }>('/settings'),
+    get: () =>
+      request<{
+        success: boolean;
+        data: any;
+        meta?: { clientIp: string; suggestedSubnet: string };
+      }>('/settings'),
     update: (payload: any) =>
       request<{ success: boolean; data: any; message: string }>('/settings', {
         method: 'PUT',
@@ -397,6 +436,7 @@ export const api = {
         meta?: {
           workDate: string;
           config: any;
+          networkCheck?: { clientIp: string; isAllowed: boolean; requireCafeWifi: boolean };
           hasFace: boolean;
           facePhotoUrl: string | null;
           faceDescriptor: number[] | null;
@@ -406,6 +446,11 @@ export const api = {
     clockIn: (payload: {
       latitude: number;
       longitude: number;
+      gpsAccuracy?: number;
+      gpsAltitude?: number | null;
+      gpsSpeed?: number | null;
+      gpsTimestamp?: number;
+      prevGpsSample?: { lat: number; lng: number; timestamp: number } | null;
       photoBase64: string;
       faceDescriptor: number[];
       notes?: string;
@@ -417,6 +462,11 @@ export const api = {
     clockOut: (payload: {
       latitude: number;
       longitude: number;
+      gpsAccuracy?: number;
+      gpsAltitude?: number | null;
+      gpsSpeed?: number | null;
+      gpsTimestamp?: number;
+      prevGpsSample?: { lat: number; lng: number; timestamp: number } | null;
       photoBase64: string;
       faceDescriptor: number[];
       notes?: string;
@@ -583,6 +633,14 @@ export const api = {
             dineInCount: number;
             takeawayCount: number;
             aov: number;
+            paymentSummary?: {
+              cash: { count: number; amount: number };
+              nonCashTotal: { count: number; amount: number };
+              qris: { count: number; amount: number };
+              bankTransfer: { count: number; amount: number };
+              debitCard: { count: number; amount: number };
+              otherNonCash: { count: number; amount: number };
+            };
           };
         };
       }>(`/orders${queryStr}`);

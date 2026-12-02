@@ -22,6 +22,7 @@ export interface FaceCaptureResult {
   descriptor: number[];
   photoBase64: string;
   distance?: number;
+  similarityPct?: number;
 }
 
 export interface FaceDetectionStatus {
@@ -43,13 +44,14 @@ export interface FaceScannerHandle {
 interface FaceScannerProps {
   mode: 'enroll' | 'verify';
   referenceDescriptor?: number[] | null;
+  minMatchPct?: number;
   initialPhotoUrl?: string | null;
   onCapture?: (result: FaceCaptureResult) => void;
   onStatusChange?: (status: FaceDetectionStatus) => void;
   height?: number;
 }
 
-const MATCH_THRESHOLD = 0.58;
+const DEFAULT_MIN_MATCH_PCT = 78;
 const CAMERA_INIT_TIMEOUT_MS = 12000;
 let faceApiLoadPromise: Promise<any> | null = null;
 
@@ -117,12 +119,12 @@ function measureVideoBrightness(video: HTMLVideoElement): number {
 }
 
 function toSimilarityPct(distance: number): number {
-  // Distance 0.0 -> 100%, 0.55 -> ~55%, >= 1.1 -> 0%
-  return Math.max(0, Math.min(99, Math.round((1 - distance / 1.1) * 100)));
+  // Calibrated for 128D L2-normalized ResNet face embeddings: d=0.45 -> 80%, d=0.49 -> 78%, d=0.58 -> 74%
+  return Math.max(0, Math.min(100, Math.round((1 - distance * 0.45) * 100)));
 }
 
 export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(function FaceScanner(
-  { mode, referenceDescriptor, initialPhotoUrl, onCapture, onStatusChange, height = 240 },
+  { mode, referenceDescriptor, minMatchPct = DEFAULT_MIN_MATCH_PCT, initialPhotoUrl, onCapture, onStatusChange, height = 240 },
   ref
 ) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -135,9 +137,11 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
   const onStatusChangeRef = useRef(onStatusChange);
   const onCaptureRef = useRef(onCapture);
   const referenceDescriptorRef = useRef(referenceDescriptor);
+  const minMatchPctRef = useRef(minMatchPct);
   onStatusChangeRef.current = onStatusChange;
   onCaptureRef.current = onCapture;
   referenceDescriptorRef.current = referenceDescriptor;
+  minMatchPctRef.current = Math.min(95, Math.max(60, minMatchPct || DEFAULT_MIN_MATCH_PCT));
 
   const descriptorBufferRef = useRef<Array<{ vec: number[]; ts: number }>>([]);
   const noFaceStreakRef = useRef<number>(0);
@@ -382,7 +386,7 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
             const det = await faceapi
               .detectSingleFace(
                 video,
-                new faceapi.TinyFaceDetectorOptions({ inputSize: 256, scoreThreshold: 0.38 })
+                new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.48 })
               )
               .withFaceLandmarks(true)
               .withFaceDescriptor();
@@ -397,17 +401,19 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
               const centerY = (box.y + box.height / 2) / video.videoHeight;
 
               let hint: string | null = null;
-              if (widthRatio < 0.17) {
+              if (widthRatio < 0.18) {
                 hint = 'Dekatkan wajah ke kamera';
               } else if (centerX < 0.22 || centerX > 0.78 || centerY < 0.18 || centerY > 0.85) {
                 hint = 'Posisikan wajah di tengah bingkai';
+              } else if (det.detection.score < 0.55) {
+                hint = 'Wajah kurang jelas — tatap kamera & cukup cahaya';
               }
 
               const rawVec = Array.from(det.descriptor) as number[];
               const now = Date.now();
-              const freshBuf = descriptorBufferRef.current.filter((item) => now - item.ts < 1500);
+              const freshBuf = descriptorBufferRef.current.filter((item) => now - item.ts < 1800);
               freshBuf.push({ vec: rawVec, ts: now });
-              if (freshBuf.length > 3) freshBuf.shift();
+              if (freshBuf.length > 5) freshBuf.shift();
               descriptorBufferRef.current = freshBuf;
 
               const smoothedVec = averageDescriptors(freshBuf.map((b) => b.vec));
@@ -419,8 +425,8 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
 
               if (refDesc && refDesc.length === 128) {
                 dist = Number(euclidean(smoothedVec, refDesc).toFixed(3));
-                matched = dist <= MATCH_THRESHOLD;
                 sim = toSimilarityPct(dist);
+                matched = sim >= minMatchPctRef.current;
               }
 
               setFaceDetected(true);
@@ -491,12 +497,12 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
     const faceapi = await getLoadedFaceApi();
     let det: any = null;
 
-    // Up to 2 high-res detection attempts so blinks/motion don't cause false failures
-    for (let attempt = 0; attempt < 2; attempt++) {
+    // Up to 3 high-resolution detection attempts for crisp frontal framing & multi-frame consensus
+    for (let attempt = 0; attempt < 3; attempt++) {
       det = await faceapi
         .detectSingleFace(
           video,
-          new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.38 })
+          new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 })
         )
         .withFaceLandmarks(true)
         .withFaceDescriptor();
@@ -506,12 +512,12 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
 
     const now = Date.now();
     const recent = descriptorBufferRef.current
-      .filter((item) => now - item.ts < 1500)
+      .filter((item) => now - item.ts < 1800)
       .map((item) => item.vec);
 
     let finalDescriptor: number[] | null = null;
     if (det?.descriptor) {
-      finalDescriptor = averageDescriptors([...recent.slice(-2), Array.from(det.descriptor) as number[]]);
+      finalDescriptor = averageDescriptors([...recent.slice(-4), Array.from(det.descriptor) as number[]]);
     } else if (recent.length > 0) {
       finalDescriptor = averageDescriptors(recent);
     }
@@ -531,15 +537,16 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
     if (ctx) {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     }
-    const photoBase64 = canvas.toDataURL('image/jpeg', 0.8);
+    const photoBase64 = canvas.toDataURL('image/jpeg', 0.85);
 
     const refDesc = referenceDescriptorRef.current;
     const dist =
       refDesc && refDesc.length === 128
         ? Number(euclidean(finalDescriptor, refDesc).toFixed(3))
         : undefined;
+    const simPct = dist !== undefined ? toSimilarityPct(dist) : undefined;
 
-    return { descriptor: finalDescriptor, photoBase64, distance: dist };
+    return { descriptor: finalDescriptor, photoBase64, distance: dist, similarityPct: simPct };
   }, []);
 
   const handleRestartCamera = useCallback(() => {
@@ -665,9 +672,9 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
     : framingHint
     ? framingHint
     : faceMatched === true
-    ? `Wajah Cocok (${similarityPct ?? 90}%) ✓`
+    ? `Wajah Cocok (${similarityPct ?? 90}% · Min ${minMatchPctRef.current}%) ✓`
     : faceMatched === false
-    ? 'Wajah Tidak Cocok'
+    ? `Kemiripan ${similarityPct ?? 0}% (Butuh ≥ ${minMatchPctRef.current}%)`
     : 'Wajah Terdeteksi ✓';
 
   return (

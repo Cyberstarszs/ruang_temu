@@ -21,7 +21,7 @@ export async function ensureAttendanceSchema(): Promise<void> {
       ADD COLUMN IF NOT EXISTS face_photo_url TEXT NULL;
     `);
 
-    // 2. Store attendance GPS & schedule settings
+    // 2. Store attendance GPS & schedule settings + Anti-Fake GPS WiFi network lock
     await client.query(`
       ALTER TABLE store_settings
       ADD COLUMN IF NOT EXISTS attendance_lat NUMERIC(10, 7) NULL DEFAULT -7.160500,
@@ -29,10 +29,14 @@ export async function ensureAttendanceSchema(): Promise<void> {
       ADD COLUMN IF NOT EXISTS attendance_radius_meters INT NOT NULL DEFAULT 100,
       ADD COLUMN IF NOT EXISTS attendance_clock_in_time VARCHAR(5) NOT NULL DEFAULT '09:00',
       ADD COLUMN IF NOT EXISTS attendance_clock_out_time VARCHAR(5) NOT NULL DEFAULT '17:00',
-      ADD COLUMN IF NOT EXISTS attendance_late_tolerance_minutes INT NOT NULL DEFAULT 15;
+      ADD COLUMN IF NOT EXISTS attendance_late_tolerance_minutes INT NOT NULL DEFAULT 15,
+      ADD COLUMN IF NOT EXISTS attendance_require_cafe_wifi BOOLEAN NOT NULL DEFAULT TRUE,
+      ADD COLUMN IF NOT EXISTS attendance_allowed_ips TEXT NOT NULL DEFAULT '192.168.0.,192.168.1.,127.0.0.1,::1',
+      ADD COLUMN IF NOT EXISTS attendance_min_face_match_pct INT NOT NULL DEFAULT 78,
+      ADD COLUMN IF NOT EXISTS attendance_max_gps_accuracy_meters INT NOT NULL DEFAULT 100;
     `);
 
-    // 3. Employee attendance GPS, photo & face audit columns
+    // 3. Employee attendance GPS, photo, network IP & anti-spoof audit columns
     await client.query(`
       ALTER TABLE employee_attendances
       ADD COLUMN IF NOT EXISTS clock_in_photo TEXT NULL,
@@ -47,7 +51,13 @@ export async function ensureAttendanceSchema(): Promise<void> {
       ADD COLUMN IF NOT EXISTS clock_out_within_radius BOOLEAN NULL,
       ADD COLUMN IF NOT EXISTS late_minutes INT NOT NULL DEFAULT 0,
       ADD COLUMN IF NOT EXISTS face_match_score NUMERIC(5, 3) NULL,
-      ADD COLUMN IF NOT EXISTS clock_out_face_match_score NUMERIC(5, 3) NULL;
+      ADD COLUMN IF NOT EXISTS clock_out_face_match_score NUMERIC(5, 3) NULL,
+      ADD COLUMN IF NOT EXISTS clock_in_ip VARCHAR(64) NULL,
+      ADD COLUMN IF NOT EXISTS clock_out_ip VARCHAR(64) NULL,
+      ADD COLUMN IF NOT EXISTS clock_in_gps_accuracy NUMERIC(8, 2) NULL,
+      ADD COLUMN IF NOT EXISTS clock_out_gps_accuracy NUMERIC(8, 2) NULL,
+      ADD COLUMN IF NOT EXISTS is_gps_suspicious BOOLEAN NOT NULL DEFAULT FALSE,
+      ADD COLUMN IF NOT EXISTS gps_anomaly_notes TEXT NULL;
     `);
 
     await client.query('COMMIT');

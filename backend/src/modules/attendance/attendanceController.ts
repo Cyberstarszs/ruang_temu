@@ -4,7 +4,83 @@ import path from 'path';
 import crypto from 'crypto';
 import { pool } from '../../config/database';
 
-const FACE_MATCH_MAX_DISTANCE = 0.58;
+const DEFAULT_MIN_FACE_MATCH_PCT = 78;
+const DEFAULT_MAX_GPS_ACCURACY_METERS = 100;
+const DEFAULT_ALLOWED_IPS = '192.168.0.,192.168.1.,127.0.0.1,::1';
+
+function toFaceSimilarityPct(distance: number): number {
+  return Math.max(0, Math.min(100, Math.round((1 - distance * 0.45) * 100)));
+}
+
+function normalizeIp(raw: string | undefined | null): string {
+  if (!raw) return '';
+  let ip = String(raw).trim();
+  if (ip.startsWith('::ffff:')) {
+    ip = ip.slice(7);
+  }
+  return ip;
+}
+
+export function extractClientIp(req: Request): string {
+  const xff = req.headers['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    const first = xff.split(',')[0]?.trim();
+    if (first) return normalizeIp(first);
+  } else if (Array.isArray(xff) && xff.length > 0 && xff[0]) {
+    const first = String(xff[0]).split(',')[0]?.trim();
+    if (first) return normalizeIp(first);
+  }
+  return normalizeIp(req.ip || req.socket?.remoteAddress || '');
+}
+
+function ipv4ToInt(ip: string): number | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  let num = 0;
+  for (const p of parts) {
+    if (!/^\d+$/.test(p)) return null;
+    const n = Number(p);
+    if (n < 0 || n > 255) return null;
+    num = (num << 8) + n;
+  }
+  return num >>> 0;
+}
+
+function isIpMatchToken(clientIp: string, token: string): boolean {
+  const cleanToken = normalizeIp(token);
+  if (!cleanToken) return false;
+  if (clientIp === cleanToken) return true;
+
+  // CIDR match e.g. 192.168.0.0/24
+  if (cleanToken.includes('/')) {
+    const [baseIp, prefixStr] = cleanToken.split('/');
+    const prefix = Number(prefixStr);
+    const clientInt = ipv4ToInt(clientIp);
+    const baseInt = ipv4ToInt(baseIp);
+    if (clientInt !== null && baseInt !== null && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+      const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+      return (clientInt & mask) === (baseInt & mask);
+    }
+    return false;
+  }
+
+  // Prefix match e.g. 192.168.0.
+  if (cleanToken.endsWith('.')) {
+    return clientIp.startsWith(cleanToken);
+  }
+
+  return false;
+}
+
+function isIpAllowedByConfig(clientIp: string, allowedIpsRaw: string): boolean {
+  if (!clientIp) return false;
+  const tokens = allowedIpsRaw
+    .split(/[\n,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (tokens.length === 0) return true;
+  return tokens.some((tok) => isIpMatchToken(clientIp, tok));
+}
 
 function getJakartaNowParts() {
   const now = new Date();
@@ -78,7 +154,9 @@ function saveAttendancePhoto(base64Str: string | undefined, prefix: string): str
 async function getAttendanceConfig() {
   const res = await pool.query(`
     SELECT store_name, attendance_lat, attendance_lng, attendance_radius_meters,
-           attendance_clock_in_time, attendance_clock_out_time, attendance_late_tolerance_minutes
+           attendance_clock_in_time, attendance_clock_out_time, attendance_late_tolerance_minutes,
+           attendance_require_cafe_wifi, attendance_allowed_ips,
+           attendance_min_face_match_pct, attendance_max_gps_accuracy_meters
     FROM store_settings
     LIMIT 1
   `);
@@ -94,14 +172,39 @@ async function getAttendanceConfig() {
       s.attendance_late_tolerance_minutes !== null && s.attendance_late_tolerance_minutes !== undefined
         ? Number(s.attendance_late_tolerance_minutes)
         : 15,
+    requireCafeWifi:
+      s.attendance_require_cafe_wifi !== null && s.attendance_require_cafe_wifi !== undefined
+        ? Boolean(s.attendance_require_cafe_wifi)
+        : true,
+    allowedIps: s.attendance_allowed_ips || DEFAULT_ALLOWED_IPS,
+    minFaceMatchPct:
+      s.attendance_min_face_match_pct !== null && s.attendance_min_face_match_pct !== undefined
+        ? Math.min(95, Math.max(60, Number(s.attendance_min_face_match_pct)))
+        : DEFAULT_MIN_FACE_MATCH_PCT,
+    maxGpsAccuracyMeters:
+      s.attendance_max_gps_accuracy_meters !== null && s.attendance_max_gps_accuracy_meters !== undefined
+        ? Math.min(1000, Math.max(10, Number(s.attendance_max_gps_accuracy_meters)))
+        : DEFAULT_MAX_GPS_ACCURACY_METERS,
   };
 }
 
 async function verifyUserFaceAndGps(
   userId: string,
-  body: any,
+  req: Request,
   config: Awaited<ReturnType<typeof getAttendanceConfig>>
 ) {
+  const body = req.body || {};
+  const clientIp = extractClientIp(req);
+  const isNetworkAllowed = isIpAllowedByConfig(clientIp, config.allowedIps);
+
+  // 0. Network / Cafe WiFi Verification (blocks off-site Fake GPS immediately)
+  if (config.requireCafeWifi && !isNetworkAllowed) {
+    throw {
+      statusCode: 403,
+      message: `Akses presensi ditolak (${clientIp || 'IP tidak dikenal'}). Anda wajib terhubung ke WiFi resmi kafe untuk melakukan absensi.`,
+    };
+  }
+
   // 1. Verify User Registered Face
   const userRes = await pool.query(
     `SELECT id, face_descriptor FROM users WHERE id = $1`,
@@ -128,14 +231,16 @@ async function verifyUserFaceAndGps(
   }
 
   const faceScore = Number(euclideanDistance(liveDescriptor, storedDescriptor).toFixed(3));
-  if (faceScore > FACE_MATCH_MAX_DISTANCE) {
+  const faceSimilarityPct = toFaceSimilarityPct(faceScore);
+  const maxFaceDistance = Number(((100 - config.minFaceMatchPct) / 45).toFixed(3));
+  if (faceSimilarityPct < config.minFaceMatchPct || faceScore > maxFaceDistance) {
     throw {
       statusCode: 403,
-      message: 'Wajah tidak cocok dengan data wajah karyawan yang terdaftar.',
+      message: `Akurasi kecocokan wajah (${faceSimilarityPct}%) belum mencapai batas minimal ${config.minFaceMatchPct}%. Pastikan pencahayaan cukup & wajah menghadap kamera.`,
     };
   }
 
-  // 2. Verify GPS Location & Radius
+  // 2. Verify GPS Location, Radius & Anti-Fake GPS Heuristics
   const lat = Number(body?.latitude);
   const lng = Number(body?.longitude);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
@@ -143,6 +248,67 @@ async function verifyUserFaceAndGps(
       statusCode: 400,
       message: 'Koordinat GPS tidak valid. Aktifkan izin lokasi browser lalu segarkan GPS.',
     };
+  }
+
+  const rawAccuracy = body?.gpsAccuracy !== undefined && body?.gpsAccuracy !== null ? Number(body.gpsAccuracy) : null;
+  const gpsAccuracy = rawAccuracy !== null && Number.isFinite(rawAccuracy) ? Number(rawAccuracy.toFixed(2)) : null;
+
+  if (gpsAccuracy !== null && gpsAccuracy <= 0) {
+    throw {
+      statusCode: 403,
+      message: 'Data akurasi GPS tidak valid (0 m). Nonaktifkan aplikasi Fake GPS atau lokasi palsu lalu coba lagi.',
+    };
+  }
+
+  if (gpsAccuracy !== null && gpsAccuracy > config.maxGpsAccuracyMeters) {
+    throw {
+      statusCode: 403,
+      message: `Akurasi lokasi GPS terlalu rendah (±${Math.round(gpsAccuracy)} m, batas maksimal ±${config.maxGpsAccuracyMeters} m). Pastikan GPS HP aktif & akurat lalu klik Segarkan GPS.`,
+    };
+  }
+
+  // Detect impossible teleportation if frontend sends a previous GPS sample
+  const prevSample = body?.prevGpsSample;
+  if (prevSample && Number.isFinite(Number(prevSample.lat)) && Number.isFinite(Number(prevSample.lng))) {
+    const dtMs = Number(body?.gpsTimestamp || Date.now()) - Number(prevSample.timestamp || 0);
+    const dtSec = dtMs / 1000;
+    if (dtSec >= 0.5 && dtSec <= 60) {
+      const jumpDist = calculateDistanceMeters(Number(prevSample.lat), Number(prevSample.lng), lat, lng);
+      if (jumpDist > 300 && jumpDist / dtSec > 25) {
+        throw {
+          statusCode: 403,
+          message: `Terdeteksi lonjakan koordinat GPS tidak wajar (${Math.round(jumpDist)}m dalam ${Math.round(dtSec)} detik). Matikan Fake GPS terlebih dahulu.`,
+        };
+      }
+    }
+  }
+
+  const anomalyFlags: string[] = [];
+  if (gpsAccuracy !== null && gpsAccuracy < 3) {
+    anomalyFlags.push(`Akurasi terlalu sempurna (${gpsAccuracy}m, indikasi Mock GPS)`);
+  }
+  if (
+    gpsAccuracy !== null &&
+    gpsAccuracy < 4 &&
+    (body?.gpsAltitude === null || body?.gpsAltitude === undefined) &&
+    (body?.gpsSpeed === null || body?.gpsSpeed === undefined)
+  ) {
+    anomalyFlags.push('Sensor ketinggian & kecepatan kosong pada presisi tinggi');
+  }
+
+  // Detect identical static coordinates pinned across previous records (high precision pin signature)
+  const dupCoordRes = await pool.query(
+    `SELECT COUNT(*)::int as cnt
+     FROM employee_attendances
+     WHERE work_date >= CURRENT_DATE - INTERVAL '7 days'
+       AND (
+         (clock_in_lat = $1 AND clock_in_lng = $2)
+         OR (clock_out_lat = $1 AND clock_out_lng = $2)
+       )`,
+    [Number(lat.toFixed(7)), Number(lng.toFixed(7))]
+  );
+  if (Number(dupCoordRes.rows[0]?.cnt || 0) >= 2) {
+    anomalyFlags.push('Koordinat GPS identik persis berulang (indikasi pin statis Fake GPS)');
   }
 
   const distanceMeters = Number(calculateDistanceMeters(lat, lng, config.lat, config.lng).toFixed(2));
@@ -155,7 +321,17 @@ async function verifyUserFaceAndGps(
     };
   }
 
-  return { lat, lng, distanceMeters, isWithinRadius, faceScore };
+  return {
+    lat,
+    lng,
+    distanceMeters,
+    isWithinRadius,
+    faceScore,
+    clientIp,
+    gpsAccuracy,
+    isGpsSuspicious: anomalyFlags.length > 0,
+    gpsAnomalyNotes: anomalyFlags.length > 0 ? anomalyFlags.join('; ') : null,
+  };
 }
 
 // 1. CLOCK IN (Absen Masuk - Camera Face Verification + GPS + Schedule Tolerance)
@@ -185,7 +361,7 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
     }
 
     const config = await getAttendanceConfig();
-    const verified = await verifyUserFaceAndGps(userId, req.body, config);
+    const verified = await verifyUserFaceAndGps(userId, req, config);
     const photoUrl = saveAttendancePhoto(photoBase64, `in_${userId}`);
     if (!photoUrl) {
       res.status(400).json({ success: false, message: 'Foto wajah kamera wajib diambil saat absen masuk.' });
@@ -204,9 +380,10 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
       `INSERT INTO employee_attendances (
         user_id, work_date, clock_in, status, late_minutes, notes,
         clock_in_photo, clock_in_lat, clock_in_lng,
-        clock_in_distance_meters, clock_in_within_radius, face_match_score
+        clock_in_distance_meters, clock_in_within_radius, face_match_score,
+        clock_in_ip, clock_in_gps_accuracy, is_gps_suspicious, gps_anomaly_notes
       )
-      VALUES ($1, $2::date, CURRENT_TIMESTAMP, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      VALUES ($1, $2::date, CURRENT_TIMESTAMP, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *`,
       [
         userId,
@@ -220,6 +397,10 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
         verified.distanceMeters,
         verified.isWithinRadius,
         verified.faceScore,
+        verified.clientIp || null,
+        verified.gpsAccuracy,
+        verified.isGpsSuspicious,
+        verified.gpsAnomalyNotes,
       ]
     );
 
@@ -281,7 +462,7 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
     }
 
     const config = await getAttendanceConfig();
-    const verified = await verifyUserFaceAndGps(userId, req.body, config);
+    const verified = await verifyUserFaceAndGps(userId, req, config);
     const photoUrl = saveAttendancePhoto(photoBase64, `out_${userId}`);
     if (!photoUrl) {
       res.status(400).json({ success: false, message: 'Foto wajah kamera wajib diambil saat absen pulang.' });
@@ -296,6 +477,11 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
       ? [existing.rows[0].notes, `Pulang: ${notes.trim()}`].filter(Boolean).join(' | ')
       : existing.rows[0].notes;
 
+    const mergedSuspicious = Boolean(existing.rows[0].is_gps_suspicious) || verified.isGpsSuspicious;
+    const mergedAnomalyNotes = verified.gpsAnomalyNotes
+      ? [existing.rows[0].gps_anomaly_notes, `Pulang: ${verified.gpsAnomalyNotes}`].filter(Boolean).join(' | ')
+      : existing.rows[0].gps_anomaly_notes;
+
     const result = await pool.query(
       `UPDATE employee_attendances
        SET clock_out = CURRENT_TIMESTAMP,
@@ -306,8 +492,12 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
            clock_out_distance_meters = $5,
            clock_out_within_radius = $6,
            clock_out_face_match_score = $7,
-           notes = $8
-       WHERE id = $9
+           notes = $8,
+           clock_out_ip = $9,
+           clock_out_gps_accuracy = $10,
+           is_gps_suspicious = $11,
+           gps_anomaly_notes = $12
+       WHERE id = $13
        RETURNING *`,
       [
         totalHours,
@@ -318,6 +508,10 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
         verified.isWithinRadius,
         verified.faceScore,
         mergedNotes,
+        verified.clientIp || null,
+        verified.gpsAccuracy,
+        mergedSuspicious,
+        mergedAnomalyNotes,
         existing.rows[0].id,
       ]
     );
@@ -367,12 +561,31 @@ export async function getTodayStatus(req: Request, res: Response, next: NextFunc
         )
       : null;
 
+    const clientIp = extractClientIp(req);
+    const isNetworkAllowed = !config.requireCafeWifi || isIpAllowedByConfig(clientIp, config.allowedIps);
+
     res.json({
       success: true,
       data: todayRes.rows[0] || null,
       meta: {
         workDate,
-        config,
+        config: {
+          storeName: config.storeName,
+          lat: config.lat,
+          lng: config.lng,
+          radiusMeters: config.radiusMeters,
+          clockInTime: config.clockInTime,
+          clockOutTime: config.clockOutTime,
+          lateToleranceMinutes: config.lateToleranceMinutes,
+          requireCafeWifi: config.requireCafeWifi,
+          minFaceMatchPct: config.minFaceMatchPct,
+          maxGpsAccuracyMeters: config.maxGpsAccuracyMeters,
+        },
+        networkCheck: {
+          clientIp,
+          isAllowed: isNetworkAllowed,
+          requireCafeWifi: config.requireCafeWifi,
+        },
         hasFace: Boolean(parsedDescriptor),
         facePhotoUrl: userRow?.face_photo_url || null,
         faceDescriptor: parsedDescriptor,

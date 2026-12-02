@@ -193,9 +193,27 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
             {activeTab === 'CUSTOMER' && (
               <>
                 <div style={{ textAlign: 'center', marginBottom: '14px' }}>
-                  <b style={{ fontSize: '16px', letterSpacing: '1px', display: 'block' }}>
-                    {storeSettings?.store_name || 'RUANG TEMU'}
-                  </b>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                    <img
+                      src="/brand/ruang-temu-logo-black.png"
+                      alt={storeSettings?.store_name || 'ruang temu.'}
+                      style={{
+                        height: '32px',
+                        width: 'auto',
+                        maxWidth: '160px',
+                        objectFit: 'contain',
+                        display: 'block',
+                      }}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLElement).style.display = 'none';
+                        const fallback = e.currentTarget.nextElementSibling as HTMLElement;
+                        if (fallback) fallback.style.display = 'block';
+                      }}
+                    />
+                    <b style={{ fontSize: '16px', letterSpacing: '1px', display: 'none' }}>
+                      {storeSettings?.store_name || 'RUANG TEMU'}
+                    </b>
+                  </div>
                   {(storeSettings?.tagline || !storeSettings) && (
                     <span style={{ fontSize: '11px', display: 'block' }}>
                       {storeSettings?.tagline || 'Coffee, Eatery, Community'}

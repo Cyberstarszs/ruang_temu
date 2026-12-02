@@ -1277,6 +1277,72 @@ export class OrderService {
     `;
 
     const result = await pool.query(query, [...params, limit, offset]);
+
+    const paidWhereClause = whereClause
+      ? `${whereClause} AND o.status = 'PAID'`
+      : ` WHERE o.status = 'PAID'`;
+
+    const [paymentByMethodRes, paymentChannelCountRes] = await Promise.all([
+      pool.query(
+        `SELECT
+           COALESCE(UPPER(op.payment_method::text), 'CASH') as method,
+           COUNT(DISTINCT o.id)::int as tx_count,
+           COALESCE(SUM(COALESCE(op.amount_paid, o.total_amount)), 0) as total_amount
+         ${baseFrom}
+         LEFT JOIN order_payments op ON op.order_id = o.id
+         ${paidWhereClause}
+         GROUP BY 1`,
+        params
+      ),
+      pool.query(
+        `SELECT
+           COUNT(DISTINCT o.id) FILTER (WHERE op.payment_method IS NULL OR UPPER(op.payment_method::text) = 'CASH')::int as cash_orders,
+           COUNT(DISTINCT o.id) FILTER (WHERE op.payment_method IS NOT NULL AND UPPER(op.payment_method::text) != 'CASH')::int as non_cash_orders
+         ${baseFrom}
+         LEFT JOIN order_payments op ON op.order_id = o.id
+         ${paidWhereClause}`,
+        params
+      ),
+    ]);
+
+    const paymentSummary = {
+      cash: { count: 0, amount: 0 },
+      nonCashTotal: {
+        count: Number(paymentChannelCountRes.rows[0]?.non_cash_orders || 0),
+        amount: 0,
+      },
+      qris: { count: 0, amount: 0 },
+      bankTransfer: { count: 0, amount: 0 },
+      debitCard: { count: 0, amount: 0 },
+      otherNonCash: { count: 0, amount: 0 },
+    };
+
+    for (const row of paymentByMethodRes.rows) {
+      const m = String(row.method || 'CASH').toUpperCase();
+      const cnt = Number(row.tx_count || 0);
+      const amt = Number(row.total_amount || 0);
+
+      if (m === 'CASH') {
+        paymentSummary.cash.count += cnt;
+        paymentSummary.cash.amount += amt;
+      } else {
+        paymentSummary.nonCashTotal.amount += amt;
+        if (m === 'QRIS') {
+          paymentSummary.qris.count += cnt;
+          paymentSummary.qris.amount += amt;
+        } else if (m === 'BANK_TRANSFER' || m === 'TRANSFER') {
+          paymentSummary.bankTransfer.count += cnt;
+          paymentSummary.bankTransfer.amount += amt;
+        } else if (m === 'DEBIT_CARD' || m === 'DEBIT') {
+          paymentSummary.debitCard.count += cnt;
+          paymentSummary.debitCard.amount += amt;
+        } else {
+          paymentSummary.otherNonCash.count += cnt;
+          paymentSummary.otherNonCash.amount += amt;
+        }
+      }
+    }
+
     const s = summaryRes.rows[0] || {};
     const paidCount = Number(s.paid_count || 0);
     const totalRevenue = Number(s.total_revenue || 0);
@@ -1295,6 +1361,7 @@ export class OrderService {
           dineInCount: Number(s.dine_in_count || 0),
           takeawayCount: Number(s.takeaway_count || 0),
           aov: paidCount > 0 ? Math.round(totalRevenue / paidCount) : 0,
+          paymentSummary,
         },
       },
     };

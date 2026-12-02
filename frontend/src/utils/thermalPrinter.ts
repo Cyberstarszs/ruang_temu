@@ -134,7 +134,7 @@ export function printBrowserThermalReceipt(
       </head>
       <body>
         <div class="text-center">
-          <div class="title">${storeName}</div>
+          <img src="/brand/ruang-temu-logo-black.png" alt="${storeName}" style="height: 30px; max-width: 160px; object-fit: contain; margin: 0 auto 4px auto; display: block;" />
           <div class="subtitle">${tagline}</div>
           <div style="font-size: 9px; margin-bottom: 4px;">${address}</div>
           ${phone ? `<div style="font-size: 9px;">Telp: ${phone}</div>` : ''}

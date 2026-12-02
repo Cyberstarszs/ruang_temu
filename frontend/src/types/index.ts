@@ -29,14 +29,73 @@ export interface CashierShift {
   id: string;
   cashier_id: string;
   cashier_name?: string;
+  shift_sequence?: number;
+  previous_shift_id?: string | null;
   opened_at: string;
   closed_at?: string | null;
   opening_cash: number | string;
+  expected_opening_cash?: number | string | null;
+  opening_cash_difference?: number | string | null;
+  opening_notes?: string | null;
   system_expected_cash?: number | string | null;
   blind_counted_cash?: number | string | null;
   cash_difference?: number | string | null;
   closing_notes?: string | null;
   status: 'OPEN' | 'CLOSED';
+}
+
+export interface ShiftHandoverInfo {
+  isHandoverRequired: boolean;
+  nextShiftSequence: number;
+  expectedOpeningCash: number | null;
+  previousShift: {
+    id: string;
+    shift_sequence: number;
+    cashier_name: string;
+    opened_at: string;
+    closed_at: string | null;
+    system_expected_cash: number;
+    blind_counted_cash: number;
+    cash_difference: number;
+  } | null;
+  activeOtherShift: {
+    id: string;
+    shift_sequence: number;
+    cashier_name: string;
+    opened_at: string;
+  } | null;
+  lastHistoricalClosedShift: {
+    id: string;
+    shift_sequence: number;
+    cashier_name: string;
+    closed_at: string | null;
+    blind_counted_cash: number;
+  } | null;
+}
+
+export interface CashJournalEntry extends CashMovement {
+  shift_sequence?: number;
+  shift_opened_at?: string;
+  shift_status?: 'OPEN' | 'CLOSED';
+  cashier_name?: string;
+  cashier_id?: string;
+}
+
+export interface CashJournalData {
+  summary: {
+    shiftCount: number;
+    totalOpeningCash: number;
+    totalCashSales: number;
+    totalNonCashSales: number;
+    totalCashInMovements: number;
+    totalCashInAll: number;
+    totalCashOutMovements: number;
+    netCashFlow: number;
+    cashInCount: number;
+    cashOutCount: number;
+    totalMovementCount: number;
+  };
+  movements: CashJournalEntry[];
 }
 
 export interface CashMovement {
@@ -413,6 +472,8 @@ export interface DailySummary {
     cashCount: number;
     nonCashAmount: number;
     nonCashCount: number;
+    byMethod?: Record<string, { amount: number; count: number }>;
+    nonCashChannels?: Array<{ method: string; label: string; amount: number; count: number }>;
   };
   orderTypeBreakdown?: {
     dineInCount: number;
@@ -535,6 +596,10 @@ export interface StoreSettings {
   attendance_clock_in_time?: string;
   attendance_clock_out_time?: string;
   attendance_late_tolerance_minutes?: number;
+  attendance_require_cafe_wifi?: boolean;
+  attendance_allowed_ips?: string;
+  attendance_min_face_match_pct?: number;
+  attendance_max_gps_accuracy_meters?: number;
   updated_at?: string;
 }
 
@@ -554,9 +619,17 @@ export interface ShiftAuditItem {
   id: string;
   cashier_id: string;
   cashier_name: string;
+  shift_sequence?: number;
+  previous_shift_id?: string | null;
+  previous_cashier_name?: string | null;
+  previous_shift_sequence?: number | null;
   opened_at: string;
   closed_at?: string | null;
   opening_cash: number;
+  expected_opening_cash?: number | null;
+  opening_cash_difference?: number | null;
+  opening_notes?: string | null;
+  opening_approved_by_name?: string | null;
   system_expected_cash?: number | null;
   blind_counted_cash?: number | null;
   cash_difference?: number | null;
@@ -595,6 +668,9 @@ export interface AttendanceConfig {
   clockInTime: string;
   clockOutTime: string;
   lateToleranceMinutes: number;
+  requireCafeWifi?: boolean;
+  minFaceMatchPct?: number;
+  maxGpsAccuracyMeters?: number;
 }
 
 export interface AttendanceRecord {
@@ -623,5 +699,11 @@ export interface AttendanceRecord {
   clock_out_within_radius?: boolean | null;
   face_match_score?: number | null;
   clock_out_face_match_score?: number | null;
+  clock_in_ip?: string | null;
+  clock_out_ip?: string | null;
+  clock_in_gps_accuracy?: number | null;
+  clock_out_gps_accuracy?: number | null;
+  is_gps_suspicious?: boolean;
+  gps_anomaly_notes?: string | null;
 }
 

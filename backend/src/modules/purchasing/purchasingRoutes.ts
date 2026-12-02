@@ -16,7 +16,7 @@ import { requireAuth, requireRoles } from '../../middlewares/auth';
 const router = Router();
 
 // Protect all purchasing routes (Cashier can view suppliers/orders, but only Owner can create, receive, cancel & manage suppliers)
-router.use(requireAuth);
+router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
 router.get('/suppliers', getSuppliers);
 router.post('/suppliers', requireRoles('OWNER'), createSupplier);

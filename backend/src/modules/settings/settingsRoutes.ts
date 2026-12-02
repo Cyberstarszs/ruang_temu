@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { getSettings, updateSettings } from './settingsController';
-import { requireAuth, requireRoles } from '../../middlewares/auth';
+import { optionalAuth, requireAuth, requireRoles } from '../../middlewares/auth';
 
 const router = Router();
 
-// Public can read basic store settings (e.g. for receipt footer or customer menu)
-router.get('/', getSettings);
+// Public receives safe storefront settings; Cashier/Owner receive role-scoped fields
+router.get('/', optionalAuth, getSettings);
 
 // Only Owner can update store configuration
 router.put('/', requireAuth, requireRoles('OWNER'), updateSettings);

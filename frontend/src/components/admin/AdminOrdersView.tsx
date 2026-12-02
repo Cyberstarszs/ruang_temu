@@ -53,6 +53,14 @@ export function AdminOrdersView() {
     dineInCount: number;
     takeawayCount: number;
     aov: number;
+    paymentSummary?: {
+      cash: { count: number; amount: number };
+      nonCashTotal: { count: number; amount: number };
+      qris: { count: number; amount: number };
+      bankTransfer: { count: number; amount: number };
+      debitCard: { count: number; amount: number };
+      otherNonCash: { count: number; amount: number };
+    };
   } | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'CANCELLED'>('ALL');
@@ -351,6 +359,55 @@ export function AdminOrdersView() {
           : 0,
     [serverSummary, localPaidOrders, totalRevenue]
   );
+
+  const paymentSummary = useMemo(() => {
+    if (serverSummary?.paymentSummary) {
+      return serverSummary.paymentSummary;
+    }
+    const stats = {
+      cash: { count: 0, amount: 0 },
+      nonCashTotal: { count: 0, amount: 0 },
+      qris: { count: 0, amount: 0 },
+      bankTransfer: { count: 0, amount: 0 },
+      debitCard: { count: 0, amount: 0 },
+      otherNonCash: { count: 0, amount: 0 },
+    };
+    for (const o of localPaidOrders) {
+      const pays = o.payments || [];
+      if (pays.length === 0) {
+        stats.cash.count += 1;
+        stats.cash.amount += Number(o.total_amount || 0);
+        continue;
+      }
+      let hasNonCash = false;
+      for (const p of pays) {
+        const m = String(p.method || 'CASH').toUpperCase();
+        const amt = Number(p.amountPaid || 0);
+        if (m === 'CASH') {
+          stats.cash.count += 1;
+          stats.cash.amount += amt;
+        } else {
+          hasNonCash = true;
+          stats.nonCashTotal.amount += amt;
+          if (m === 'QRIS') {
+            stats.qris.count += 1;
+            stats.qris.amount += amt;
+          } else if (m === 'BANK_TRANSFER' || m === 'TRANSFER') {
+            stats.bankTransfer.count += 1;
+            stats.bankTransfer.amount += amt;
+          } else if (m === 'DEBIT_CARD' || m === 'DEBIT') {
+            stats.debitCard.count += 1;
+            stats.debitCard.amount += amt;
+          } else {
+            stats.otherNonCash.count += 1;
+            stats.otherNonCash.amount += amt;
+          }
+        }
+      }
+      if (hasNonCash) stats.nonCashTotal.count += 1;
+    }
+    return stats;
+  }, [serverSummary, localPaidOrders]);
 
   // Export to CSV
   const handleExportCsv = () => {
@@ -671,6 +728,120 @@ export function AdminOrdersView() {
           <div style={{ fontSize: '12px', color: voidOrders.length > 0 ? '#c62828' : '#71717a' }}>
             {voidOrders.length > 0 ? `Total Rp ${totalVoidAmount.toLocaleString('id-ID')}` : 'Nol pembatalan'}
           </div>
+        </div>
+      </div>
+
+      {/* 2B. LAPORAN TRANSAKSI NON-TUNAI & TOTAL PER METODE PEMBAYARAN */}
+      <div
+        style={{
+          background: '#ffffff',
+          padding: '14px 18px',
+          borderRadius: '12px',
+          border: '1px solid #e7e8e3',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '12px',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+          <div>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#1c2826' }}>
+              Laporan Transaksi Tunai &amp; Non-Tunai per Metode Pembayaran
+            </span>
+            <span style={{ fontSize: '11.5px', color: '#71717a', marginLeft: '8px' }}>
+              (Total Keseluruhan: {paidOrders.length} transaksi lunas)
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px', fontWeight: 700 }}>
+            <span style={{ color: '#57695b' }}>
+              Tunai: {paymentSummary.cash.count} trx (Rp {paymentSummary.cash.amount.toLocaleString('id-ID')})
+            </span>
+            <span style={{ color: '#cbd5e1' }}>|</span>
+            <span style={{ color: '#2563eb' }}>
+              Total Non-Tunai: {paymentSummary.nonCashTotal.count} trx (Rp {paymentSummary.nonCashTotal.amount.toLocaleString('id-ID')})
+            </span>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 165px), 1fr))',
+            gap: '10px',
+          }}
+        >
+          {[
+            {
+              key: 'ALL',
+              label: 'Semua Metode',
+              count: paidOrders.length,
+              amount: totalRevenue,
+              accent: '#1c2826',
+              bg: '#f8fafc',
+            },
+            {
+              key: 'CASH',
+              label: 'Tunai (CASH)',
+              count: paymentSummary.cash.count,
+              amount: paymentSummary.cash.amount,
+              accent: '#57695b',
+              bg: '#f2f6f3',
+            },
+            {
+              key: 'QRIS',
+              label: 'Non-Tunai: QRIS',
+              count: paymentSummary.qris.count,
+              amount: paymentSummary.qris.amount,
+              accent: '#2563eb',
+              bg: '#eff6ff',
+            },
+            {
+              key: 'BANK_TRANSFER',
+              label: 'Non-Tunai: Transfer Bank',
+              count: paymentSummary.bankTransfer.count,
+              amount: paymentSummary.bankTransfer.amount,
+              accent: '#0284c7',
+              bg: '#f0f9ff',
+            },
+            {
+              key: 'DEBIT_CARD',
+              label: 'Non-Tunai: Debit / EDC',
+              count: paymentSummary.debitCard.count,
+              amount: paymentSummary.debitCard.amount,
+              accent: '#7c3aed',
+              bg: '#f5f3ff',
+            },
+          ].map((item) => {
+            const isSelected = paymentFilter === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setPaymentFilter(isSelected && item.key !== 'ALL' ? 'ALL' : item.key)}
+                style={{
+                  textAlign: 'left',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  border: isSelected ? `1.5px solid ${item.accent}` : '1px solid #e7e8e3',
+                  background: isSelected ? item.bg : '#fafbf9',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '3px',
+                  transition: 'all 0.12s ease',
+                }}
+                title={`Klik untuk filter transaksi ${item.label}`}
+              >
+                <span style={{ fontSize: '11px', fontWeight: 700, color: item.accent }}>{item.label}</span>
+                <b style={{ fontSize: '14.5px', color: '#1c2826' }}>
+                  Rp {Number(item.amount || 0).toLocaleString('id-ID')}
+                </b>
+                <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
+                  {item.count} transaksi
+                </span>
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -1641,8 +1812,26 @@ export function AdminOrdersView() {
             >
               {/* Header */}
               <div style={{ textAlign: 'center', marginBottom: '14px' }}>
-                <div style={{ fontSize: '16px', fontWeight: 800, letterSpacing: '1px' }}>
-                  {storeSettings?.store_name || 'RUANG TEMU'}
+                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '6px' }}>
+                  <img
+                    src="/brand/ruang-temu-logo-black.png"
+                    alt={storeSettings?.store_name || 'ruang temu.'}
+                    style={{
+                      height: '32px',
+                      width: 'auto',
+                      maxWidth: '160px',
+                      objectFit: 'contain',
+                      display: 'block',
+                    }}
+                    onError={(e) => {
+                      (e.currentTarget as HTMLElement).style.display = 'none';
+                      const fallback = e.currentTarget.nextElementSibling as HTMLElement;
+                      if (fallback) fallback.style.display = 'block';
+                    }}
+                  />
+                  <div style={{ fontSize: '16px', fontWeight: 800, letterSpacing: '1px', display: 'none' }}>
+                    {storeSettings?.store_name || 'RUANG TEMU'}
+                  </div>
                 </div>
                 {(storeSettings?.tagline || !storeSettings) && (
                   <div style={{ fontSize: '11px', color: '#4b5563' }}>

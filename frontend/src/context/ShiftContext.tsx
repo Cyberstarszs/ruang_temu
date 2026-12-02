@@ -11,7 +11,15 @@ interface ShiftContextType {
   hasActiveShift: boolean;
   isLoading: boolean;
   refreshShift: () => Promise<void>;
-  openShift: (openingCash: number) => Promise<{ success: boolean; message?: string }>;
+  openShift: (
+    payload: number | { countedOpeningCash: number; openingNotes?: string; managerPin?: string }
+  ) => Promise<{
+    success: boolean;
+    message?: string;
+    requiresManagerPin?: boolean;
+    expectedOpeningCash?: number;
+    difference?: number;
+  }>;
   closeShift: (payload: {
     blindCountedCash: number;
     notes?: string;
@@ -70,16 +78,30 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
     refreshShift();
   }, [refreshShift, user]);
 
-  const openShift = async (openingCash: number) => {
+  const openShift = async (
+    payload: number | { countedOpeningCash: number; openingNotes?: string; managerPin?: string }
+  ) => {
     try {
-      const res = await api.shifts.open(openingCash);
+      const res = await api.shifts.open(payload);
       if (res.success) {
         await refreshShift();
         return { success: true, message: res.message };
       }
-      return { success: false, message: res.message || 'Gagal membuka sif.' };
+      return {
+        success: false,
+        message: res.message || 'Gagal membuka sif.',
+        requiresManagerPin: res.requiresManagerPin,
+        expectedOpeningCash: res.expectedOpeningCash,
+        difference: res.difference,
+      };
     } catch (err: any) {
-      return { success: false, message: err.message || 'Gagal membuka sif kasir.' };
+      return {
+        success: false,
+        message: err.message || 'Gagal membuka sif kasir.',
+        requiresManagerPin: err.data?.requiresManagerPin,
+        expectedOpeningCash: err.data?.expectedOpeningCash,
+        difference: err.data?.difference,
+      };
     }
   };
 

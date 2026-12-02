@@ -561,8 +561,35 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
                       <td style={{ padding: '0 12px', fontSize: '12px', color: '#374151', fontWeight: 600 }}>
                         {r.total_hours !== null && r.total_hours !== undefined ? `${r.total_hours} jam` : '-'}
                       </td>
-                      <td style={{ padding: '0 12px', fontSize: '11.5px', color: r.clock_in_within_radius === false ? '#b91c1c' : '#15803d', fontWeight: 600 }}>
-                        {inDist}
+                      <td style={{ padding: '0 12px', fontSize: '11.5px', fontWeight: 600 }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                          <span style={{ color: r.clock_in_within_radius === false ? '#b91c1c' : '#15803d' }}>
+                            {inDist}
+                            {r.clock_in_gps_accuracy ? ` (±${Math.round(Number(r.clock_in_gps_accuracy))}m)` : ''}
+                          </span>
+                          {r.clock_in_ip && (
+                            <span style={{ fontSize: '10px', color: '#64746b', fontFamily: 'monospace', fontWeight: 500 }}>
+                              IP: {r.clock_in_ip}
+                            </span>
+                          )}
+                          {r.is_gps_suspicious && (
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                padding: '1px 5px',
+                                borderRadius: '4px',
+                                background: '#fef2f2',
+                                border: '1px solid #fecaca',
+                                color: '#b91c1c',
+                                fontWeight: 700,
+                                width: 'fit-content',
+                              }}
+                              title={r.gps_anomaly_notes || 'Indikasi anomali GPS'}
+                            >
+                              ⚠ Indikasi Fake GPS
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td style={{ padding: '0 12px' }}>
                         {r.clock_in_photo || r.clock_out_photo ? (
@@ -692,6 +719,8 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
                 {photoPreviewRecord.clock_in_distance_meters != null && (
                   <div style={{ fontSize: '11px', color: '#57695b', marginTop: '6px', fontWeight: 600 }}>
                     Jarak GPS: {Math.round(photoPreviewRecord.clock_in_distance_meters)} meter
+                    {photoPreviewRecord.clock_in_gps_accuracy != null ? ` (±${Math.round(Number(photoPreviewRecord.clock_in_gps_accuracy))}m)` : ''}
+                    {photoPreviewRecord.clock_in_ip ? ` · IP: ${photoPreviewRecord.clock_in_ip}` : ''}
                   </div>
                 )}
               </div>
@@ -714,10 +743,28 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
                 {photoPreviewRecord.clock_out_distance_meters != null && (
                   <div style={{ fontSize: '11px', color: '#57695b', marginTop: '6px', fontWeight: 600 }}>
                     Jarak GPS: {Math.round(photoPreviewRecord.clock_out_distance_meters)} meter
+                    {photoPreviewRecord.clock_out_gps_accuracy != null ? ` (±${Math.round(Number(photoPreviewRecord.clock_out_gps_accuracy))}m)` : ''}
+                    {photoPreviewRecord.clock_out_ip ? ` · IP: ${photoPreviewRecord.clock_out_ip}` : ''}
                   </div>
                 )}
               </div>
             </div>
+            {photoPreviewRecord.is_gps_suspicious && (
+              <div
+                style={{
+                  margin: '0 16px 16px',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                }}
+              >
+                ⚠️ Indikasi Anomali / Fake GPS: {photoPreviewRecord.gps_anomaly_notes || 'Pola koordinat tidak wajar'}
+              </div>
+            )}
           </div>
         </div>
       )}

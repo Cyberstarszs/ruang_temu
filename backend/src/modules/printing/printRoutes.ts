@@ -1,10 +1,10 @@
 import { Router } from 'express';
-import { requireAuth } from '../../middlewares/auth';
+import { requireAuth, requireRoles } from '../../middlewares/auth';
 import { getPrintQueue, retryPrintJob, fallbackPrintJob } from './printController';
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
 router.get('/queue', getPrintQueue);
 router.post('/retry/:id', retryPrintJob);
