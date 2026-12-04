@@ -263,7 +263,12 @@ void setup() {
 
 #if PRINTER_OUTPUT_MODE == PRINTER_OUTPUT_BLUETOOTH_SPP
   SerialBT.begin(AGENT_NAME, true); // Master mode
-  SerialBT.setPin("0000"); // PIN umum printer Bluetooth (ubah ke "1234" bila perlu)
+  // PIN umum printer Bluetooth (ubah "0000" ke "1234" bila printer memakai PIN 1234)
+  #if defined(ESP_ARDUINO_VERSION) && ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 0, 0)
+    SerialBT.setPin("0000", 4);
+  #else
+    SerialBT.setPin("0000");
+  #endif
   ensureBluetoothConnected();
 #endif
 }
