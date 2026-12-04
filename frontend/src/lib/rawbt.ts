@@ -1,0 +1,264 @@
+import { StoreSettings } from '@/types';
+import { formatDateTime, rupiah } from '@/lib/utils';
+
+const ESC = '\x1B';
+const GS = '\x1D';
+
+export interface PrintableOrderItem {
+  productName: string;
+  quantity: number;
+  unitPrice: number;
+  subtotal: number;
+  printTarget?: string;
+  notes?: string | null;
+}
+
+export interface PrintableOrderData {
+  orderNumber: string;
+  orderType: string;
+  tableNumber?: string | null;
+  cashierName?: string;
+  customerName?: string;
+  createdAt?: string;
+  items: PrintableOrderItem[];
+  subtotal: number;
+  discountAmount: number;
+  claimedDownPayment: number;
+  taxRate?: number;
+  taxAmount?: number;
+  serviceChargeRate?: number;
+  serviceChargeAmount?: number;
+  roundingAmount?: number;
+  totalAmount: number;
+  paymentMethod: string;
+  cashReceived?: number | null;
+  cashChange?: number | null;
+  payments?: Array<{
+    method: string;
+    amountPaid?: number;
+    amount?: number;
+    cashReceived?: number | null;
+    cashChange?: number | null;
+    referenceNumber?: string | null;
+  }>;
+  isOffline?: boolean;
+  notes?: string | null;
+}
+
+function cleanThermalText(input: string | null | undefined): string {
+  return String(input || '')
+    .replace(/[—–−]/g, '-')
+    .replace(/[•·]/g, '*')
+    .replace(/[^\x20-\x7E\n]/g, '');
+}
+
+function lineWidth(paperSize?: '58mm' | '80mm'): number {
+  return paperSize === '80mm' ? 48 : 32;
+}
+
+function dashLine(width: number, ch = '-'): string {
+  return `${ch.repeat(width)}\n`;
+}
+
+function formatRow(left: string, right: string, width: number): string {
+  const l = cleanThermalText(left);
+  const r = cleanThermalText(right);
+  if (l.length + r.length + 1 <= width) {
+    return `${l}${' '.repeat(width - l.length - r.length)}${r}\n`;
+  }
+  const truncatedLeft = l.slice(0, Math.max(1, width - r.length - 1));
+  return `${truncatedLeft} ${r}\n`;
+}
+
+function toBase64Bytes(rawBinary: string): string {
+  const bytes = new Uint8Array(rawBinary.length);
+  for (let i = 0; i < rawBinary.length; i++) {
+    bytes[i] = rawBinary.charCodeAt(i) & 0xff;
+  }
+  let binaryStr = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binaryStr += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binaryStr);
+}
+
+/**
+ * Sends raw ESC/POS bytes to RawBT Android app via rawbt:base64 intent URI.
+ */
+export function sendToRawBt(rawEscPosString: string): void {
+  if (typeof window === 'undefined') return;
+  const base64 = toBase64Bytes(rawEscPosString);
+  const link = document.createElement('a');
+  link.href = `rawbt:base64,${base64}`;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  setTimeout(() => {
+    document.body.removeChild(link);
+  }, 300);
+}
+
+export function buildCustomerReceiptEscPos(
+  orderData: PrintableOrderData,
+  storeSettings?: Partial<StoreSettings> | null
+): string {
+  const width = lineWidth(storeSettings?.paper_size);
+  let out = `${ESC}@${ESC}a\x01`;
+
+  out += `${ESC}!\x18${cleanThermalText((storeSettings?.store_name || 'RUANG TEMU').toUpperCase())}\n`;
+  out += `${ESC}!\x00`;
+  if (storeSettings?.tagline) {
+    out += `${cleanThermalText(storeSettings.tagline)}\n`;
+  }
+  if (storeSettings?.address) {
+    out += `${cleanThermalText(storeSettings.address)}\n`;
+  }
+  if (storeSettings?.phone) {
+    out += `Telp: ${cleanThermalText(storeSettings.phone)}\n`;
+  }
+  if (orderData.isOffline) {
+    out += `[ STRUK TRANSAKSI OFFLINE ]\n`;
+  }
+  out += dashLine(width);
+
+  out += `${ESC}a\x00`;
+  out += `No   : ${cleanThermalText(orderData.orderNumber)}\n`;
+  out += `Tgl  : ${cleanThermalText(formatDateTime(orderData.createdAt || new Date().toISOString()))}\n`;
+  out += `Kasir: ${cleanThermalText(orderData.cashierName || 'Kasir')}\n`;
+  out += `Tipe : ${orderData.orderType === 'DINE_IN' ? 'Dine In' : 'Takeaway'}${
+    orderData.tableNumber ? ` | Meja: ${cleanThermalText(orderData.tableNumber)}` : ''
+  }\n`;
+  if (orderData.customerName) {
+    out += `Tamu : ${cleanThermalText(orderData.customerName)}\n`;
+  }
+  out += dashLine(width);
+
+  for (const item of orderData.items) {
+    out += formatRow(`${item.quantity}x ${item.productName}`, rupiah(item.subtotal), width);
+    if (item.notes) {
+      out += `  * ${cleanThermalText(item.notes)}\n`;
+    }
+  }
+  out += dashLine(width);
+
+  out += formatRow('Subtotal', rupiah(orderData.subtotal), width);
+  if (orderData.discountAmount > 0) {
+    out += formatRow('Diskon', `-${rupiah(orderData.discountAmount)}`, width);
+  }
+  if (Number(orderData.serviceChargeAmount || 0) > 0) {
+    out += formatRow(
+      `Servis (${Number(orderData.serviceChargeRate ?? storeSettings?.service_charge_rate ?? 0)}%)`,
+      rupiah(Number(orderData.serviceChargeAmount)),
+      width
+    );
+  }
+  if (Number(orderData.taxAmount || 0) > 0) {
+    out += formatRow(
+      `PB1 (${Number(orderData.taxRate ?? storeSettings?.tax_rate ?? 0)}%)`,
+      rupiah(Number(orderData.taxAmount)),
+      width
+    );
+  }
+  if (orderData.claimedDownPayment > 0) {
+    out += formatRow('Potongan DP', `-${rupiah(orderData.claimedDownPayment)}`, width);
+  }
+  if (Number(orderData.roundingAmount || 0) !== 0) {
+    const rAmt = Number(orderData.roundingAmount);
+    out += formatRow('Pembulatan', `${rAmt > 0 ? '+' : '-'}${rupiah(Math.abs(rAmt))}`, width);
+  }
+
+  out += dashLine(width, '=');
+  out += `${ESC}E\x01`;
+  out += formatRow('TOTAL', rupiah(orderData.totalAmount), width);
+  out += `${ESC}E\x00`;
+
+  if (orderData.payments && orderData.payments.length > 0) {
+    for (const p of orderData.payments) {
+      const leg = Number(p.amountPaid ?? p.amount ?? 0);
+      out += formatRow(`Bayar (${p.method})`, rupiah(leg), width);
+      if (p.cashChange && Number(p.cashChange) > 0) {
+        out += formatRow('Kembalian', rupiah(Number(p.cashChange)), width);
+      }
+    }
+  } else {
+    out += formatRow(`Bayar (${orderData.paymentMethod})`, rupiah(orderData.cashReceived || orderData.totalAmount), width);
+    if (orderData.cashChange !== undefined && orderData.cashChange !== null) {
+      out += formatRow('Kembalian', rupiah(orderData.cashChange), width);
+    }
+  }
+
+  out += dashLine(width);
+  if (orderData.notes) {
+    out += `Catatan: ${cleanThermalText(orderData.notes)}\n`;
+    out += dashLine(width);
+  }
+
+  out += `${ESC}a\x01`;
+  out += `${cleanThermalText(storeSettings?.receipt_footer || 'Terima kasih atas kunjungan Anda!')}\n`;
+  if (storeSettings?.wifi_ssid) {
+    out += `WiFi: ${cleanThermalText(storeSettings.wifi_ssid)}${
+      storeSettings.wifi_password ? ` / ${cleanThermalText(storeSettings.wifi_password)}` : ''
+    }\n`;
+  }
+  if (storeSettings?.instagram) {
+    out += `IG: ${cleanThermalText(storeSettings.instagram)}\n`;
+  }
+  out += `\n\n\n\n${GS}V\x00`;
+  return out;
+}
+
+export function buildCheckerEscPos(
+  orderData: PrintableOrderData,
+  station: 'BAR' | 'KITCHEN',
+  paperSize?: '58mm' | '80mm'
+): string {
+  const width = lineWidth(paperSize);
+  const items = orderData.items.filter(
+    (i) => i.printTarget === (station === 'BAR' ? 'BAR_PRINTER' : 'KITCHEN_PRINTER')
+  );
+
+  let out = `${ESC}@${ESC}a\x01`;
+  out += `${ESC}!\x18${station === 'BAR' ? 'CHECKER: BAR KOPI' : 'CHECKER: DAPUR MAKANAN'}\n`;
+  out += `${ESC}!\x00`;
+  if (orderData.isOffline) {
+    out += `[ OFFLINE - TERSIMPAN LOKAL ]\n`;
+  }
+  out += `${orderData.tableNumber ? `MEJA: ${cleanThermalText(orderData.tableNumber)}` : 'TAKEAWAY'}\n`;
+  out += `${cleanThermalText(orderData.orderNumber)} * ${cleanThermalText(
+    formatDateTime(orderData.createdAt || new Date().toISOString())
+  )}\n`;
+  out += dashLine(width, '=');
+  out += `${ESC}a\x00`;
+
+  for (const item of items) {
+    out += `${ESC}!\x10[ ] ${item.quantity}x ${cleanThermalText(item.productName)}\n${ESC}!\x00`;
+    if (item.notes) {
+      out += `  Catatan: ${cleanThermalText(item.notes)}\n`;
+    }
+  }
+  if (orderData.notes) {
+    out += dashLine(width);
+    out += `CATATAN: ${cleanThermalText(orderData.notes)}\n`;
+  }
+  out += `${dashLine(width, '=')}\n\n\n\n${GS}V\x00`;
+  return out;
+}
+
+export function buildTestTicketEscPos(
+  station: 'CASHIER' | 'BAR' | 'KITCHEN',
+  storeSettings?: Partial<StoreSettings> | null
+): string {
+  const width = lineWidth(storeSettings?.paper_size);
+  let out = `${ESC}@${ESC}a\x01`;
+  out += `${ESC}!\x18${cleanThermalText((storeSettings?.store_name || 'RUANG TEMU').toUpperCase())}\n`;
+  out += `${ESC}!\x00`;
+  out += `TES CETAK RAWBT (${station})\n`;
+  out += dashLine(width);
+  out += `${ESC}a\x00`;
+  out += `Waktu  : ${cleanThermalText(formatDateTime(new Date().toISOString()))}\n`;
+  out += `Kertas : ${storeSettings?.paper_size || '58mm'}\n`;
+  out += formatRow('1x Es Kopi Susu', rupiah(22000), width);
+  out += dashLine(width, '=');
+  out += `${ESC}a\x01Printer Bluetooth Kasir Siap!\n\n\n\n${GS}V\x00`;
+  return out;
+}

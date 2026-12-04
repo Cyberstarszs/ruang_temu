@@ -672,6 +672,7 @@ export const api = {
 
   // Printing
   print: {
+    getStatus: () => request<{ success: boolean; data: any }>('/print/status'),
     getQueue: () => request<{ success: boolean; data: any[] }>('/print/queue'),
     retry: (id: string) =>
       request<{ success: boolean; message: string }>(`/print/retry/${id}`, {
@@ -680,6 +681,11 @@ export const api = {
     fallback: (id: string) =>
       request<{ success: boolean; data: any; message: string }>(`/print/fallback/${id}`, {
         method: 'POST',
+      }),
+    testStation: (station: 'BAR' | 'KITCHEN') =>
+      request<{ success: boolean; message: string }>('/print/test', {
+        method: 'POST',
+        body: JSON.stringify({ station }),
       }),
   },
 };

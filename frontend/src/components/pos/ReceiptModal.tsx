@@ -4,6 +4,11 @@ import React, { useEffect, useState } from 'react';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 import { api } from '@/lib/api';
+import {
+  buildCheckerEscPos,
+  buildCustomerReceiptEscPos,
+  sendToRawBt,
+} from '@/lib/rawbt';
 import { StoreSettings } from '@/types';
 
 interface ReceiptModalProps {
@@ -84,6 +89,18 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
 
   const handlePrint = () => {
     window.print();
+  };
+
+  const handleRawBtPrint = () => {
+    if (activeTab === 'BAR') {
+      sendToRawBt(buildCheckerEscPos(orderData, 'BAR', storeSettings?.paper_size));
+      return;
+    }
+    if (activeTab === 'KITCHEN') {
+      sendToRawBt(buildCheckerEscPos(orderData, 'KITCHEN', storeSettings?.paper_size));
+      return;
+    }
+    sendToRawBt(buildCustomerReceiptEscPos(orderData, storeSettings));
   };
 
   return (
@@ -483,10 +500,23 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
           </div>
         </div>
 
-        <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee' }}>
+        <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee', flexWrap: 'wrap', gap: '8px' }}>
           <button type="button" onClick={handlePrint}>
             <Icon name="printer" size={16} />
             Cetak ke Printer
+          </button>
+          <button
+            type="button"
+            onClick={handleRawBtPrint}
+            title="Kirim ESC/POS langsung ke aplikasi RawBT (Android Bluetooth)"
+            style={{
+              backgroundColor: '#edf3ee',
+              color: '#2d4334',
+              borderColor: '#b7c7b9',
+            }}
+          >
+            <Icon name="printer" size={16} />
+            Cetak Bluetooth (RawBT)
           </button>
           <button type="button" className="bo-primary" onClick={onClose}>
             <Icon name="check" size={16} />

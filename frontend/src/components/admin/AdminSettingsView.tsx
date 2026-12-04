@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { StoreSettings } from '@/types';
+import { buildTestTicketEscPos, sendToRawBt } from '@/lib/rawbt';
+import { PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
 import {
   Select,
   SelectContent,
@@ -22,6 +23,8 @@ import {
   MapPin,
   ShieldCheck,
   Wifi,
+  Copy,
+  RefreshCw,
 } from 'lucide-react';
 
 export function AdminSettingsView() {
@@ -54,6 +57,15 @@ export function AdminSettingsView() {
   const [cashierPrinterName, setCashierPrinterName] = useState('Printer Kasir');
   const [barPrinterName, setBarPrinterName] = useState('Printer Bar Checker');
   const [kitchenPrinterName, setKitchenPrinterName] = useState('Printer Dapur Checker');
+  const [printerDispatchMode, setPrinterDispatchMode] = useState<PrinterDispatchMode>('RELAY_AGENT');
+  const [barPrinterIp, setBarPrinterIp] = useState('192.168.1.200');
+  const [barPrinterPort, setBarPrinterPort] = useState('9100');
+  const [kitchenPrinterIp, setKitchenPrinterIp] = useState('192.168.1.201');
+  const [kitchenPrinterPort, setKitchenPrinterPort] = useState('9100');
+  const [printWebhookUrl, setPrintWebhookUrl] = useState('');
+  const [printAgentToken, setPrintAgentToken] = useState('');
+  const [bridgeStatus, setBridgeStatus] = useState<PrintBridgeStatus | null>(null);
+  const [testingRemoteStation, setTestingRemoteStation] = useState<'BAR' | 'KITCHEN' | null>(null);
 
   // Form Fields: Absensi & GPS
   const [attendanceLat, setAttendanceLat] = useState('-7.160500');
@@ -104,6 +116,19 @@ export function AdminSettingsView() {
         setCashierPrinterName(d.cashier_printer_name || 'Printer Kasir');
         setBarPrinterName(d.bar_printer_name || 'Printer Bar Checker');
         setKitchenPrinterName(d.kitchen_printer_name || 'Printer Dapur Checker');
+        setPrinterDispatchMode((d.printer_dispatch_mode as PrinterDispatchMode) || 'RELAY_AGENT');
+        setBarPrinterIp(d.bar_printer_ip || '192.168.1.200');
+        setBarPrinterPort(String(d.bar_printer_port || 9100));
+        setKitchenPrinterIp(d.kitchen_printer_ip || '192.168.1.201');
+        setKitchenPrinterPort(String(d.kitchen_printer_port || 9100));
+        setPrintWebhookUrl(d.print_webhook_url || '');
+        setPrintAgentToken(d.print_agent_token || '');
+        api.print
+          .getStatus()
+          .then((ps) => {
+            if (ps?.success && ps.data) setBridgeStatus(ps.data);
+          })
+          .catch(() => {});
         setAttendanceLat(
           d.attendance_lat !== null && d.attendance_lat !== undefined ? String(d.attendance_lat) : '-7.160500'
         );
@@ -174,6 +199,12 @@ export function AdminSettingsView() {
         cashier_printer_name: cashierPrinterName.trim(),
         bar_printer_name: barPrinterName.trim(),
         kitchen_printer_name: kitchenPrinterName.trim(),
+        printer_dispatch_mode: printerDispatchMode,
+        bar_printer_ip: barPrinterIp.trim() || '192.168.1.200',
+        bar_printer_port: Number(barPrinterPort) || 9100,
+        kitchen_printer_ip: kitchenPrinterIp.trim() || '192.168.1.201',
+        kitchen_printer_port: Number(kitchenPrinterPort) || 9100,
+        print_webhook_url: printWebhookUrl.trim() || null,
         attendance_lat: attendanceLat.trim() !== '' ? Number(attendanceLat) : undefined,
         attendance_lng: attendanceLng.trim() !== '' ? Number(attendanceLng) : undefined,
         attendance_radius_meters: Math.max(10, Number(attendanceRadius) || 100),
@@ -188,8 +219,17 @@ export function AdminSettingsView() {
 
       const res = await api.settings.update(payload);
       if (res.success) {
-        showToast('Pengaturan kafe & absensi berhasil disimpan!');
+        showToast('Pengaturan kafe & printer berhasil disimpan!');
         setSettings(res.data);
+        if (res.data?.print_agent_token) {
+          setPrintAgentToken(res.data.print_agent_token);
+        }
+        api.print
+          .getStatus()
+          .then((ps) => {
+            if (ps?.success && ps.data) setBridgeStatus(ps.data);
+          })
+          .catch(() => {});
       }
     } catch (err: any) {
       showToast(err.message || 'Gagal menyimpan pengaturan.', 'error');
@@ -217,6 +257,54 @@ export function AdminSettingsView() {
       },
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
     );
+  };
+
+  const handleRawBtTestPrint = () => {
+    const bytes = buildTestTicketEscPos(previewStation, {
+      store_name: storeName,
+      paper_size: paperSize,
+    });
+    sendToRawBt(bytes);
+  };
+
+  const handleCopyToken = async () => {
+    if (!printAgentToken) return;
+    try {
+      await navigator.clipboard.writeText(printAgentToken);
+      showToast('Token Print Bridge disalin ke clipboard.');
+    } catch {
+      showToast('Gagal menyalin otomatis, silakan salin manual.', 'error');
+    }
+  };
+
+  const handleRegenerateToken = async () => {
+    try {
+      const res = await api.settings.update({ regenerate_agent_token: true });
+      if (res.success && res.data?.print_agent_token) {
+        setPrintAgentToken(res.data.print_agent_token);
+        showToast('Token Print Bridge baru berhasil dibuat. Perbarui token di ESP32/Termux!');
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Gagal mereset token Print Bridge.', 'error');
+    }
+  };
+
+  const handleRemoteStationTest = async (station: 'BAR' | 'KITCHEN') => {
+    setTestingRemoteStation(station);
+    try {
+      const res = await api.print.testStation(station);
+      showToast(res.message, res.success ? 'success' : 'error');
+    } catch (err: any) {
+      showToast(err.message || `Gagal tes cetak printer ${station}.`, 'error');
+    } finally {
+      setTestingRemoteStation(null);
+      api.print
+        .getStatus()
+        .then((ps) => {
+          if (ps?.success && ps.data) setBridgeStatus(ps.data);
+        })
+        .catch(() => {});
+    }
   };
 
   // Test Print active preview
@@ -728,62 +816,312 @@ export function AdminSettingsView() {
                   />
                 </div>
 
+                {/* Mode Pengiriman Checker Bar & Dapur */}
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                    Arsitektur Cetak Bar & Dapur (Backend VPS)
+                  </label>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    {(
+                      [
+                        { id: 'RELAY_AGENT', label: 'Print Bridge (ESP32 / Termux)', hint: 'Disarankan untuk VPS + Printer WiFi/BT' },
+                        { id: 'WEBHOOK', label: 'Webhook (MacroDroid)', hint: 'Kirim POST JSON ke URL eksternal' },
+                        { id: 'DIRECT_TCP', label: 'Direct TCP LAN / VPN', hint: 'VPS/Router tersambung VPN ke kafe' },
+                        { id: 'CASHIER_ONLY', label: 'Tablet Kasir Saja', hint: 'Cetak manual checker dari tablet' },
+                      ] as const
+                    ).map((m) => {
+                      const active = printerDispatchMode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setPrinterDispatchMode(m.id)}
+                          style={{
+                            textAlign: 'left',
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            border: `1px solid ${active ? '#57695b' : '#d1d5db'}`,
+                            background: active ? '#f2f5f1' : '#ffffff',
+                            color: active ? '#1c2826' : '#4b5563',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <div style={{ fontSize: '11.5px', fontWeight: active ? 700 : 600 }}>{m.label}</div>
+                          <div style={{ fontSize: '10px', color: '#6b7280', marginTop: '2px' }}>{m.hint}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Panel Token & Status Bridge untuk RELAY_AGENT */}
+                {printerDispatchMode === 'RELAY_AGENT' && (
+                  <div style={{ background: '#f4f7f4', padding: '10px 12px', borderRadius: '8px', border: '1px solid #d5e0d6' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Status & Token Print Bridge</strong>
+                      <span
+                        style={{
+                          padding: '2px 8px',
+                          borderRadius: '999px',
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          background: bridgeStatus?.agentOnline ? '#dcfce7' : '#fee2e2',
+                          color: bridgeStatus?.agentOnline ? '#166534' : '#991b1b',
+                        }}
+                      >
+                        {bridgeStatus?.agentOnline
+                          ? `Online (${bridgeStatus.agentCount} Bridge)`
+                          : 'Belum Terhubung'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                      <input
+                        type="text"
+                        readOnly
+                        value={printAgentToken}
+                        style={{
+                          flex: 1,
+                          padding: '6px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          background: '#fff',
+                          fontSize: '11px',
+                          fontFamily: 'monospace',
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCopyToken}
+                        title="Salin Token"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '6px 9px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          background: '#fff',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <Copy size={12} /> Salin
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRegenerateToken}
+                        title="Reset Token Baru"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '6px 9px',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          background: '#fef2f2',
+                          color: '#b91c1c',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <RefreshCw size={12} /> Reset
+                      </button>
+                    </div>
+                    <small style={{ display: 'block', fontSize: '10.5px', color: '#4b5563', marginTop: '6px' }}>
+                      Masukkan token ini ke firmware ESP32 atau env `AGENT_TOKEN` Termux. Jangan lupa klik Simpan Pengaturan jika mengubah IP printer di bawah.
+                    </small>
+                  </div>
+                )}
+
+                {/* Input Webhook URL untuk mode WEBHOOK */}
+                {printerDispatchMode === 'WEBHOOK' && (
+                  <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#1c2826', marginBottom: '4px' }}>
+                      URL Webhook Printer / MacroDroid
+                    </label>
+                    <input
+                      type="url"
+                      value={printWebhookUrl}
+                      onChange={(e) => setPrintWebhookUrl(e.target.value)}
+                      placeholder="https://trigger.macrodroid.com/..."
+                      style={{
+                        width: '100%',
+                        padding: '7px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12px',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+                )}
+
                 {/* Stasion 2: Bar Checker */}
                 <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Bar (Checker Minuman)</strong>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={autoPrintBar}
-                        onChange={(e) => setAutoPrintBar(e.target.checked)}
-                      />
-                      Auto-Cetak
-                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {printerDispatchMode !== 'CASHIER_ONLY' && (
+                        <button
+                          type="button"
+                          disabled={testingRemoteStation !== null}
+                          onClick={() => handleRemoteStationTest('BAR')}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '5px',
+                            border: '1px solid #cbd5e1',
+                            background: '#fff',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: testingRemoteStation ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {testingRemoteStation === 'BAR' ? 'Menguji...' : 'Tes Bar'}
+                        </button>
+                      )}
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={autoPrintBar}
+                          onChange={(e) => setAutoPrintBar(e.target.checked)}
+                        />
+                        Auto-Cetak
+                      </label>
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    value={barPrinterName}
-                    onChange={(e) => setBarPrinterName(e.target.value)}
-                    placeholder="Printer"
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #d1d5db',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
-                  />
+                  <div style={{ display: 'grid', gridTemplateColumns: printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
+                    <input
+                      type="text"
+                      value={barPrinterName}
+                      onChange={(e) => setBarPrinterName(e.target.value)}
+                      placeholder="Nama Printer Bar"
+                      style={{
+                        width: '100%',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12px',
+                        outline: 'none',
+                      }}
+                    />
+                    {(printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP') && (
+                      <>
+                        <input
+                          type="text"
+                          value={barPrinterIp}
+                          onChange={(e) => setBarPrinterIp(e.target.value)}
+                          placeholder="IP: 192.168.1.200"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                        <input
+                          type="number"
+                          value={barPrinterPort}
+                          onChange={(e) => setBarPrinterPort(e.target.value)}
+                          placeholder="9100"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {/* Stasion 3: Dapur Checker */}
                 <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
                     <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Dapur (Checker Makanan)</strong>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={autoPrintKitchen}
-                        onChange={(e) => setAutoPrintKitchen(e.target.checked)}
-                      />
-                      Auto-Cetak
-                    </label>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {printerDispatchMode !== 'CASHIER_ONLY' && (
+                        <button
+                          type="button"
+                          disabled={testingRemoteStation !== null}
+                          onClick={() => handleRemoteStationTest('KITCHEN')}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '5px',
+                            border: '1px solid #cbd5e1',
+                            background: '#fff',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: testingRemoteStation ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {testingRemoteStation === 'KITCHEN' ? 'Menguji...' : 'Tes Dapur'}
+                        </button>
+                      )}
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={autoPrintKitchen}
+                          onChange={(e) => setAutoPrintKitchen(e.target.checked)}
+                        />
+                        Auto-Cetak
+                      </label>
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    value={kitchenPrinterName}
-                    onChange={(e) => setKitchenPrinterName(e.target.value)}
-                    placeholder="Printer"
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #d1d5db',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
-                  />
+                  <div style={{ display: 'grid', gridTemplateColumns: printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
+                    <input
+                      type="text"
+                      value={kitchenPrinterName}
+                      onChange={(e) => setKitchenPrinterName(e.target.value)}
+                      placeholder="Nama Printer Dapur"
+                      style={{
+                        width: '100%',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12px',
+                        outline: 'none',
+                      }}
+                    />
+                    {(printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP') && (
+                      <>
+                        <input
+                          type="text"
+                          value={kitchenPrinterIp}
+                          onChange={(e) => setKitchenPrinterIp(e.target.value)}
+                          placeholder="IP: 192.168.1.201"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                        <input
+                          type="number"
+                          value={kitchenPrinterPort}
+                          onChange={(e) => setKitchenPrinterPort(e.target.value)}
+                          placeholder="9100"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -1240,22 +1578,41 @@ export function AdminSettingsView() {
           >
             <strong style={{ fontSize: '13px', color: '#1c2826' }}>Pratinjau Cetak Tiket ({paperSize})</strong>
 
-            <button
-              type="button"
-              onClick={handleTestPrint}
-              style={{
-                padding: '4px 10px',
-                background: '#f2f5f1',
-                color: '#57695b',
-                border: '1px solid #dcdfd5',
-                borderRadius: '6px',
-                fontSize: '11px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-            >
-              Uji Coba Cetak
-            </button>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                onClick={handleTestPrint}
+                style={{
+                  padding: '4px 10px',
+                  background: '#f2f5f1',
+                  color: '#57695b',
+                  border: '1px solid #dcdfd5',
+                  borderRadius: '6px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Uji Coba Cetak
+              </button>
+              <button
+                type="button"
+                onClick={handleRawBtTestPrint}
+                title="Tes cetak langsung via aplikasi RawBT (Tablet Android Bluetooth)"
+                style={{
+                  padding: '4px 10px',
+                  background: '#edf3ee',
+                  color: '#2d4334',
+                  border: '1px solid #b7c7b9',
+                  borderRadius: '6px',
+                  fontSize: '11px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Tes RawBT
+              </button>
+            </div>
           </div>
 
           {/* 3 Station Segmented Control */}

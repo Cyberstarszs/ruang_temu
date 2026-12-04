@@ -6,6 +6,7 @@ import { testConnection, pool } from './config/database';
 import { ensureCategorySchema } from './database/ensureCategorySchema';
 import { ensureVariantSchema } from './database/ensureVariantSchema';
 import { ensureAttendanceSchema } from './database/ensureAttendanceSchema';
+import { ensurePrinterSchema } from './database/ensurePrinterSchema';
 import { initializePrintListener } from './modules/printing/printListener';
 import { initializeOrderSocketListener } from './modules/orders/orderSocketListener';
 
@@ -34,6 +35,7 @@ async function bootstrap() {
   await ensureCategorySchema();
   await ensureVariantSchema();
   await ensureAttendanceSchema();
+  await ensurePrinterSchema();
 
   server.listen(PORT, () => {
     console.log(`====================================================`);

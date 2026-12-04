@@ -1,0 +1,137 @@
+import net from 'net';
+import os from 'os';
+
+const API_URL = (process.env.API_URL || 'https://rtapi.putraadityamotor.id').replace(/\/+$/, '');
+const AGENT_TOKEN = (process.env.AGENT_TOKEN || '').trim();
+const STATION = ['ALL', 'BAR', 'KITCHEN'].includes((process.env.STATION || 'ALL').toUpperCase())
+  ? (process.env.STATION || 'ALL').toUpperCase()
+  : 'ALL';
+const AGENT_NAME = (process.env.AGENT_NAME || `NodeBridge-${os.hostname()}`).slice(0, 60);
+const WAIT_MS = 15000;
+const TCP_TIMEOUT_MS = 3500;
+
+if (!AGENT_TOKEN) {
+  console.error('[PrintAgent] ERROR: AGENT_TOKEN wajib diisi!');
+  console.error('Contoh: API_URL=https://rtapi.putraadityamotor.id AGENT_TOKEN=xxxx node agent.mjs');
+  process.exit(1);
+}
+
+function sendRawTcp(ip, port, buffer) {
+  return new Promise((resolve) => {
+    const client = new net.Socket();
+    let settled = false;
+
+    const finish = (ok, errMsg = '') => {
+      if (settled) return;
+      settled = true;
+      client.destroy();
+      resolve({ ok, errMsg });
+    };
+
+    client.setTimeout(TCP_TIMEOUT_MS);
+    client.connect(port, ip, () => {
+      client.write(buffer, () => {
+        client.end();
+        finish(true);
+      });
+    });
+
+    client.on('error', (err) => {
+      finish(false, err?.message || `Gagal terhubung ke ${ip}:${port}`);
+    });
+
+    client.on('timeout', () => {
+      finish(false, `Koneksi ke ${ip}:${port} timed out`);
+    });
+  });
+}
+
+async function sendAck(jobId, success, errorMessage, isTest) {
+  try {
+    await fetch(`${API_URL}/api/v1/print/agent/ack`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Agent-Token': AGENT_TOKEN,
+        'X-Agent-Name': AGENT_NAME,
+      },
+      body: JSON.stringify({
+        jobId,
+        success,
+        errorMessage: errorMessage || undefined,
+        isTest: Boolean(isTest),
+        station: STATION,
+        agentName: AGENT_NAME,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch (err) {
+    console.error(`[PrintAgent] Gagal kirim ACK untuk ${jobId}:`, err?.message || err);
+  }
+}
+
+async function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function loop() {
+  console.log('====================================================');
+  console.log(`  RUANG TEMU PRINT BRIDGE AKTIF`);
+  console.log(`  Server  : ${API_URL}`);
+  console.log(`  Station : ${STATION}`);
+  console.log(`  Agent   : ${AGENT_NAME}`);
+  console.log('====================================================');
+
+  let backoffMs = 1500;
+
+  while (true) {
+    try {
+      const pullUrl = `${API_URL}/api/v1/print/agent/pull?station=${encodeURIComponent(STATION)}&waitMs=${WAIT_MS}&agentName=${encodeURIComponent(AGENT_NAME)}`;
+      const res = await fetch(pullUrl, {
+        method: 'GET',
+        headers: {
+          'X-Agent-Token': AGENT_TOKEN,
+          'X-Agent-Name': AGENT_NAME,
+        },
+        signal: AbortSignal.timeout(WAIT_MS + 7000),
+      });
+
+      if (res.status === 401) {
+        console.error('[PrintAgent] Token ditolak (401 Unauthorized). Periksa AGENT_TOKEN di menu Pengaturan Owner.');
+        await sleep(10000);
+        continue;
+      }
+
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+
+      const data = await res.json();
+      backoffMs = 1500;
+
+      if (data?.hasJob && data?.job) {
+        const { jobId, docType, targetIp, targetPort, payloadBase64, isTest } = data.job;
+        console.log(`[PrintAgent] Menerima tiket ${docType} (${jobId}) -> ${targetIp}:${targetPort}`);
+
+        const rawBuffer = Buffer.from(payloadBase64 || '', 'base64');
+        const tcpRes = await sendRawTcp(targetIp, Number(targetPort) || 9100, rawBuffer);
+
+        if (tcpRes.ok) {
+          console.log(`[PrintAgent] OK -> ${targetIp}:${targetPort}`);
+          await sendAck(jobId, true, '', isTest);
+        } else {
+          console.error(`[PrintAgent] GAGAL -> ${targetIp}:${targetPort}: ${tcpRes.errMsg}`);
+          await sendAck(jobId, false, tcpRes.errMsg, isTest);
+        }
+
+        await sleep(150);
+      }
+    } catch (err) {
+      console.warn(`[PrintAgent] Koneksi terganggu (${err?.message || err}). Coba lagi dalam ${backoffMs}ms...`);
+      await sleep(backoffMs);
+      backoffMs = Math.min(backoffMs * 2, 15000);
+    }
+  }
+}
+
+loop();

@@ -1,6 +1,56 @@
 import { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import { pool } from '../../config/database';
 import { extractClientIp } from '../attendance/attendanceController';
+
+export const VALID_PRINTER_DISPATCH_MODES = [
+  'RELAY_AGENT',
+  'WEBHOOK',
+  'DIRECT_TCP',
+  'CASHIER_ONLY',
+] as const;
+export type PrinterDispatchMode = (typeof VALID_PRINTER_DISPATCH_MODES)[number];
+
+function isValidPrinterMode(val: unknown): val is PrinterDispatchMode {
+  return typeof val === 'string' && (VALID_PRINTER_DISPATCH_MODES as readonly string[]).includes(val);
+}
+
+function parsePrinterPort(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const num = Number(val);
+  if (!Number.isInteger(num) || num < 1 || num > 65535) {
+    throw new Error('Port printer harus berupa angka bulat antara 1 sampai 65535.');
+  }
+  return num;
+}
+
+function parsePrinterIp(val: unknown, label: string): string | undefined {
+  if (val === undefined) return undefined;
+  if (typeof val !== 'string') throw new Error(`Alamat IP/host ${label} tidak valid.`);
+  const trimmed = val.trim();
+  if (!trimmed || trimmed.length > 64 || /\s/.test(trimmed)) {
+    throw new Error(`Alamat IP/host ${label} tidak boleh kosong atau mengandung spasi.`);
+  }
+  return trimmed;
+}
+
+function parseWebhookUrl(val: unknown): string | null | undefined {
+  if (val === undefined) return undefined;
+  if (val === null) return null;
+  if (typeof val !== 'string') throw new Error('URL Webhook printer tidak valid.');
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Format URL Webhook printer tidak valid.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('URL Webhook printer harus diawali http:// atau https://.');
+  }
+  return trimmed;
+}
 
 // 1. GET STORE SETTINGS
 export async function getSettings(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -9,11 +59,12 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     
     // Auto-create default settings if table is empty
     if (result.rows.length === 0) {
+      const initialToken = crypto.randomBytes(24).toString('hex');
       result = await pool.query(`
-        INSERT INTO store_settings (store_name, tagline, address, phone, receipt_footer, rounding_rule)
-        VALUES ('RUANG TEMU', 'Coffee, Eatery, Community', 'Jl. Raya Pamekasan No. 24, Madura', '081234567890', 'Terima kasih telah berkunjung ke Ruang Temu! Follow IG: @ruangtemu.cafe', 100)
+        INSERT INTO store_settings (store_name, tagline, address, phone, receipt_footer, rounding_rule, print_agent_token)
+        VALUES ('RUANG TEMU', 'Coffee, Eatery, Community', 'Jl. Raya Pamekasan No. 24, Madura', '081234567890', 'Terima kasih telah berkunjung ke Ruang Temu! Follow IG: @ruangtemu.cafe', 100, $1)
         RETURNING *
-      `);
+      `, [initialToken]);
     }
 
     const row = result.rows[0];
@@ -58,6 +109,7 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
         cashier_printer_name: row.cashier_printer_name,
         bar_printer_name: row.bar_printer_name,
         kitchen_printer_name: row.kitchen_printer_name,
+        printer_dispatch_mode: row.printer_dispatch_mode,
       });
     }
 
@@ -102,8 +154,39 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       attendance_allowed_ips,
       attendance_min_face_match_pct,
       attendance_max_gps_accuracy_meters,
+      printer_dispatch_mode,
+      bar_printer_ip,
+      bar_printer_port,
+      kitchen_printer_ip,
+      kitchen_printer_port,
+      print_webhook_url,
+      regenerate_agent_token,
     } = req.body;
     const userId = req.user?.id;
+
+    if (printer_dispatch_mode !== undefined && !isValidPrinterMode(printer_dispatch_mode)) {
+      res.status(400).json({
+        success: false,
+        message: `Mode pengiriman printer harus salah satu dari: ${VALID_PRINTER_DISPATCH_MODES.join(', ')}.`,
+      });
+      return;
+    }
+
+    let parsedBarIp: string | undefined;
+    let parsedBarPort: number | undefined;
+    let parsedKitchenIp: string | undefined;
+    let parsedKitchenPort: number | undefined;
+    let parsedWebhookUrl: string | null | undefined;
+    try {
+      parsedBarIp = parsePrinterIp(bar_printer_ip, 'Printer Bar');
+      parsedBarPort = parsePrinterPort(bar_printer_port);
+      parsedKitchenIp = parsePrinterIp(kitchen_printer_ip, 'Printer Dapur');
+      parsedKitchenPort = parsePrinterPort(kitchen_printer_port);
+      parsedWebhookUrl = parseWebhookUrl(print_webhook_url);
+    } catch (validationErr: any) {
+      res.status(400).json({ success: false, message: validationErr.message });
+      return;
+    }
 
     const validClockIn =
       typeof attendance_clock_in_time === 'string' && /^\d{2}:\d{2}$/.test(attendance_clock_in_time.trim())
@@ -138,8 +221,11 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         ? Math.min(1000, Math.max(10, Math.round(Number(attendance_max_gps_accuracy_meters))))
         : undefined;
 
+    const validMode = isValidPrinterMode(printer_dispatch_mode) ? printer_dispatch_mode : undefined;
+    const nextAgentToken = regenerate_agent_token ? crypto.randomBytes(24).toString('hex') : undefined;
+
     // Check if exists
-    let existing = await pool.query(`SELECT id FROM store_settings LIMIT 1`);
+    let existing = await pool.query(`SELECT id, print_webhook_url FROM store_settings LIMIT 1`);
     let result;
 
     if (existing.rows.length === 0) {
@@ -154,9 +240,11 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
           attendance_clock_in_time, attendance_clock_out_time, attendance_late_tolerance_minutes,
           attendance_require_cafe_wifi, attendance_allowed_ips,
           attendance_min_face_match_pct, attendance_max_gps_accuracy_meters,
+          printer_dispatch_mode, bar_printer_ip, bar_printer_port,
+          kitchen_printer_ip, kitchen_printer_port, print_webhook_url, print_agent_token,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, CURRENT_TIMESTAMP)
         RETURNING *
       `, [
         store_name || 'RUANG TEMU',
@@ -189,8 +277,17 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
           : '192.168.0.,192.168.1.,127.0.0.1,::1',
         parsedMinFacePct ?? 78,
         parsedMaxGpsAccuracy ?? 100,
+        validMode ?? 'RELAY_AGENT',
+        parsedBarIp ?? '192.168.1.200',
+        parsedBarPort ?? 9100,
+        parsedKitchenIp ?? '192.168.1.201',
+        parsedKitchenPort ?? 9100,
+        parsedWebhookUrl ?? null,
+        nextAgentToken ?? crypto.randomBytes(24).toString('hex'),
       ]);
     } else {
+      const effectiveWebhookUrl =
+        parsedWebhookUrl === undefined ? existing.rows[0].print_webhook_url : parsedWebhookUrl;
       result = await pool.query(`
         UPDATE store_settings
         SET store_name = COALESCE($1, store_name),
@@ -221,8 +318,15 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
             attendance_allowed_ips = COALESCE($26, attendance_allowed_ips),
             attendance_min_face_match_pct = COALESCE($27, attendance_min_face_match_pct),
             attendance_max_gps_accuracy_meters = COALESCE($28, attendance_max_gps_accuracy_meters),
+            printer_dispatch_mode = COALESCE($29, printer_dispatch_mode),
+            bar_printer_ip = COALESCE($30, bar_printer_ip),
+            bar_printer_port = COALESCE($31, bar_printer_port),
+            kitchen_printer_ip = COALESCE($32, kitchen_printer_ip),
+            kitchen_printer_port = COALESCE($33, kitchen_printer_port),
+            print_webhook_url = $34,
+            print_agent_token = COALESCE($35, print_agent_token),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $29
+        WHERE id = $36
         RETURNING *
       `, [
         store_name,
@@ -253,6 +357,13 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         typeof attendance_allowed_ips === 'string' ? attendance_allowed_ips.trim() : undefined,
         parsedMinFacePct,
         parsedMaxGpsAccuracy,
+        validMode,
+        parsedBarIp,
+        parsedBarPort,
+        parsedKitchenIp,
+        parsedKitchenPort,
+        effectiveWebhookUrl,
+        nextAgentToken,
         existing.rows[0].id,
       ]);
     }

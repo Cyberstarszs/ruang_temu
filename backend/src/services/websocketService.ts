@@ -1,7 +1,63 @@
+import crypto from 'crypto';
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HttpServer } from 'http';
+import { pool } from '../config/database';
+
+export interface ConnectedSocketAgent {
+  socketId: string;
+  agentName: string;
+  station: string;
+  connectedAt: string;
+  lastSeenAt: string;
+}
+
+export interface AgentAckPayload {
+  jobId: string;
+  success: boolean;
+  errorMessage?: string;
+  isTest?: boolean;
+}
 
 let io: SocketIOServer | null = null;
+const connectedSocketAgents = new Map<string, ConnectedSocketAgent>();
+let ackHandler: ((payload: AgentAckPayload) => Promise<void> | void) | null = null;
+
+/** Constant-time token comparison via SHA-256 digests; rejects empty values. */
+export function safeTokenEqual(provided: string | undefined | null, expected: string | undefined | null): boolean {
+  const a = (provided || '').trim();
+  const b = (expected || '').trim();
+  if (!a || !b) return false;
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+export function registerPrintAckHandler(handler: (payload: AgentAckPayload) => Promise<void> | void) {
+  ackHandler = handler;
+}
+
+export function getConnectedSocketAgents(): ConnectedSocketAgent[] {
+  return Array.from(connectedSocketAgents.values());
+}
+
+export function dispatchToSocketAgents(payload: Record<string, any>): boolean {
+  if (!io || connectedSocketAgents.size === 0) return false;
+  io.to('print_agents').emit('print:dispatch', payload);
+  return true;
+}
+
+async function resolveExpectedAgentToken(): Promise<string> {
+  try {
+    const res = await pool.query(`SELECT print_agent_token FROM store_settings LIMIT 1`);
+    const dbToken = res.rows[0]?.print_agent_token;
+    if (typeof dbToken === 'string' && dbToken.trim()) {
+      return dbToken.trim();
+    }
+  } catch {
+    // Fallback to env below
+  }
+  return (process.env.PRINT_AGENT_TOKEN || '').trim();
+}
 
 export function initializeWebSocket(httpServer: HttpServer, frontendUrl: string): SocketIOServer {
   const configuredOrigins = (frontendUrl || '')
@@ -25,16 +81,70 @@ export function initializeWebSocket(httpServer: HttpServer, frontendUrl: string)
     },
   });
 
-  io.on('connection', (socket) => {
-    // console.log(`[WebSocket] Client connected: ${socket.id}`);
+  io.on('connection', async (socket) => {
+    const authAgentToken = typeof socket.handshake.auth?.agentToken === 'string'
+      ? socket.handshake.auth.agentToken
+      : '';
+
+    if (authAgentToken) {
+      const expectedToken = await resolveExpectedAgentToken();
+      if (!safeTokenEqual(authAgentToken, expectedToken)) {
+        socket.emit('print:auth_error', { message: 'Token Print Agent tidak valid.' });
+        socket.disconnect(true);
+        return;
+      }
+
+      const agentName = String(socket.handshake.auth?.agentName || 'Cafe Print Bridge').slice(0, 60);
+      const rawStation = String(socket.handshake.auth?.station || 'ALL').toUpperCase();
+      const station = rawStation === 'BAR' || rawStation === 'KITCHEN' ? rawStation : 'ALL';
+      const nowIso = new Date().toISOString();
+
+      socket.join('print_agents');
+      connectedSocketAgents.set(socket.id, {
+        socketId: socket.id,
+        agentName,
+        station,
+        connectedAt: nowIso,
+        lastSeenAt: nowIso,
+      });
+      io?.emit('printer:agent_status', { online: true, agentCount: connectedSocketAgents.size });
+
+      socket.on('print:heartbeat', () => {
+        const entry = connectedSocketAgents.get(socket.id);
+        if (entry) {
+          entry.lastSeenAt = new Date().toISOString();
+        }
+      });
+
+      socket.on('print:ack', async (payload: AgentAckPayload) => {
+        if (!payload || typeof payload.jobId !== 'string') return;
+        const entry = connectedSocketAgents.get(socket.id);
+        if (entry) {
+          entry.lastSeenAt = new Date().toISOString();
+        }
+        if (ackHandler) {
+          await Promise.resolve(ackHandler(payload)).catch((err) => {
+            console.error('[WebSocket Print ACK Error]', err?.message || err);
+          });
+        }
+      });
+
+      socket.on('disconnect', () => {
+        connectedSocketAgents.delete(socket.id);
+        io?.emit('printer:agent_status', {
+          online: connectedSocketAgents.size > 0,
+          agentCount: connectedSocketAgents.size,
+        });
+      });
+      return;
+    }
 
     socket.on('join_room', (room: string) => {
       socket.join(room);
-      // console.log(`[WebSocket] Client ${socket.id} joined room: ${room}`);
     });
 
     socket.on('disconnect', () => {
-      // console.log(`[WebSocket] Client disconnected: ${socket.id}`);
+      // Standard client disconnect
     });
   });
 

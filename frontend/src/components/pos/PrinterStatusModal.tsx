@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { PrintJob } from '@/types';
+import { PrintBridgeStatus, PrintJob } from '@/types';
 import { api } from '@/lib/api';
 import { formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
@@ -10,18 +10,33 @@ interface PrinterStatusModalProps {
   onClose: () => void;
 }
 
+const MODE_LABELS: Record<string, string> = {
+  RELAY_AGENT: 'Print Bridge (ESP32 / Termux)',
+  WEBHOOK: 'Webhook Eksternal (MacroDroid)',
+  DIRECT_TCP: 'Direct TCP (LAN / VPN)',
+  CASHIER_ONLY: 'Tablet Kasir Saja',
+};
+
 export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
   const [queue, setQueue] = useState<PrintJob[]>([]);
+  const [bridgeStatus, setBridgeStatus] = useState<PrintBridgeStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [actionMessage, setActionMessage] = useState('');
+  const [actionMessage, setActionMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [testingStation, setTestingStation] = useState<'BAR' | 'KITCHEN' | null>(null);
 
   const fetchQueue = async () => {
     try {
       setLoading(true);
-      const res = await api.print.getQueue();
-      if (res.success && res.data) {
-        setQueue(res.data);
+      const [queueRes, statusRes] = await Promise.all([
+        api.print.getQueue(),
+        api.print.getStatus().catch(() => null),
+      ]);
+      if (queueRes.success && queueRes.data) {
+        setQueue(queueRes.data);
+      }
+      if (statusRes?.success && statusRes.data) {
+        setBridgeStatus(statusRes.data);
       }
     } catch (err) {
       console.error('Error fetching print queue:', err);
@@ -37,12 +52,12 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
   const handleRetry = async (jobId: string) => {
     try {
       setProcessingId(jobId);
-      setActionMessage('');
+      setActionMessage(null);
       const res = await api.print.retry(jobId);
-      setActionMessage(res.message);
+      setActionMessage({ text: res.message });
       await fetchQueue();
     } catch (err: any) {
-      setActionMessage(err.message || 'Gagal mencoba kirim ulang tiket.');
+      setActionMessage({ text: err.message || 'Gagal mencoba kirim ulang tiket.', isError: true });
     } finally {
       setProcessingId(null);
     }
@@ -51,14 +66,28 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
   const handleFallback = async (jobId: string) => {
     try {
       setProcessingId(jobId);
-      setActionMessage('');
-      const res = await api.print.fallback(jobId);
-      setActionMessage('Tiket berhasil dialihkan ke Printer Kasir! Silakan sobek struk checker kasir.');
+      setActionMessage(null);
+      await api.print.fallback(jobId);
+      setActionMessage({ text: 'Tiket berhasil dialihkan ke Printer Kasir! Silakan sobek struk checker kasir.' });
       await fetchQueue();
     } catch (err: any) {
-      setActionMessage(err.message || 'Gagal mengalihkan tiket.');
+      setActionMessage({ text: err.message || 'Gagal mengalihkan tiket.', isError: true });
     } finally {
       setProcessingId(null);
+    }
+  };
+
+  const handleTestStation = async (station: 'BAR' | 'KITCHEN') => {
+    try {
+      setTestingStation(station);
+      setActionMessage(null);
+      const res = await api.print.testStation(station);
+      setActionMessage({ text: res.message, isError: !res.success });
+      await fetchQueue();
+    } catch (err: any) {
+      setActionMessage({ text: err.message || `Gagal tes printer ${station}.`, isError: true });
+    } finally {
+      setTestingStation(null);
     }
   };
 
@@ -83,21 +112,63 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
             <div
               style={{
                 padding: '9px 12px',
-                backgroundColor: '#f0fdf4',
-                color: '#15803d',
-                border: '1px solid #bbf7d0',
+                backgroundColor: actionMessage.isError ? '#fef2f2' : '#f0fdf4',
+                color: actionMessage.isError ? '#b91c1c' : '#15803d',
+                border: `1px solid ${actionMessage.isError ? '#fecaca' : '#bbf7d0'}`,
                 borderRadius: '8px',
                 fontSize: '12.5px',
                 fontWeight: 600,
                 marginBottom: '14px',
               }}
             >
-              {actionMessage}
+              {actionMessage.text}
+            </div>
+          )}
+
+          {/* Mode & Bridge Banner */}
+          {bridgeStatus && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '8px',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                border: '1px solid #e2e8f0',
+                backgroundColor: '#f8fafc',
+                marginBottom: '12px',
+                fontSize: '12px',
+              }}
+            >
+              <div>
+                <span style={{ color: '#64748b' }}>Mode Aktif: </span>
+                <strong style={{ color: '#1e293b' }}>
+                  {MODE_LABELS[bridgeStatus.mode] || bridgeStatus.mode}
+                </strong>
+              </div>
+              {bridgeStatus.mode === 'RELAY_AGENT' && (
+                <span
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    backgroundColor: bridgeStatus.agentOnline ? '#dcfce7' : '#fee2e2',
+                    color: bridgeStatus.agentOnline ? '#166534' : '#991b1b',
+                  }}
+                >
+                  {bridgeStatus.agentOnline
+                    ? `Bridge Online (${bridgeStatus.agentCount})`
+                    : 'Bridge Offline'}
+                </span>
+              )}
             </div>
           )}
 
           {/* Station Status Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px', marginBottom: '18px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '18px' }}>
             <div
               style={{
                 padding: '12px',
@@ -110,41 +181,85 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2d6a4f' }} />
                 <b style={{ fontSize: '13px' }}>Printer Kasir</b>
               </div>
-              <small style={{ color: '#555', display: 'block' }}>Koneksi: USB / ESC-POS</small>
+              <small style={{ color: '#555', display: 'block' }}>Browser / RawBT</small>
               <span style={{ fontSize: '11px', color: '#2d6a4f', fontWeight: 600 }}>STANDBY AKTIF</span>
             </div>
 
-            <div
-              style={{
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid #d4e0d5',
-                backgroundColor: '#f3f6f3',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2d6a4f' }} />
-                <b style={{ fontSize: '13px' }}>Printer Bar</b>
-              </div>
-              <small style={{ color: '#555', display: 'block' }}>RAW TCP : 9100</small>
-              <span style={{ fontSize: '11px', color: '#2d6a4f', fontWeight: 600 }}>PORT AKTIF</span>
-            </div>
+            {(['BAR', 'KITCHEN'] as const).map((station) => {
+              const isBar = station === 'BAR';
+              const enabled = bridgeStatus
+                ? bridgeStatus.mode !== 'CASHIER_ONLY' &&
+                  (isBar ? bridgeStatus.autoPrintBar : bridgeStatus.autoPrintKitchen)
+                : true;
+              const stationOnline =
+                enabled &&
+                (!bridgeStatus ||
+                  bridgeStatus.mode !== 'RELAY_AGENT' ||
+                  bridgeStatus.agents.some((a) => a.station === 'ALL' || a.station === station));
+              const ip = bridgeStatus
+                ? isBar
+                  ? `${bridgeStatus.barPrinterIp}:${bridgeStatus.barPrinterPort}`
+                  : `${bridgeStatus.kitchenPrinterIp}:${bridgeStatus.kitchenPrinterPort}`
+                : 'Port 9100';
 
-            <div
-              style={{
-                padding: '12px',
-                borderRadius: '8px',
-                border: '1px solid #d4e0d5',
-                backgroundColor: '#f3f6f3',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
-                <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2d6a4f' }} />
-                <b style={{ fontSize: '13px' }}>Printer Dapur</b>
-              </div>
-              <small style={{ color: '#555', display: 'block' }}>RAW TCP : 9100</small>
-              <span style={{ fontSize: '11px', color: '#2d6a4f', fontWeight: 600 }}>PORT AKTIF</span>
-            </div>
+              return (
+                <div
+                  key={station}
+                  style={{
+                    padding: '12px',
+                    borderRadius: '8px',
+                    border: `1px solid ${stationOnline ? '#d4e0d5' : '#fecaca'}`,
+                    backgroundColor: stationOnline ? '#f3f6f3' : '#fef2f2',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
+                    <span
+                      style={{
+                        width: '8px',
+                        height: '8px',
+                        borderRadius: '50%',
+                        backgroundColor: !enabled ? '#94a3b8' : stationOnline ? '#2d6a4f' : '#dc2626',
+                      }}
+                    />
+                    <b style={{ fontSize: '13px' }}>{isBar ? 'Printer Bar' : 'Printer Dapur'}</b>
+                  </div>
+                  <small style={{ color: '#555', display: 'block', marginBottom: '6px' }}>{ip}</small>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                    <span
+                      style={{
+                        fontSize: '10.5px',
+                        color: !enabled ? '#64748b' : stationOnline ? '#2d6a4f' : '#b91c1c',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {!enabled
+                        ? 'MODE KASIR'
+                        : stationOnline
+                          ? 'SIAP CETAK'
+                          : 'BRIDGE OFFLINE'}
+                    </span>
+                    {enabled && (
+                      <button
+                        type="button"
+                        disabled={testingStation !== null}
+                        onClick={() => handleTestStation(station)}
+                        style={{
+                          padding: '2px 7px',
+                          borderRadius: '5px',
+                          border: '1px solid #cbd5e1',
+                          background: '#fff',
+                          fontSize: '10.5px',
+                          fontWeight: 600,
+                          cursor: testingStation ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {testingStation === station ? 'Tes...' : 'Tes'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
 
           {/* Pending or Failed Queue */}

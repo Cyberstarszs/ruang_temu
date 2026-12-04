@@ -1,13 +1,28 @@
 import { Router } from 'express';
 import { requireAuth, requireRoles } from '../../middlewares/auth';
-import { getPrintQueue, retryPrintJob, fallbackPrintJob } from './printController';
+import {
+  agentAckJob,
+  agentPullJob,
+  fallbackPrintJob,
+  getPrintQueue,
+  getPrintStatus,
+  retryPrintJob,
+  testPrinterStation,
+} from './printController';
 
 const router = Router();
 
+// Print Bridge (ESP32 / Local Print Agent) endpoints authenticated via X-Agent-Token
+router.get('/agent/pull', agentPullJob);
+router.post('/agent/ack', agentAckJob);
+
+// Cashier & Owner management routes
 router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
+router.get('/status', getPrintStatus);
 router.get('/queue', getPrintQueue);
 router.post('/retry/:id', retryPrintJob);
 router.post('/fallback/:id', fallbackPrintJob);
+router.post('/test', testPrinterStation);
 
 export default router;

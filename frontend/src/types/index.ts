@@ -570,6 +570,29 @@ export interface PurchaseOrder {
   items?: PurchaseOrderItem[];
 }
 
+export type PrinterDispatchMode = 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY';
+
+export interface PrintBridgeStatus {
+  mode: PrinterDispatchMode;
+  autoPrintBar: boolean;
+  autoPrintKitchen: boolean;
+  barPrinterIp: string;
+  barPrinterPort: number;
+  kitchenPrinterIp: string;
+  kitchenPrinterPort: number;
+  webhookConfigured: boolean;
+  agentOnline: boolean;
+  agentCount: number;
+  agents: Array<{
+    id: string;
+    agentName: string;
+    station: 'ALL' | 'BAR' | 'KITCHEN';
+    transport: 'SOCKET_IO' | 'HTTP_LONG_POLL';
+    lastSeenAt: string;
+  }>;
+  pendingOrFailedCount: number;
+}
+
 export interface StoreSettings {
   id: string;
   store_name: string;
@@ -587,6 +610,13 @@ export interface StoreSettings {
   cashier_printer_name?: string;
   bar_printer_name?: string;
   kitchen_printer_name?: string;
+  printer_dispatch_mode?: PrinterDispatchMode;
+  bar_printer_ip?: string;
+  bar_printer_port?: number;
+  kitchen_printer_ip?: string;
+  kitchen_printer_port?: number;
+  print_webhook_url?: string | null;
+  print_agent_token?: string;
   wifi_ssid?: string;
   wifi_password?: string;
   instagram?: string;

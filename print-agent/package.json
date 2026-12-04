@@ -1,0 +1,13 @@
+{
+  "name": "ruang-temu-print-agent",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency Print Bridge (Termux / Linux / Windows) for RUANG TEMU Cafe POS",
+  "scripts": {
+    "start": "node agent.mjs"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

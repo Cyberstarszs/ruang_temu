@@ -192,6 +192,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
   useEffect(() => {
     loadData();
+    api.print
+      .getStatus()
+      .then((res) => {
+        if (res?.success && res.data) {
+          const d = res.data;
+          const isOk =
+            d.mode === 'CASHIER_ONLY' ||
+            (d.pendingOrFailedCount === 0 && (d.mode !== 'RELAY_AGENT' || d.agentOnline));
+          setPrinterOnline(Boolean(isOk));
+        }
+      })
+      .catch(() => {});
   }, [loadData]);
 
   // WebSocket real-time updates
@@ -207,15 +219,23 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
     const handlePrinterError = () => {
       setPrinterOnline(false);
-      showToast('Peringatan: Salah satu printer thermal offline.');
+      showToast('Peringatan: Printer Bar/Dapur atau Print Bridge offline.');
+    };
+
+    const handleAgentStatus = (data: { online: boolean }) => {
+      setPrinterOnline(Boolean(data?.online));
     };
 
     socket.on('table:status_change', handleTableChange);
     socket.on('printer:error', handlePrinterError);
+    socket.on('printer:offline', handlePrinterError);
+    socket.on('printer:agent_status', handleAgentStatus);
 
     return () => {
       socket.off('table:status_change', handleTableChange);
       socket.off('printer:error', handlePrinterError);
+      socket.off('printer:offline', handlePrinterError);
+      socket.off('printer:agent_status', handleAgentStatus);
     };
   }, []);
 
