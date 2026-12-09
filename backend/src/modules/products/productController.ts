@@ -82,11 +82,21 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
     const productsRes = await pool.query(`
       SELECT 
         p.*,
-        -- Check if base recipe or all active variants are exhausted
+        -- Check if base recipe (Standar) is out of stock
+        EXISTS (
+          SELECT 1 
+          FROM product_recipes pr
+          JOIN ingredients i ON pr.ingredient_id = i.id
+          WHERE pr.product_id = p.id
+            AND pr.variant_id IS NULL
+            AND pr.is_packaging_only = FALSE
+            AND i.stock_actual < pr.quantity
+        ) as is_base_auto_sold_out,
+        -- Product is auto sold out only when Standar AND all active variants (if any) are out of stock
         CASE
-          WHEN EXISTS (SELECT 1 FROM product_recipes pr WHERE pr.product_id = p.id AND pr.variant_id IS NULL) THEN
+          WHEN EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = TRUE) THEN
             EXISTS (
-              SELECT 1 
+              SELECT 1
               FROM product_recipes pr
               JOIN ingredients i ON pr.ingredient_id = i.id
               WHERE pr.product_id = p.id
@@ -94,8 +104,7 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
                 AND pr.is_packaging_only = FALSE
                 AND i.stock_actual < pr.quantity
             )
-          WHEN EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = TRUE) THEN
-            NOT EXISTS (
+            AND NOT EXISTS (
               SELECT 1
               FROM product_variants pv
               WHERE pv.product_id = p.id
@@ -110,7 +119,16 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
                     AND i.stock_actual < pr.quantity
                 )
             )
-          ELSE FALSE
+          ELSE
+            EXISTS (
+              SELECT 1
+              FROM product_recipes pr
+              JOIN ingredients i ON pr.ingredient_id = i.id
+              WHERE pr.product_id = p.id
+                AND pr.variant_id IS NULL
+                AND pr.is_packaging_only = FALSE
+                AND i.stock_actual < pr.quantity
+            )
         END as is_auto_sold_out,
         -- Base Recipe Total HPP (variant_id IS NULL)
         COALESCE(
@@ -240,6 +258,7 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
         recipe_count: Number(row.recipe_count) || 0,
         recipes: row.recipes || [],
         variants,
+        is_base_auto_sold_out: Boolean(row.is_base_auto_sold_out),
         isSoldOut: Boolean(row.is_force_sold_out || row.is_auto_sold_out),
       };
     });

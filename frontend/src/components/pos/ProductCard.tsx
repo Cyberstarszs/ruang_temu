@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Product } from '@/types';
-import { rupiah } from '@/lib/utils';
+import { rupiah, resolveProductVariantOptions } from '@/lib/utils';
 import { Plus, Check, Coffee, UtensilsCrossed, Star } from 'lucide-react';
 
 interface ProductCardProps {
@@ -379,9 +379,12 @@ export function ProductCard({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {product.variants && product.variants.length > 0
-                    ? rupiah(Math.min(...product.variants.map((v) => Number(v.price))))
-                    : rupiah(product.price)}
+                  {(() => {
+                    const variantOptions = resolveProductVariantOptions(product);
+                    return variantOptions.length > 0
+                      ? rupiah(Math.min(...variantOptions.map((v) => v.price)))
+                      : rupiah(product.price);
+                  })()}
                 </span>
               )}
             </div>
@@ -395,7 +398,7 @@ export function ProductCard({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {product.variants.length} varian porsi
+                {resolveProductVariantOptions(product).length} varian porsi
               </span>
             )}
           </div>

@@ -164,6 +164,7 @@ export interface Product {
   print_target: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE';
   is_active: boolean;
   is_force_sold_out: boolean;
+  is_base_auto_sold_out?: boolean;
   is_auto_sold_out?: boolean;
   isSoldOut?: boolean;
   is_favorite?: boolean;

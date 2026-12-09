@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { resolveProductVariantOptions } from '@/lib/utils';
 import { Product, Ingredient, ProductRecipeItem, ProductVariant } from '@/types';
 import {
   Select,
@@ -125,6 +126,35 @@ export function AdminProductsView() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (deletingProduct && !isDeleting) {
+        setDeletingProduct(null);
+      } else if (isProductModalOpen && !isUploadingImage && !isAddingCategory) {
+        setIsProductModalOpen(false);
+      } else if (formulatingProduct && !isSavingVariant) {
+        if (isVariantFormOpen) {
+          setIsVariantFormOpen(false);
+          setEditingVariantId(null);
+        } else {
+          setFormulatingProduct(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    deletingProduct,
+    isDeleting,
+    isProductModalOpen,
+    isUploadingImage,
+    isAddingCategory,
+    formulatingProduct,
+    isSavingVariant,
+    isVariantFormOpen,
+  ]);
 
   // Quick Toggle Sold Out
   const handleToggleSoldOut = async (product: Product) => {
@@ -1167,7 +1197,8 @@ export function AdminProductsView() {
                       {/* Harga Jual */}
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                         {variants.length > 0 ? (() => {
-                          const prices = variants.map((v) => Number(v.price));
+                          const variantOptions = resolveProductVariantOptions(p);
+                          const prices = variantOptions.map((v) => v.price);
                           const minP = Math.min(...prices);
                           const maxP = Math.max(...prices);
                           return (
@@ -1178,7 +1209,7 @@ export function AdminProductsView() {
                                   : `Rp ${minP.toLocaleString('id-ID')} – ${maxP.toLocaleString('id-ID')}`}
                               </div>
                               <div style={{ fontSize: '10.5px', color: '#64746b', marginTop: '1px' }}>
-                                {variants.length} varian
+                                {variantOptions.length} varian
                               </div>
                             </div>
                           );
@@ -1246,7 +1277,7 @@ export function AdminProductsView() {
                               >
                                 <span>
                                   {variants.length > 0
-                                    ? `${variants.length} Varian`
+                                    ? `${resolveProductVariantOptions(p).length} Varian`
                                     : `${p.recipe_count} Bahan`}
                                 </span>
                                 <ChevronDown size={11} />
@@ -1519,6 +1550,11 @@ export function AdminProductsView() {
       {/* MODAL 1: ATURAN RESEP & HPP (Desain Baru: Ringkas, Compact & User-Friendly) */}
       {formulatingProduct && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSavingVariant) {
+              setFormulatingProduct(null);
+            }
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1532,6 +1568,7 @@ export function AdminProductsView() {
           }}
         >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
               background: '#ffffff',
               borderRadius: '12px',
@@ -1801,9 +1838,20 @@ export function AdminProductsView() {
                         >
                           <input
                             type="text"
-                            placeholder="Varian"
+                            placeholder="Nama varian (misal: Besar)"
                             value={variantFormName}
                             onChange={(e) => setVariantFormName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                e.preventDefault();
+                                handleSaveVariant();
+                              } else if (e.key === 'Escape') {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setIsVariantFormOpen(false);
+                                setEditingVariantId(null);
+                              }
+                            }}
                             maxLength={60}
                             autoFocus
                             style={{
@@ -1815,16 +1863,71 @@ export function AdminProductsView() {
                               border: '1px solid #ccd1c4',
                               background: '#ffffff',
                               fontSize: '12px',
+                              color: '#1c2826',
                               outline: 'none',
+                              boxSizing: 'border-box',
                             }}
                           />
-                          <div style={{ width: '130px' }}>
+                          <div
+                            style={{
+                              width: '155px',
+                              height: '32px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              borderRadius: '6px',
+                              border: '1px solid #ccd1c4',
+                              background: '#ffffff',
+                              overflow: 'hidden',
+                              flexShrink: 0,
+                              boxSizing: 'border-box',
+                            }}
+                          >
+                            <span
+                              style={{
+                                padding: '0 8px',
+                                height: '100%',
+                                display: 'flex',
+                                alignItems: 'center',
+                                background: '#f3f5f1',
+                                borderRight: '1px solid #e2e5dd',
+                                fontSize: '11.5px',
+                                fontWeight: 600,
+                                color: '#57695b',
+                                userSelect: 'none',
+                                flexShrink: 0,
+                              }}
+                            >
+                              Rp
+                            </span>
                             <NumberInput
-                              placeholder="Harga"
+                              placeholder="Harga jual"
                               min={0}
                               value={variantFormPrice}
                               onValueChange={(val) => setVariantFormPrice(val)}
-                              style={{ height: '32px', fontSize: '12px' }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleSaveVariant();
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  setIsVariantFormOpen(false);
+                                  setEditingVariantId(null);
+                                }
+                              }}
+                              style={{
+                                width: '100%',
+                                height: '100%',
+                                padding: '0 9px',
+                                border: 'none',
+                                borderRadius: 0,
+                                background: 'transparent',
+                                fontSize: '12px',
+                                fontWeight: 600,
+                                color: '#1c2826',
+                                outline: 'none',
+                                boxSizing: 'border-box',
+                              }}
                             />
                           </div>
                           <button
@@ -2420,6 +2523,11 @@ export function AdminProductsView() {
       {/* MODAL 2: TAMBAH / EDIT MENU (Desain Simple, Minimalis & Otomatis Printer Station) */}
       {isProductModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isUploadingImage) {
+              setIsProductModalOpen(false);
+            }
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -2433,6 +2541,7 @@ export function AdminProductsView() {
           }}
         >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
               background: '#ffffff',
               borderRadius: '12px',
@@ -2890,6 +2999,11 @@ export function AdminProductsView() {
       {/* MODAL 3: KONFIRMASI HAPUS MENU */}
       {deletingProduct && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) {
+              setDeletingProduct(null);
+            }
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -2903,6 +3017,7 @@ export function AdminProductsView() {
           }}
         >
           <div
+            onClick={(e) => e.stopPropagation()}
             style={{
               background: '#ffffff',
               borderRadius: '12px',

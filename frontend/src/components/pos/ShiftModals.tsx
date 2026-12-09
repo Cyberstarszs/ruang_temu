@@ -41,17 +41,6 @@ export function OpenShiftModal({
   const [openingCash, setOpeningCash] = useState<number>(500000);
   const [handoverInfo, setHandoverInfo] = useState<any>(null);
   const [loadingHandover, setLoadingHandover] = useState<boolean>(true);
-  const [useDetailedDenomination, setUseDetailedDenomination] = useState<boolean>(false);
-  const [denominations, setDenominations] = useState<{ [key: string]: number }>({
-    '100000': 0,
-    '50000': 0,
-    '20000': 0,
-    '10000': 0,
-    '5000': 0,
-    '2000': 0,
-    '1000': 0,
-    'coins': 0,
-  });
   const [openingNotes, setOpeningNotes] = useState<string>('');
   const [managerPin, setManagerPin] = useState<string>('');
   const [serverRequiresPin, setServerRequiresPin] = useState<boolean>(false);
@@ -71,7 +60,6 @@ export function OpenShiftModal({
         if (res.data.isHandoverRequired) {
           // Kasir Shift 2+ wajib menghitung fisik sendiri mulai dari 0 (tidak otomatis terisi agar benar-benar dicek)
           setOpeningCash(0);
-          setUseDetailedDenomination(true);
         }
       })
       .catch(() => {})
@@ -83,27 +71,15 @@ export function OpenShiftModal({
     };
   }, []);
 
-  const calculatedFromDenominations = Object.entries(denominations).reduce((sum, [key, count]) => {
-    if (key === 'coins') return sum + (count || 0);
-    return sum + Number(key) * (count || 0);
-  }, 0);
-
   const isHandover = Boolean(handoverInfo?.isHandoverRequired);
   const expectedOpeningCash =
     isHandover && handoverInfo?.expectedOpeningCash !== null && handoverInfo?.expectedOpeningCash !== undefined
       ? Number(handoverInfo.expectedOpeningCash)
       : null;
 
-  const countedPhysicalCash = isHandover && useDetailedDenomination ? calculatedFromDenominations : openingCash;
+  const countedPhysicalCash = openingCash;
   const handoverDiff = expectedOpeningCash !== null ? countedPhysicalCash - expectedOpeningCash : 0;
   const needsOwnerPin = (isHandover && handoverDiff !== 0) || serverRequiresPin;
-
-  const handleDenomChange = (denom: string, val: number) => {
-    setDenominations((prev) => ({
-      ...prev,
-      [denom]: Math.max(0, val),
-    }));
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -280,117 +256,49 @@ export function OpenShiftModal({
                     </div>
                   </div>
 
-                  {/* Toggle Hitung Pecahan vs Input Total Langsung */}
+                  {/* Input Total Uang Fisik di Laci */}
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <span style={{ fontSize: '13px', fontWeight: 700, color: '#1e293b' }}>
                       Input & Cek Uang Fisik di Laci (Wajib)
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setUseDetailedDenomination(!useDetailedDenomination)}
-                      style={{
-                        fontSize: '12px',
-                        color: '#57695b',
-                        background: 'none',
-                        border: 'none',
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        textDecoration: 'underline',
-                        padding: 0,
-                      }}
-                    >
-                      {useDetailedDenomination ? 'Input Total Langsung' : 'Hitung Pecahan Lembar'}
-                    </button>
                   </div>
 
-                  {useDetailedDenomination ? (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                      {[
-                        ['100000', 'Rp 100.000'],
-                        ['50000', 'Rp 50.000'],
-                        ['20000', 'Rp 20.000'],
-                        ['10000', 'Rp 10.000'],
-                        ['5000', 'Rp 5.000'],
-                        ['2000', 'Rp 2.000'],
-                        ['1000', 'Rp 1.000'],
-                        ['coins', 'Koin / Receh (Rp)'],
-                      ].map(([key, label]) => (
-                        <label
-                          key={key}
-                          style={{
-                            padding: '6px 10px',
-                            border: '1px solid #d1d1d1',
-                            borderRadius: '6px',
-                            backgroundColor: '#fff',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                          }}
-                        >
-                          <span style={{ fontSize: '11px', color: '#444' }}>{label}</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={key === 'coins' ? formatThousands(denominations[key]) : (denominations[key] || '')}
-                            onChange={(e) =>
-                              handleDenomChange(
-                                key,
-                                key === 'coins' ? parseThousands(e.target.value) : Number(e.target.value.replace(/\D/g, ''))
-                              )
-                            }
-                            placeholder="0"
-                            style={{
-                              width: key === 'coins' ? '90px' : '70px',
-                              textAlign: 'right',
-                              padding: '4px 6px',
-                              border: '1px solid #ccc',
-                              borderRadius: '4px',
-                              fontWeight: 700,
-                              fontSize: '13px',
-                              outline: 'none',
-                            }}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  ) : (
-                    <div style={{ position: 'relative' }}>
-                      <span
-                        style={{
-                          position: 'absolute',
-                          left: '14px',
-                          top: '50%',
-                          transform: 'translateY(-50%)',
-                          fontSize: '18px',
-                          fontWeight: 700,
-                          color: '#57695b',
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        Rp
-                      </span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={formatThousands(openingCash)}
-                        onChange={(e) => setOpeningCash(parseThousands(e.target.value))}
-                        autoFocus
-                        required
-                        placeholder="0"
-                        style={{
-                          width: '100%',
-                          padding: '12px 14px 12px 48px',
-                          border: '1.5px solid #57695b',
-                          borderRadius: '8px',
-                          fontSize: '20px',
-                          fontWeight: 700,
-                          color: '#272727',
-                          outline: 'none',
-                          boxSizing: 'border-box',
-                        }}
-                      />
-                    </div>
-                  )}
+                  <div style={{ position: 'relative' }}>
+                    <span
+                      style={{
+                        position: 'absolute',
+                        left: '14px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        fontSize: '18px',
+                        fontWeight: 700,
+                        color: '#57695b',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      Rp
+                    </span>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={formatThousands(openingCash)}
+                      onChange={(e) => setOpeningCash(parseThousands(e.target.value))}
+                      autoFocus
+                      required
+                      placeholder="0"
+                      style={{
+                        width: '100%',
+                        padding: '12px 14px 12px 48px',
+                        border: '1.5px solid #57695b',
+                        borderRadius: '8px',
+                        fontSize: '20px',
+                        fontWeight: 700,
+                        color: '#272727',
+                        outline: 'none',
+                        boxSizing: 'border-box',
+                      }}
+                    />
+                  </div>
 
                   {/* Perhitungan Selisih Live */}
                   <div
@@ -1707,19 +1615,6 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
   const { closeShift } = useShift();
   const { logout } = useAuth();
 
-  // Denominasi Lembaran
-  const [denominations, setDenominations] = useState<{ [key: string]: number }>({
-    '100000': 0,
-    '50000': 0,
-    '20000': 0,
-    '10000': 0,
-    '5000': 0,
-    '2000': 0,
-    '1000': 0,
-    'coins': 0,
-  });
-
-  const [useDetailedDenomination, setUseDetailedDenomination] = useState(true);
   const [manualPhysicalCash, setManualPhysicalCash] = useState<number>(0);
   const [notes, setNotes] = useState('');
   const [managerPin, setManagerPin] = useState('');
@@ -1738,13 +1633,7 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Compute calculated physical cash (Blind Drop: tidak menampilkan ekspektasi sistem sebelumnya)
-  const calculatedFromDenominations = Object.entries(denominations).reduce((sum, [key, count]) => {
-    if (key === 'coins') return sum + (count || 0);
-    return sum + Number(key) * (count || 0);
-  }, 0);
-
-  const physicalCash = useDetailedDenomination ? calculatedFromDenominations : manualPhysicalCash;
+  const physicalCash = manualPhysicalCash;
 
   // Reset PIN authorization prompt automatically whenever the cashier corrects the physical cash input
   useEffect(() => {
@@ -1756,26 +1645,9 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
     }
   }, [physicalCash, rejectedCashAmount]);
 
-  const handleDenomChange = (denom: string, val: number) => {
-    setDenominations((prev) => ({
-      ...prev,
-      [denom]: Math.max(0, val),
-    }));
-  };
-
   // Aksi Reset: Kosongkan Hitungan Kas
   const handleResetCash = () => {
     setManualPhysicalCash(0);
-    setDenominations({
-      '100000': 0,
-      '50000': 0,
-      '20000': 0,
-      '10000': 0,
-      '5000': 0,
-      '2000': 0,
-      '1000': 0,
-      'coins': 0,
-    });
     setRequiresPin(false);
     setRejectedCashAmount(null);
     setManagerPin('');
@@ -1961,141 +1833,74 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
             </div>
           )}
 
-          {/* 2. METODE HITUNG FISIK (PECAHAN LEMBAR vs TOTAL LANGSUNG) */}
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '8px',
-              marginBottom: '12px',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setUseDetailedDenomination(!useDetailedDenomination)}
+          {/* 2. INPUT TOTAL UANG FISIK LACI */}
+          <div style={{ marginBottom: '14px' }}>
+            <div
               style={{
-                fontSize: '12px',
-                color: '#57695b',
-                background: 'none',
-                border: 'none',
-                fontWeight: 600,
-                cursor: 'pointer',
-                textDecoration: 'underline',
-                padding: 0,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '6px',
               }}
             >
-              {useDetailedDenomination ? 'Input Total Langsung' : 'Hitung Pecahan Lembar'}
-            </button>
-            <button
-              type="button"
-              onClick={handleResetCash}
-              style={{
-                height: '28px',
-                padding: '0 10px',
-                borderRadius: '6px',
-                border: '1px solid #dcdfd5',
-                background: '#fbfbf9',
-                color: '#64746b',
-                fontSize: '11.5px',
-                fontWeight: 600,
-                cursor: 'pointer',
-              }}
-              title="Kosongkan hitungan kas fisik"
-            >
-              Reset
-            </button>
-          </div>
-
-          {useDetailedDenomination ? (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '14px' }}>
-              {[
-                ['100000', 'Rp 100.000'],
-                ['50000', 'Rp 50.000'],
-                ['20000', 'Rp 20.000'],
-                ['10000', 'Rp 10.000'],
-                ['5000', 'Rp 5.000'],
-                ['2000', 'Rp 2.000'],
-                ['1000', 'Rp 1.000'],
-                ['coins', 'Koin / Receh (Rp)'],
-              ].map(([key, label]) => (
-                <label
-                  key={key}
-                  style={{
-                    padding: '6px 10px',
-                    border: '1px solid #d1d1d1',
-                    borderRadius: '6px',
-                    backgroundColor: '#fff',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span style={{ fontSize: '11px', color: '#444' }}>{label}</span>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={key === 'coins' ? formatThousands(denominations[key]) : (denominations[key] || '')}
-                    onChange={(e) =>
-                      handleDenomChange(
-                        key,
-                        key === 'coins' ? parseThousands(e.target.value) : Number(e.target.value.replace(/\D/g, ''))
-                      )
-                    }
-                    placeholder="0"
-                    style={{
-                      width: key === 'coins' ? '95px' : '75px',
-                      textAlign: 'right',
-                      padding: '4px 6px',
-                      border: '1px solid #ccc',
-                      borderRadius: '4px',
-                      fontWeight: 700,
-                      fontSize: '13px',
-                      outline: 'none',
-                    }}
-                  />
-                </label>
-              ))}
-            </div>
-          ) : (
-            <label style={{ display: 'block', marginBottom: '14px' }}>
-              <span style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px', color: '#374151' }}>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>
                 Total Uang Tunai Fisik di Laci
               </span>
-              <div style={{ position: 'relative' }}>
-                <span
-                  style={{
-                    position: 'absolute',
-                    left: '14px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    fontSize: '18px',
-                    fontWeight: 700,
-                    color: '#57695b',
-                    pointerEvents: 'none',
-                  }}
-                >
-                  Rp
-                </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={formatThousands(manualPhysicalCash)}
-                  onChange={(e) => setManualPhysicalCash(parseThousands(e.target.value))}
-                  placeholder="0"
-                  style={{
-                    width: '100%',
-                    padding: '10px 14px 10px 48px',
-                    border: '1.5px solid #57695b',
-                    borderRadius: '8px',
-                    fontSize: '18px',
-                    fontWeight: 700,
-                    outline: 'none',
-                  }}
-                />
-              </div>
-            </label>
-          )}
+              <button
+                type="button"
+                onClick={handleResetCash}
+                style={{
+                  height: '28px',
+                  padding: '0 10px',
+                  borderRadius: '6px',
+                  border: '1px solid #dcdfd5',
+                  background: '#fbfbf9',
+                  color: '#64746b',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+                title="Kosongkan hitungan kas fisik"
+              >
+                Reset
+              </button>
+            </div>
+            <div style={{ position: 'relative' }}>
+              <span
+                style={{
+                  position: 'absolute',
+                  left: '14px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  fontSize: '18px',
+                  fontWeight: 700,
+                  color: '#57695b',
+                  pointerEvents: 'none',
+                }}
+              >
+                Rp
+              </span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={formatThousands(manualPhysicalCash)}
+                onChange={(e) => setManualPhysicalCash(parseThousands(e.target.value))}
+                autoFocus
+                placeholder="0"
+                style={{
+                  width: '100%',
+                  padding: '10px 14px 10px 48px',
+                  border: '1.5px solid #57695b',
+                  borderRadius: '8px',
+                  fontSize: '18px',
+                  fontWeight: 700,
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                }}
+              />
+            </div>
+          </div>
 
           {/* 3. TOTAL UANG FISIK LACI */}
           <div

@@ -309,7 +309,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   // Cart handlers delegating to CartContext
   const handleQuickAdd = (product: Product) => {
     const hasVariants = Boolean(product.variants && product.variants.length > 0);
-    if (hasVariants || product.category === 'Kopi' || product.category === 'Non-Kopi') {
+    if (hasVariants) {
       setCustomizingProduct(product);
       return;
     }
@@ -801,14 +801,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                     key={p.id}
                     product={p}
                     quantityInCart={inCart}
-                    onSelect={(prod) => {
-                      const hasVariants = Boolean(prod.variants && prod.variants.length > 0);
-                      if (hasVariants || prod.category === 'Kopi' || prod.category === 'Non-Kopi') {
-                        setCustomizingProduct(prod);
-                      } else {
-                        handleQuickAdd(prod);
-                      }
-                    }}
+                    onSelect={handleQuickAdd}
                     onQuickAdd={handleQuickAdd}
                     onToggleFavorite={handleToggleFavorite}
                   />

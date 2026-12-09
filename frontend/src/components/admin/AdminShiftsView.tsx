@@ -27,6 +27,7 @@ import {
 export function AdminShiftsView() {
   const [shifts, setShifts] = useState<ShiftAuditItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'SHIFTS' | 'JOURNAL'>('SHIFTS');
 
   // Cash Journal States (Total Jurnal Kas)
@@ -109,6 +110,7 @@ export function AdminShiftsView() {
   const loadShifts = async () => {
     setIsLoading(true);
     setIsLoadingJournal(true);
+    setLoadError(null);
     try {
       const params: { limit?: number; from?: string; to?: string } = { limit: 150 };
       if (dateRange.from) params.from = dateRange.from;
@@ -128,8 +130,9 @@ export function AdminShiftsView() {
       if (journalRes.success && journalRes.data) {
         setJournalData(journalRes.data);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load shift history:', err);
+      setLoadError(err?.message || 'Gagal memuat data shift dari server.');
     } finally {
       setIsLoading(false);
       setIsLoadingJournal(false);
@@ -436,6 +439,44 @@ export function AdminShiftsView() {
           </button>
         </div>
       </div>
+
+      {/* Error Alert Banner */}
+      {loadError && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#b91c1c',
+            fontSize: '12.5px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadShifts}
+            style={{
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid #fca5a5',
+              background: '#ffffff',
+              color: '#b91c1c',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {/* 2. KONTEN UTAMA BERDASARKAN TAB */}
       {activeTab === 'JOURNAL' ? (

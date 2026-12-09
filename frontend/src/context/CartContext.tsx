@@ -286,10 +286,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [cart]);
 
   const handleQuickAdd = useCallback((product: Product, onNeedsCustomization?: (product: Product) => void) => {
-    const needsCustom =
-      (product.variants && product.variants.length > 0) ||
-      product.category === 'Kopi' ||
-      product.category === 'Non-Kopi';
+    const needsCustom = Boolean(product.variants && product.variants.length > 0);
     if (needsCustom && onNeedsCustomization) {
       onNeedsCustomization(product);
       return;

@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import { Product, CartCustomization } from '@/types';
-import { rupiah } from '@/lib/utils';
+import { rupiah, resolveProductVariantOptions } from '@/lib/utils';
 import { X, Check } from 'lucide-react';
 
 interface ProductCustomizationModalProps {
@@ -16,29 +16,28 @@ export function ProductCustomizationModal({
   onClose,
   onConfirm,
 }: ProductCustomizationModalProps) {
-  const dbVariants = useMemo(() => product.variants || [], [product.variants]);
-  const hasDbVariants = dbVariants.length > 0;
+  const variantOptions = useMemo(() => resolveProductVariantOptions(product), [product]);
+  const hasDbVariants = variantOptions.length > 0;
 
   const initialVariantId = useMemo(() => {
     if (!hasDbVariants) return '';
-    return dbVariants.find((v) => !v.is_auto_sold_out)?.id || dbVariants[0]?.id || '';
-  }, [dbVariants, hasDbVariants]);
+    return variantOptions.find((v) => !v.is_auto_sold_out)?.id || variantOptions[0]?.id || '';
+  }, [variantOptions, hasDbVariants]);
 
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState<string>(initialVariantId);
-  const [fallbackSize, setFallbackSize] = useState<'Reguler' | 'Besar'>('Reguler');
   const [notes, setNotes] = useState('');
 
   const activeVariant = useMemo(() => {
     if (!hasDbVariants) return null;
-    return dbVariants.find((v) => v.id === selectedVariantId) || dbVariants[0] || null;
-  }, [dbVariants, hasDbVariants, selectedVariantId]);
+    return variantOptions.find((v) => v.id === selectedVariantId) || variantOptions[0] || null;
+  }, [variantOptions, hasDbVariants, selectedVariantId]);
 
   const isSelectedSoldOut = Boolean(activeVariant?.is_auto_sold_out);
 
   const finalUnitPrice = hasDbVariants
     ? Number(activeVariant?.price ?? product.price)
-    : product.price + (fallbackSize === 'Besar' ? 8000 : 0);
+    : Number(product.price);
 
   const grandTotal = finalUnitPrice * quantity;
 
@@ -47,7 +46,7 @@ export function ProductCustomizationModal({
 
     const customization: CartCustomization = hasDbVariants && activeVariant
       ? {
-          variantId: activeVariant.id,
+          variantId: activeVariant.isStandard ? undefined : activeVariant.id,
           variantName: activeVariant.name,
           variantPrice: Number(activeVariant.price),
           size: activeVariant.name,
@@ -56,12 +55,10 @@ export function ProductCustomizationModal({
           selectedOptions: [activeVariant.name],
         }
       : {
-          size: fallbackSize,
-          unitPriceAdjustment: fallbackSize === 'Besar' ? 8000 : 0,
+          size: 'Standar',
+          unitPriceAdjustment: 0,
           notes: notes.trim() || undefined,
-          selectedOptions: [
-            fallbackSize === 'Besar' ? 'Ukuran Besar (+Rp 8.000)' : 'Ukuran Reguler',
-          ],
+          selectedOptions: [],
         };
 
     onConfirm(product, quantity, customization);
@@ -160,30 +157,30 @@ export function ProductCustomizationModal({
           }}
         >
           {/* Varian / Porsi */}
-          <section>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginBottom: '8px',
-              }}
-            >
-              <span style={{ fontSize: '12px', color: '#374151', fontWeight: 700 }}>
-                {hasDbVariants ? 'Pilih Varian / Porsi' : 'Ukuran Gelas'}
-              </span>
-              <span
+          {hasDbVariants && (
+            <section>
+              <div
                 style={{
-                  fontSize: '10.5px',
-                  color: '#57695b',
-                  fontWeight: 600,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  marginBottom: '8px',
                 }}
               >
-                Wajib pilih 1
-              </span>
-            </div>
+                <span style={{ fontSize: '12px', color: '#374151', fontWeight: 700 }}>
+                  Pilih Varian / Porsi
+                </span>
+                <span
+                  style={{
+                    fontSize: '10.5px',
+                    color: '#57695b',
+                    fontWeight: 600,
+                  }}
+                >
+                  Wajib pilih 1
+                </span>
+              </div>
 
-            {hasDbVariants ? (
               <div
                 style={{
                   display: 'grid',
@@ -191,7 +188,7 @@ export function ProductCustomizationModal({
                   gap: '8px',
                 }}
               >
-                {dbVariants.map((v) => {
+                {variantOptions.map((v) => {
                   const active = activeVariant?.id === v.id;
                   const soldOut = Boolean(v.is_auto_sold_out);
                   return (
@@ -248,47 +245,8 @@ export function ProductCustomizationModal({
                   );
                 })}
               </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                {(['Reguler', 'Besar'] as const).map((s) => {
-                  const active = fallbackSize === s;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setFallbackSize(s)}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        border: active ? '1.5px solid #57695b' : '1px solid #e2e4dc',
-                        backgroundColor: active ? '#f3f7f4' : '#ffffff',
-                        color: active ? '#2b3b2e' : '#1c2826',
-                        fontWeight: active ? 700 : 600,
-                        fontSize: '12.5px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <div>
-                        <span style={{ display: 'block' }}>
-                          {s === 'Reguler' ? 'Reguler (12oz)' : 'Besar (16oz)'}
-                        </span>
-                        {s === 'Besar' && (
-                          <small style={{ fontSize: '11px', color: active ? '#57695b' : '#71717a', fontWeight: 600 }}>
-                            +Rp 8.000
-                          </small>
-                        )}
-                      </div>
-                      {active && <Check size={15} color="#57695b" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+            </section>
+          )}
 
           {/* Catatan Khusus */}
           <section>
