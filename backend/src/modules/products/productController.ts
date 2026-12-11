@@ -464,12 +464,19 @@ export async function getProductRecipes(req: Request, res: Response, next: NextF
           [id]
         );
 
-    const totalHpp = result.rows.reduce((sum, r) => sum + Number(r.item_hpp), 0);
+    const normalizedRecipes = result.rows.map((r) => ({
+      ...r,
+      quantity: Number(r.quantity || 0),
+      unit_cost: Number(r.unit_cost || 0),
+      item_hpp: Number(r.item_hpp || 0),
+    }));
+
+    const totalHpp = normalizedRecipes.reduce((sum, r) => sum + r.item_hpp, 0);
 
     res.json({
       success: true,
       data: {
-        recipes: result.rows,
+        recipes: normalizedRecipes,
         totalHpp,
         variantId,
       },

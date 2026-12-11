@@ -193,8 +193,14 @@ export function AdminProductsView() {
     try {
       const res = await api.products.getRecipes(productId, variantId);
       if (res.success && res.data) {
-        setCurrentRecipes(res.data.recipes);
-        setRecipeTotalHpp(res.data.totalHpp);
+        const normalizedRecipes = res.data.recipes.map((r) => ({
+          ...r,
+          quantity: Number(r.quantity || 0),
+          unit_cost: Number(r.unit_cost || 0),
+          item_hpp: Number(r.item_hpp || 0),
+        }));
+        setCurrentRecipes(normalizedRecipes);
+        setRecipeTotalHpp(Number(res.data.totalHpp || 0));
       }
     } catch (err) {
       console.error('Failed to fetch recipes:', err);
@@ -641,7 +647,7 @@ export function AdminProductsView() {
 
   const avgPrice =
     totalProducts > 0
-      ? Math.round(products.reduce((sum, p) => sum + p.price, 0) / totalProducts)
+      ? Math.round(products.reduce((sum, p) => sum + Number(p.price || 0), 0) / totalProducts)
       : 0;
 
   // Dynamic categories list (seeded defaults + persisted + used by products)
@@ -2418,7 +2424,7 @@ export function AdminProductsView() {
                             Rp {Number(r.unit_cost).toLocaleString('id-ID')}
                           </td>
                           <td style={{ textAlign: 'right', padding: '7px 4px', fontWeight: 700, color: '#1c2826' }}>
-                            Rp {Math.round(r.item_hpp).toLocaleString('id-ID')}
+                            Rp {Math.round(Number(r.item_hpp || 0)).toLocaleString('id-ID')}
                           </td>
                           <td style={{ textAlign: 'center', padding: '7px 4px' }}>
                             <span
@@ -2461,7 +2467,7 @@ export function AdminProductsView() {
                         </td>
                         <td colSpan={2}></td>
                         <td style={{ textAlign: 'right', padding: '8px 4px', fontWeight: 800, color: '#1c2826', fontSize: '12px' }}>
-                          Rp {Math.round(currentRecipes.reduce((sum, r) => sum + r.item_hpp, 0)).toLocaleString('id-ID')}
+                          Rp {Math.round(currentRecipes.reduce((sum, r) => sum + Number(r.item_hpp || 0), 0)).toLocaleString('id-ID')}
                         </td>
                         <td colSpan={2}></td>
                       </tr>
