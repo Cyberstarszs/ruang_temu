@@ -70,7 +70,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     effectiveDownPayment,
     reservationId,
     setReservationId,
+    activeHeldOrderId,
+    heldCustomerName,
     heldOrders,
+    isLoadingHeldOrders,
+    refreshHeldOrders,
     updateHeldOrders,
     subtotal,
     redeemPoints,
@@ -339,25 +343,32 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     showToast('Keranjang belanja dikosongkan.');
   };
 
-  // Tahan Pesanan (Park Order)
-  const handleHoldOrder = () => {
-    const res = cartHoldOrder();
+  // Tahan Pesanan (Park Order to Database)
+  const handleHoldOrder = async (holdMeta?: { customerName?: string; orderNote?: string }) => {
+    const res = await cartHoldOrder(holdMeta);
     showToast(res.message);
+    return { success: res.success, message: res.message };
   };
 
   // Muat Pesanan Tahanan (Recall Held Order)
   const handleRecallHeldOrder = (heldOrder: HeldOrder) => {
-    const ok = cartRecallHeldOrder(heldOrder, true);
+    const ok = cartRecallHeldOrder(heldOrder, true, products);
     if (ok) {
+      setIsCartOpen(true);
       setHeldOrdersModalOpen(false);
-      showToast(`Pesanan #${heldOrder.id} dimuat kembali ke kasir.`);
+      showToast(`Pesanan ${heldOrder.holdCode || '#' + heldOrder.id.slice(0, 8)} dimuat ke kasir.`);
     }
   };
 
   // Hapus Pesanan Tahanan
-  const handleDeleteHeldOrder = (id: string) => {
-    cartDeleteHeldOrder(id);
-    showToast('Pesanan tahanan dihapus.');
+  const handleDeleteHeldOrder = async (id: string) => {
+    const res = await cartDeleteHeldOrder(id);
+    if (res?.success) {
+      showToast(res.message || 'Pesanan ditahan dihapus.');
+    } else if (res?.message) {
+      showToast(res.message);
+    }
+    return res;
   };
 
   // Input Manual Nomor Meja (Hanya Angka)
@@ -434,6 +445,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       discountAmount,
       redeemPoints,
       claimedDownPayment: effectiveDownPayment,
+      heldOrderId: activeHeldOrderId || null,
       notes: orderNote.trim() || (orderType === 'TAKEAWAY' && takeawayName ? `Takeaway: ${takeawayName}` : undefined),
     };
 
@@ -444,7 +456,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         orderType,
         tableNumber: selectedTable?.number || null,
         cashierName: shift?.cashier_name || 'Kasir',
-        customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName : undefined),
+        customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName || heldCustomerName : heldCustomerName || undefined),
         createdAt: new Date().toISOString(),
         items: cart.map((item) => ({
           productName: item.customization?.variantName
@@ -500,7 +512,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           orderType: createdOrder.order_type,
           tableNumber: selectedTable?.number || null,
           cashierName: shift.cashier_name || 'Kasir',
-          customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName : undefined),
+          customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName || heldCustomerName : heldCustomerName || undefined),
           createdAt: createdOrder.created_at,
           items: cart.map((item) => ({
             productName: item.customization?.variantName
@@ -531,11 +543,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           notes: createdOrder.notes || orderNote.trim() || (orderType === 'TAKEAWAY' && takeawayName ? `Takeaway: ${takeawayName}` : undefined),
         });
 
-        // Clear cart
+        // Clear cart & refresh held orders
         handleClearCart();
         setPaymentModalOpen(false);
         showToast('Transaksi Berhasil! Tiket otomatis dikirim ke stasiun cetak.');
-        await Promise.all([loadData(), refreshShift()]);
+        await Promise.all([loadData(), refreshShift(), refreshHeldOrders()]);
       } else {
         throw new Error(res.message || 'Gagal menyelesaikan checkout.');
       }
@@ -649,7 +661,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         onOpenPrinter={() => setPrinterStatusOpen(true)}
         onOpenMatrix={() => setMenuMatrixOpen(true)}
         onOpenShiftModal={(modal) => setActiveShiftModal(modal)}
-        onOpenHeldOrders={() => setHeldOrdersModalOpen(true)}
+        onOpenHeldOrders={() => {
+          refreshHeldOrders();
+          setHeldOrdersModalOpen(true);
+        }}
         onSwitchToAdmin={onSwitchToAdmin}
         heldOrdersCount={heldOrders.length}
         printerOnline={printerOnline}
@@ -993,6 +1008,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       {heldOrdersModalOpen && (
         <HeldOrdersModal
           heldOrders={heldOrders}
+          activeHeldOrderId={activeHeldOrderId}
+          hasActiveUnsavedCart={cart.length > 0 && !activeHeldOrderId}
+          isLoading={isLoadingHeldOrders}
+          onRefresh={refreshHeldOrders}
           onRecall={handleRecallHeldOrder}
           onDelete={handleDeleteHeldOrder}
           onClose={() => setHeldOrdersModalOpen(false)}
@@ -1004,7 +1023,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         <OrderHistoryModal
           onClose={() => setOrderHistoryOpen(false)}
           onReprintReceipt={handleReprintReceipt}
-          onRefreshOrders={loadData}
+          onRefreshOrders={() => Promise.all([loadData(), refreshShift()])}
         />
       )}
 

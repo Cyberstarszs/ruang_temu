@@ -35,7 +35,7 @@ interface CartSidebarProps {
   onUpdateQuantity: (index: number, newQty: number) => void;
   onRemoveItem: (index: number) => void;
   onClearCart: () => void;
-  onHoldOrder: () => void;
+  onHoldOrder: (meta?: { customerName?: string; orderNote?: string }) => Promise<{ success: boolean; message?: string } | void> | void;
   onSetOrderType: (type: 'DINE_IN' | 'TAKEAWAY') => void;
   onSetManualTable: (tableNumber: string) => void;
   onOpenCustomerModal: () => void;
@@ -92,6 +92,11 @@ export function CartSidebar({
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFeeDetails, setShowFeeDetails] = useState(false);
   const [tableAttentionActive, setTableAttentionActive] = useState(false);
+  const [isHoldingOrder, setIsHoldingOrder] = useState(false);
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdNameInput, setHoldNameInput] = useState('');
+  const [holdNoteInput, setHoldNoteInput] = useState('');
+  const [holdError, setHoldError] = useState<string | null>(null);
 
   const isTableMissing = orderType === 'DINE_IN' && !selectedTable?.number?.trim();
   const showTableWarning = isTableMissing && tableAttentionActive;
@@ -122,8 +127,54 @@ export function CartSidebar({
     setRedeemPoints,
     pointsDiscountAmount,
     maxRedeemablePoints,
+    activeHeldOrderId,
+    heldCustomerName,
     grandTotal: calculatedGrandTotal,
   } = useCart();
+
+  useEffect(() => {
+    if (!holdModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isHoldingOrder) {
+        setHoldModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [holdModalOpen, isHoldingOrder]);
+
+  const handleOpenHoldModal = () => {
+    if (cart.length === 0 || isHoldingOrder) return;
+    setHoldNameInput((heldCustomerName || customer?.name || takeawayName || '').trim());
+    setHoldNoteInput(orderNote || '');
+    setHoldError(null);
+    setHoldModalOpen(true);
+  };
+
+  const handleConfirmHoldOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isHoldingOrder) return;
+    const trimmedName = holdNameInput.trim();
+    if (!trimmedName) {
+      setHoldError('Nama pelanggan wajib diisi agar pesanan mudah dicari nanti.');
+      return;
+    }
+    setHoldError(null);
+    setIsHoldingOrder(true);
+    try {
+      const result = await onHoldOrder({
+        customerName: trimmedName,
+        orderNote: holdNoteInput.trim(),
+      });
+      if (result && typeof result === 'object' && result.success === false) {
+        setHoldError(result.message || 'Gagal menahan pesanan ke database.');
+        return;
+      }
+      setHoldModalOpen(false);
+    } finally {
+      setIsHoldingOrder(false);
+    }
+  };
 
   const subtotal = cart.reduce((sum, item) => sum + item.itemSubtotal, 0);
   const grandTotal = calculatedGrandTotal;
@@ -200,21 +251,38 @@ export function CartSidebar({
                 {totalItemCount}
               </span>
             )}
+            {activeHeldOrderId && (
+              <span
+                style={{
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  border: '1px solid #fde68a',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: '6px',
+                  lineHeight: '15px',
+                }}
+                title="Pesanan ini dimuat dari daftar pesanan ditahan"
+              >
+                Ditahan
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
               type="button"
-              onClick={onHoldOrder}
-              disabled={cart.length === 0}
-              title="Tahan/parkir pesanan ini sementara"
+              onClick={handleOpenHoldModal}
+              disabled={cart.length === 0 || isHoldingOrder}
+              title={activeHeldOrderId ? 'Simpan perubahan ke pesanan ditahan' : 'Tahan/parkir pesanan ini ke database'}
               style={{
-                background: cart.length === 0 ? '#fafaf8' : '#f0f4f1',
+                background: cart.length === 0 || isHoldingOrder ? '#fafaf8' : '#f0f4f1',
                 border: '1px solid #dcdfd5',
-                color: cart.length === 0 ? '#9ca3af' : '#57695b',
+                color: cart.length === 0 || isHoldingOrder ? '#9ca3af' : '#57695b',
                 fontSize: '11px',
                 fontWeight: 600,
-                cursor: cart.length === 0 ? 'default' : 'pointer',
+                cursor: cart.length === 0 || isHoldingOrder ? 'default' : 'pointer',
                 padding: '3px 8px',
                 borderRadius: '6px',
                 display: 'flex',
@@ -223,7 +291,7 @@ export function CartSidebar({
               }}
             >
               <Pause size={11} />
-              <span>Tahan</span>
+              <span>{isHoldingOrder ? 'Menyimpan...' : activeHeldOrderId ? 'Simpan Tahan' : 'Tahan'}</span>
             </button>
 
             <div style={{ width: '1px', height: '14px', backgroundColor: '#e5e7eb' }} />
@@ -1280,6 +1348,223 @@ export function CartSidebar({
                 Kosongkan
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Input Nama Pelanggan Saat Tahan Pesanan */}
+      {holdModalOpen && (
+        <div
+          className="bo-modal-layer"
+          style={{ zIndex: 1050 }}
+          onClick={() => {
+            if (!isHoldingOrder) setHoldModalOpen(false);
+          }}
+        >
+          <div
+            className="bo-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="hold-order-modal-title"
+            style={{ maxWidth: '430px', width: '92%' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="bo-modal-head">
+              <div>
+                <h2 id="hold-order-modal-title">
+                  {activeHeldOrderId ? 'Perbarui Pesanan Ditahan' : 'Tahan Pesanan'}
+                </h2>
+                <p style={{ fontSize: '11.5px', color: '#64748b', margin: '2px 0 0' }}>
+                  Masukkan nama pelanggan agar pesanan mudah ditemukan saat membayar nanti.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isHoldingOrder}
+                onClick={() => setHoldModalOpen(false)}
+                aria-label="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <form onSubmit={handleConfirmHoldOrder} style={{ padding: '16px 20px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#f6f8f6',
+                  border: '1px solid #e2e8e3',
+                  fontSize: '12px',
+                  color: '#334155',
+                }}
+              >
+                <div style={{ fontWeight: 600 }}>
+                  {orderType === 'DINE_IN'
+                    ? selectedTable?.number
+                      ? `Dine-In · Meja ${selectedTable.number}`
+                      : 'Dine-In'
+                    : 'Takeaway'}{' '}
+                  · {totalItemCount} item
+                </div>
+                <div style={{ fontWeight: 700, color: '#1c2826', fontSize: '13.5px' }}>
+                  {rupiah(grandTotal)}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="hold-customer-name-input"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#1c2826',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <User size={13} />
+                  <span>Nama Pelanggan</span>
+                  <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="hold-customer-name-input"
+                  type="text"
+                  autoFocus
+                  maxLength={100}
+                  disabled={isHoldingOrder}
+                  value={holdNameInput}
+                  onChange={(e) => {
+                    setHoldNameInput(e.target.value);
+                    if (holdError) setHoldError(null);
+                  }}
+                  placeholder="Contoh: Pak Budi / Meja 4 / PT Maju"
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: holdError ? '1.5px solid #dc2626' : '1.5px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#1c2826',
+                    fontSize: '13.5px',
+                    fontWeight: 500,
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.04)',
+                  }}
+                />
+                <p style={{ fontSize: '11px', color: '#64748b', margin: '5px 0 0' }}>
+                  Disimpan ke database PostgreSQL — tetap aman meski berganti kasir, hari, atau perangkat.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="hold-order-note-input"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: '#475569',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <StickyNote size={13} />
+                  <span>Catatan Tambahan (Opsional)</span>
+                </label>
+                <input
+                  id="hold-order-note-input"
+                  type="text"
+                  maxLength={255}
+                  disabled={isHoldingOrder}
+                  value={holdNoteInput}
+                  onChange={(e) => setHoldNoteInput(e.target.value)}
+                  placeholder="Contoh: Bayar akhir bulan / tanpa gula"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#1c2826',
+                    fontSize: '12.5px',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+              {holdError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#b91c1c',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                  }}
+                >
+                  {holdError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  disabled={isHoldingOrder}
+                  onClick={() => setHoldModalOpen(false)}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #dcdfd5',
+                    backgroundColor: '#ffffff',
+                    color: '#475569',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                    cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isHoldingOrder}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    backgroundColor: '#57695b',
+                    color: '#ffffff',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
+                    opacity: isHoldingOrder ? 0.7 : 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Pause size={13} />
+                  <span>
+                    {isHoldingOrder
+                      ? 'Menyimpan...'
+                      : activeHeldOrderId
+                      ? 'Simpan Perubahan'
+                      : 'Simpan ke Daftar Tahan'}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

@@ -28,10 +28,13 @@ interface ShiftContextType {
     success: boolean;
     message?: string;
     requiresManagerPin?: boolean;
+    expectedCash?: number;
+    difference?: number;
     reconciliation?: any;
   }>;
   recordCashMovement: (payload: {
     type: 'CASH_IN' | 'CASH_OUT';
+    paymentChannel?: 'CASH' | 'NON_CASH';
     category: string;
     description?: string;
     amount: number;
@@ -129,18 +132,23 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
         success: false,
         message: res.message,
         requiresManagerPin: res.requiresManagerPin,
+        expectedCash: res.expectedCash,
+        difference: res.difference,
       };
     } catch (err: any) {
       return {
         success: false,
         message: err.message,
         requiresManagerPin: err.data?.requiresManagerPin,
+        expectedCash: err.data?.expectedCash,
+        difference: err.data?.difference,
       };
     }
   };
 
   const recordCashMovement = async (payload: {
     type: 'CASH_IN' | 'CASH_OUT';
+    paymentChannel?: 'CASH' | 'NON_CASH';
     category: string;
     description?: string;
     amount: number;

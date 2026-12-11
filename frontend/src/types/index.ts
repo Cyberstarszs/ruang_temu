@@ -22,6 +22,14 @@ export interface ShiftSummary {
   totalCashIn?: number;
   totalCashOut?: number;
   expectedCash?: number;
+  openingNonCash?: number;
+  nonCashSalesTotal?: number;
+  qrisSalesTotal?: number;
+  debitCardSalesTotal?: number;
+  bankTransferSalesTotal?: number;
+  totalNonCashIn?: number;
+  totalNonCashOut?: number;
+  expectedNonCash?: number;
   orderCount: number;
 }
 
@@ -90,6 +98,8 @@ export interface CashJournalData {
     totalCashInMovements: number;
     totalCashInAll: number;
     totalCashOutMovements: number;
+    totalNonCashInMovements?: number;
+    totalNonCashOutMovements?: number;
     netCashFlow: number;
     cashInCount: number;
     cashOutCount: number;
@@ -102,6 +112,7 @@ export interface CashMovement {
   id: string;
   shift_id: string;
   type: 'CASH_IN' | 'CASH_OUT';
+  payment_channel?: 'CASH' | 'NON_CASH';
   category: string;
   description?: string;
   amount: number | string;
@@ -416,16 +427,21 @@ export interface DirectCheckoutPayload {
   discountAuthorizerPin?: string;
   promoId?: string | null;
   promoCode?: string | null;
+  redeemPoints?: number;
   claimedDownPayment?: number;
+  heldOrderId?: string | null;
   notes?: string;
 }
 
 export interface HeldOrder {
   id: string;
+  holdCode?: string;
   heldAt: string;
+  updatedAt?: string;
   orderType: 'DINE_IN' | 'TAKEAWAY';
   selectedTable: { id?: string; number: string } | null;
   customer: Customer | null;
+  customerName?: string;
   takeawayName: string;
   orderNote: string;
   items: CartItem[];
@@ -433,8 +449,12 @@ export interface HeldOrder {
   discountAmount: number;
   promoId?: string | null;
   promoCode: string;
+  redeemPoints?: number;
   claimedDownPayment: number;
+  reservationId?: string | null;
   grandTotal: number;
+  heldByUserId?: string | null;
+  heldByName?: string | null;
 }
 
 // ==========================================
@@ -673,6 +693,8 @@ export interface ShiftAuditItem {
   non_cash_sales?: number;
   total_cash_in?: number;
   total_cash_out?: number;
+  total_non_cash_in?: number;
+  total_non_cash_out?: number;
   movement_count: number;
   void_orders_count?: number;
   post_close_void_cash?: number;

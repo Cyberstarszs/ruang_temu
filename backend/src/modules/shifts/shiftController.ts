@@ -4,6 +4,91 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 
+interface Queryable {
+  query: (text: string, params?: any[]) => Promise<{ rows: any[] }>;
+}
+
+interface ShiftFinancials {
+  openingCash: number;
+  cashSalesTotal: number;
+  totalCashIn: number;
+  totalCashOut: number;
+  expectedCash: number;
+  openingNonCash: number;
+  nonCashSalesTotal: number;
+  qrisSalesTotal: number;
+  debitCardSalesTotal: number;
+  bankTransferSalesTotal: number;
+  totalNonCashIn: number;
+  totalNonCashOut: number;
+  expectedNonCash: number;
+  orderCount: number;
+}
+
+/** Computes live Tunai & Non-Tunai shift totals using consistent payment_channel filtering. */
+async function computeShiftFinancials(
+  db: Queryable,
+  shiftId: string,
+  openingCashRaw: unknown
+): Promise<ShiftFinancials> {
+  const salesRes = await db.query(
+    `SELECT
+       COALESCE(SUM(CASE WHEN op.payment_method = 'CASH' THEN op.amount_paid ELSE 0 END), 0) as cash_sales_total,
+       COALESCE(SUM(CASE WHEN op.payment_method != 'CASH' THEN op.amount_paid ELSE 0 END), 0) as non_cash_sales_total,
+       COALESCE(SUM(CASE WHEN op.payment_method = 'QRIS' THEN op.amount_paid ELSE 0 END), 0) as qris_sales_total,
+       COALESCE(SUM(CASE WHEN op.payment_method = 'DEBIT_CARD' THEN op.amount_paid ELSE 0 END), 0) as debit_card_sales_total,
+       COALESCE(SUM(CASE WHEN op.payment_method = 'BANK_TRANSFER' THEN op.amount_paid ELSE 0 END), 0) as bank_transfer_sales_total,
+       COUNT(DISTINCT o.id) as order_count
+     FROM orders o
+     LEFT JOIN order_payments op ON o.id = op.order_id
+     WHERE o.shift_id = $1 AND o.status = 'PAID'`,
+    [shiftId]
+  );
+
+  const pettyRes = await db.query(
+    `SELECT
+       COALESCE(SUM(CASE WHEN type = 'CASH_IN' AND COALESCE(payment_channel, 'CASH') = 'CASH' THEN amount ELSE 0 END), 0) as total_cash_in,
+       COALESCE(SUM(CASE WHEN type = 'CASH_OUT' AND COALESCE(payment_channel, 'CASH') = 'CASH' THEN amount ELSE 0 END), 0) as total_cash_out,
+       COALESCE(SUM(CASE WHEN type = 'CASH_IN' AND payment_channel = 'NON_CASH' THEN amount ELSE 0 END), 0) as total_non_cash_in,
+       COALESCE(SUM(CASE WHEN type = 'CASH_OUT' AND payment_channel = 'NON_CASH' THEN amount ELSE 0 END), 0) as total_non_cash_out
+     FROM cash_movements
+     WHERE shift_id = $1`,
+    [shiftId]
+  );
+
+  const openingCash = Number(openingCashRaw || 0);
+  const cashSalesTotal = Number(salesRes.rows[0]?.cash_sales_total || 0);
+  const totalCashIn = Number(pettyRes.rows[0]?.total_cash_in || 0);
+  const totalCashOut = Number(pettyRes.rows[0]?.total_cash_out || 0);
+  const expectedCash = openingCash + totalCashIn - totalCashOut + cashSalesTotal;
+
+  const openingNonCash = 0;
+  const nonCashSalesTotal = Number(salesRes.rows[0]?.non_cash_sales_total || 0);
+  const qrisSalesTotal = Number(salesRes.rows[0]?.qris_sales_total || 0);
+  const debitCardSalesTotal = Number(salesRes.rows[0]?.debit_card_sales_total || 0);
+  const bankTransferSalesTotal = Number(salesRes.rows[0]?.bank_transfer_sales_total || 0);
+  const totalNonCashIn = Number(pettyRes.rows[0]?.total_non_cash_in || 0);
+  const totalNonCashOut = Number(pettyRes.rows[0]?.total_non_cash_out || 0);
+  const expectedNonCash = openingNonCash + totalNonCashIn - totalNonCashOut + nonCashSalesTotal;
+
+  return {
+    openingCash,
+    cashSalesTotal,
+    totalCashIn,
+    totalCashOut,
+    expectedCash,
+    openingNonCash,
+    nonCashSalesTotal,
+    qrisSalesTotal,
+    debitCardSalesTotal,
+    bankTransferSalesTotal,
+    totalNonCashIn,
+    totalNonCashOut,
+    expectedNonCash,
+    orderCount: Number(salesRes.rows[0]?.order_count || 0),
+  };
+}
+
 export async function getCurrentShift(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const userId = req.user?.id;
@@ -26,46 +111,13 @@ export async function getCurrentShift(req: Request, res: Response, next: NextFun
     }
 
     const shift = shiftRes.rows[0];
-
-    // Calculate current running cash sales & total order count across all payment methods
-    const salesRes = await pool.query(
-      `SELECT 
-         COALESCE(SUM(CASE WHEN op.payment_method = 'CASH' THEN op.amount_paid ELSE 0 END), 0) as cash_sales_total,
-         COUNT(DISTINCT o.id) as order_count
-       FROM orders o
-       LEFT JOIN order_payments op ON o.id = op.order_id
-       WHERE o.shift_id = $1 AND o.status = 'PAID'`,
-      [shift.id]
-    );
-
-    // Calculate petty cash in / out
-    const pettyRes = await pool.query(
-      `SELECT 
-         COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as total_cash_in,
-         COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as total_cash_out
-       FROM cash_movements
-       WHERE shift_id = $1`,
-      [shift.id]
-    );
-
-    const openingCash = Number(shift.opening_cash || 0);
-    const cashSalesTotal = Number(salesRes.rows[0]?.cash_sales_total || 0);
-    const totalCashIn = Number(pettyRes.rows[0]?.total_cash_in || 0);
-    const totalCashOut = Number(pettyRes.rows[0]?.total_cash_out || 0);
-    const expectedCash = openingCash + cashSalesTotal + totalCashIn - totalCashOut;
+    const summary = await computeShiftFinancials(pool, shift.id, shift.opening_cash);
 
     res.json({
       success: true,
       data: {
         shift,
-        summary: {
-          openingCash,
-          cashSalesTotal,
-          totalCashIn,
-          totalCashOut,
-          expectedCash,
-          orderCount: Number(salesRes.rows[0]?.order_count || 0),
-        },
+        summary,
       },
     });
   } catch (err) {
@@ -345,7 +397,11 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
     await client.query('BEGIN');
 
     const shiftRes = await client.query(
-      `SELECT * FROM cashier_shifts WHERE id = $1 AND cashier_id = $2 AND status = 'OPEN' FOR UPDATE`,
+      `SELECT s.*, u.name as cashier_name
+       FROM cashier_shifts s
+       JOIN users u ON s.cashier_id = u.id
+       WHERE s.id = $1 AND s.cashier_id = $2 AND s.status = 'OPEN'
+       FOR UPDATE OF s`,
       [shiftId, userId]
     );
 
@@ -357,91 +413,22 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
 
     const shift = shiftRes.rows[0];
 
-    // Compute actual system expected cash:
-    // Expected = Opening Cash + Cash Payments Received + Cash In - Cash Out
-    const salesRes = await client.query(
-      `SELECT COALESCE(SUM(op.amount_paid), 0) as cash_sales
-       FROM orders o
-       JOIN order_payments op ON o.id = op.order_id
-       WHERE o.shift_id = $1 AND o.status = 'PAID' AND op.payment_method = 'CASH'`,
-      [shift.id]
-    );
+    const fin = await computeShiftFinancials(client, shift.id, shift.opening_cash);
+    const opening = fin.openingCash;
+    const cashSales = fin.cashSalesTotal;
+    const cashIn = fin.totalCashIn;
+    const cashOut = fin.totalCashOut;
 
-    const pettyRes = await client.query(
-      `SELECT 
-         COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
-         COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-       FROM cash_movements WHERE shift_id = $1`,
-      [shift.id]
-    );
-
-    const opening = Number(shift.opening_cash);
-    const cashSales = Number(salesRes.rows[0].cash_sales);
-    const cashIn = Number(pettyRes.rows[0].cash_in);
-    const cashOut = Number(pettyRes.rows[0].cash_out);
-
-    const systemExpected = opening + cashSales + cashIn - cashOut;
+    const systemExpected = fin.expectedCash;
     const counted = Number(blindCountedCash);
     const diff = counted - systemExpected;
 
-    let managerId: string | null = null;
-    let managerName: string | null = null;
-
-    if (diff !== 0) {
-      const cleanPin = managerPin ? String(managerPin).trim() : '';
-      if (!cleanPin) {
-        await client.query('ROLLBACK');
-        res.status(403).json({
-          success: false,
-          requiresManagerPin: true,
-          message: 'Terdeteksi selisih kas fisik dengan sistem. Panggil Owner untuk memasukkan PIN otorisasi dan isi catatan selisih.',
-        });
-        return;
-      }
-
-      const mgrRes = await client.query(
-        `SELECT id, name FROM users WHERE role = 'OWNER' AND pin_code = $1 AND is_active = TRUE`,
-        [cleanPin]
-      );
-      if (mgrRes.rows.length === 0) {
-        await client.query('ROLLBACK');
-        res.status(403).json({
-          success: false,
-          requiresManagerPin: true,
-          message: 'PIN Owner tidak valid untuk otorisasi penutupan sif dengan selisih kas.',
-        });
-        return;
-      }
-
-      if (!notes || !String(notes).trim()) {
-        await client.query('ROLLBACK');
-        res.status(400).json({
-          success: false,
-          requiresManagerPin: true,
-          message: 'Catatan alasan selisih kas wajib diisi sebelum menutup sif.',
-        });
-        return;
-      }
-
-      managerId = mgrRes.rows[0].id;
-      managerName = mgrRes.rows[0].name;
-    } else if (managerPin && String(managerPin).trim()) {
-      const mgrRes = await client.query(
-        `SELECT id, name FROM users WHERE role = 'OWNER' AND pin_code = $1 AND is_active = TRUE`,
-        [String(managerPin).trim()]
-      );
-      if (mgrRes.rows.length === 0) {
-        await client.query('ROLLBACK');
-        res.status(403).json({
-          success: false,
-          requiresManagerPin: true,
-          message: 'PIN Owner yang dimasukkan tidak valid.',
-        });
-        return;
-      }
-      managerId = mgrRes.rows[0].id;
-      managerName = mgrRes.rows[0].name;
-    }
+    const managerId: string | null = null;
+    const managerName: string | null = null;
+    const varianceStatus = diff === 0 ? 'SEIMBANG' : diff > 0 ? 'LEBIH' : 'KURANG';
+    const diffAbsLabel = `Rp ${Math.abs(diff).toLocaleString('id-ID')}`;
+    const expectedLabel = `Rp ${systemExpected.toLocaleString('id-ID')}`;
+    const diffSummary = diff > 0 ? `Lebih ${diffAbsLabel}` : `Kurang ${diffAbsLabel}`;
 
     const updated = await client.query(
       `UPDATE cashier_shifts
@@ -464,13 +451,23 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
         managerId || userId,
         shiftId,
         JSON.stringify({
+          cashierId: shift.cashier_id,
+          cashierName: shift.cashier_name || req.user?.name || null,
+          shiftSequence: shift.shift_sequence || 1,
           openingCash: opening,
           cashSales,
           cashIn,
           cashOut,
           systemExpected,
+          nonCashSales: fin.nonCashSalesTotal,
+          nonCashIn: fin.totalNonCashIn,
+          nonCashOut: fin.totalNonCashOut,
+          expectedNonCash: fin.expectedNonCash,
           blindCountedCash: counted,
           difference: diff,
+          hasVariance: diff !== 0,
+          varianceStatus,
+          requiresOwnerAuthorization: false,
           approvedByOwner: managerName,
           notes: notes?.trim() || null,
         }),
@@ -481,7 +478,10 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
 
     res.json({
       success: true,
-      message: 'Sif kasir berhasil ditutup dan direkonsiliasi.',
+      message:
+        diff === 0
+          ? 'Sif kasir berhasil ditutup dan direkonsiliasi.'
+          : `Sif kasir berhasil ditutup dengan selisih kas (${diffSummary}, seharusnya ${expectedLabel}) dan tercatat untuk Owner.`,
       data: {
         shift: updated.rows[0],
         reconciliation: {
@@ -490,9 +490,14 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
           cashIn,
           cashOut,
           systemExpected,
+          openingNonCash: fin.openingNonCash,
+          nonCashSales: fin.nonCashSalesTotal,
+          nonCashIn: fin.totalNonCashIn,
+          nonCashOut: fin.totalNonCashOut,
+          expectedNonCash: fin.expectedNonCash,
           blindCountedCash: counted,
           difference: diff,
-          status: diff === 0 ? 'SEIMBANG' : diff > 0 ? 'LEBIH' : 'KURANG',
+          status: varianceStatus,
         },
       },
     });
@@ -508,8 +513,14 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
   const client = await pool.connect();
   try {
     const userId = req.user?.id;
-    const { shiftId, type, category, description, amount, receipt_url } = req.body;
+    const { shiftId, type, paymentChannel, payment_channel, category, description, amount, receipt_url } = req.body;
     const numericAmount = Number(amount);
+    const channel = String(paymentChannel || payment_channel || 'CASH').toUpperCase();
+
+    if (!['CASH', 'NON_CASH'].includes(channel)) {
+      res.status(400).json({ success: false, message: 'Saluran pembayaran harus CASH (Tunai) atau NON_CASH (Non-Tunai).' });
+      return;
+    }
 
     if (!shiftId || !type || !category || amount === undefined || isNaN(numericAmount) || numericAmount <= 0) {
       res.status(400).json({ success: false, message: 'ID Sif, jenis (CASH_IN/CASH_OUT), kategori, dan nominal (> 0) wajib diisi.' });
@@ -549,27 +560,10 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       return;
     }
 
-    // Balance Check for CASH_OUT against live expected cash in drawer
-    if (type === 'CASH_OUT') {
-      const salesRes = await client.query(
-        `SELECT COALESCE(SUM(op.amount_paid), 0) as cash_sales
-         FROM orders o
-         JOIN order_payments op ON o.id = op.order_id
-         WHERE o.shift_id = $1 AND o.status = 'PAID' AND op.payment_method = 'CASH'`,
-        [shiftId]
-      );
-      const pettyRes = await client.query(
-        `SELECT 
-           COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
-           COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-         FROM cash_movements WHERE shift_id = $1`,
-        [shiftId]
-      );
-      const availableDrawerCash =
-        Number(shift.opening_cash || 0) +
-        Number(salesRes.rows[0].cash_sales || 0) +
-        Number(pettyRes.rows[0].cash_in || 0) -
-        Number(pettyRes.rows[0].cash_out || 0);
+    // Balance Check for physical drawer CASH_OUT only (NON_CASH bank/QRIS accounts may carry non-zero external balance)
+    if (type === 'CASH_OUT' && channel === 'CASH') {
+      const fin = await computeShiftFinancials(client, shiftId, shift.opening_cash);
+      const availableDrawerCash = fin.expectedCash;
 
       if (numericAmount > availableDrawerCash) {
         await client.query('ROLLBACK');
@@ -582,10 +576,10 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
     }
 
     const insertRes = await client.query(
-      `INSERT INTO cash_movements (shift_id, type, category, description, amount, receipt_url)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount, receipt_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
-      [shiftId, type, category, description || category, numericAmount, receipt_url || null]
+      [shiftId, type, channel, category, description || category, numericAmount, receipt_url || null]
     );
 
     await client.query(
@@ -594,7 +588,7 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       [
         userId || null,
         insertRes.rows[0].id,
-        JSON.stringify({ shiftId, type, category, amount: numericAmount, hasReceipt: Boolean(receipt_url) }),
+        JSON.stringify({ shiftId, type, paymentChannel: channel, category, amount: numericAmount, hasReceipt: Boolean(receipt_url) }),
       ]
     );
 
@@ -684,21 +678,32 @@ export async function getCashMovements(req: Request, res: Response, next: NextFu
     }
 
     const result = await pool.query(
-      `SELECT * FROM cash_movements WHERE shift_id = $1 ORDER BY created_at DESC`,
+      `SELECT *, COALESCE(payment_channel, 'CASH') as payment_channel FROM cash_movements WHERE shift_id = $1 ORDER BY created_at DESC`,
       [shiftId]
     );
 
     let totalCashIn = 0;
     let totalCashOut = 0;
+    let totalNonCashIn = 0;
+    let totalNonCashOut = 0;
     let cashInCount = 0;
     let cashOutCount = 0;
     for (const row of result.rows) {
       const amt = Number(row.amount || 0);
+      const isNonCash = row.payment_channel === 'NON_CASH';
       if (row.type === 'CASH_IN') {
-        totalCashIn += amt;
+        if (isNonCash) {
+          totalNonCashIn += amt;
+        } else {
+          totalCashIn += amt;
+        }
         cashInCount += 1;
       } else if (row.type === 'CASH_OUT') {
-        totalCashOut += amt;
+        if (isNonCash) {
+          totalNonCashOut += amt;
+        } else {
+          totalCashOut += amt;
+        }
         cashOutCount += 1;
       }
     }
@@ -710,6 +715,9 @@ export async function getCashMovements(req: Request, res: Response, next: NextFu
         totalCashIn,
         totalCashOut,
         netMovement: totalCashIn - totalCashOut,
+        totalNonCashIn,
+        totalNonCashOut,
+        netNonCashMovement: totalNonCashIn - totalNonCashOut,
         cashInCount,
         cashOutCount,
         totalCount: result.rows.length,
@@ -768,13 +776,21 @@ export async function getCashJournalSummary(req: Request, res: Response, next: N
             WHERE o.shift_id = s.id AND o.status = 'PAID' AND op.payment_method != 'CASH')
          ), 0) as total_non_cash_sales,
          COALESCE(SUM(
-           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_IN' THEN cm.amount ELSE 0 END), 0)
+           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_IN' AND COALESCE(cm.payment_channel, 'CASH') = 'CASH' THEN cm.amount ELSE 0 END), 0)
             FROM cash_movements cm WHERE cm.shift_id = s.id)
          ), 0) as total_cash_in_movements,
          COALESCE(SUM(
-           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_OUT' THEN cm.amount ELSE 0 END), 0)
+           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_OUT' AND COALESCE(cm.payment_channel, 'CASH') = 'CASH' THEN cm.amount ELSE 0 END), 0)
             FROM cash_movements cm WHERE cm.shift_id = s.id)
          ), 0) as total_cash_out_movements,
+         COALESCE(SUM(
+           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_IN' AND cm.payment_channel = 'NON_CASH' THEN cm.amount ELSE 0 END), 0)
+            FROM cash_movements cm WHERE cm.shift_id = s.id)
+         ), 0) as total_non_cash_in_movements,
+         COALESCE(SUM(
+           (SELECT COALESCE(SUM(CASE WHEN cm.type = 'CASH_OUT' AND cm.payment_channel = 'NON_CASH' THEN cm.amount ELSE 0 END), 0)
+            FROM cash_movements cm WHERE cm.shift_id = s.id)
+         ), 0) as total_non_cash_out_movements,
          COALESCE(SUM(
            (SELECT COUNT(*) FROM cash_movements cm WHERE cm.shift_id = s.id AND cm.type = 'CASH_IN')
          ), 0)::int as cash_in_count,
@@ -817,6 +833,8 @@ export async function getCashJournalSummary(req: Request, res: Response, next: N
     const totalNonCashSales = Number(s.total_non_cash_sales || 0);
     const totalCashInMovements = Number(s.total_cash_in_movements || 0);
     const totalCashOutMovements = Number(s.total_cash_out_movements || 0);
+    const totalNonCashInMovements = Number(s.total_non_cash_in_movements || 0);
+    const totalNonCashOutMovements = Number(s.total_non_cash_out_movements || 0);
     const totalCashInAll = totalCashSales + totalCashInMovements;
     const netCashFlow = totalCashInAll - totalCashOutMovements;
 
@@ -831,6 +849,8 @@ export async function getCashJournalSummary(req: Request, res: Response, next: N
           totalCashInMovements,
           totalCashInAll,
           totalCashOutMovements,
+          totalNonCashInMovements,
+          totalNonCashOutMovements,
           netCashFlow,
           cashInCount: Number(s.cash_in_count || 0),
           cashOutCount: Number(s.cash_out_count || 0),
@@ -879,8 +899,10 @@ export async function getShiftHistory(req: Request, res: Response, next: NextFun
         (SELECT COALESCE(SUM(total_amount), 0) FROM orders o WHERE o.shift_id = s.id AND o.status = 'PAID') as total_sales,
         (SELECT COALESCE(SUM(op.amount_paid), 0) FROM orders o JOIN order_payments op ON o.id = op.order_id WHERE o.shift_id = s.id AND o.status = 'PAID' AND op.payment_method = 'CASH') as cash_sales,
         (SELECT COALESCE(SUM(op.amount_paid), 0) FROM orders o JOIN order_payments op ON o.id = op.order_id WHERE o.shift_id = s.id AND o.status = 'PAID' AND op.payment_method != 'CASH') as non_cash_sales,
-        (SELECT COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) FROM cash_movements cm WHERE cm.shift_id = s.id) as total_cash_in,
-        (SELECT COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) FROM cash_movements cm WHERE cm.shift_id = s.id) as total_cash_out,
+        (SELECT COALESCE(SUM(CASE WHEN type = 'CASH_IN' AND COALESCE(payment_channel, 'CASH') = 'CASH' THEN amount ELSE 0 END), 0) FROM cash_movements cm WHERE cm.shift_id = s.id) as total_cash_in,
+        (SELECT COALESCE(SUM(CASE WHEN type = 'CASH_OUT' AND COALESCE(payment_channel, 'CASH') = 'CASH' THEN amount ELSE 0 END), 0) FROM cash_movements cm WHERE cm.shift_id = s.id) as total_cash_out,
+        (SELECT COALESCE(SUM(CASE WHEN type = 'CASH_IN' AND payment_channel = 'NON_CASH' THEN amount ELSE 0 END), 0) FROM cash_movements cm WHERE cm.shift_id = s.id) as total_non_cash_in,
+        (SELECT COALESCE(SUM(CASE WHEN type = 'CASH_OUT' AND payment_channel = 'NON_CASH' THEN amount ELSE 0 END), 0) FROM cash_movements cm WHERE cm.shift_id = s.id) as total_non_cash_out,
         (SELECT COUNT(*) FROM cash_movements cm WHERE cm.shift_id = s.id) as movement_count,
         (SELECT COUNT(*) FROM orders o WHERE o.shift_id = s.id AND o.status = 'CANCELLED') as void_orders_count,
         (SELECT COALESCE(SUM(op.amount_paid), 0) FROM orders o JOIN order_payments op ON o.id = op.order_id WHERE o.shift_id = s.id AND o.status = 'CANCELLED' AND s.closed_at IS NOT NULL AND o.updated_at > s.closed_at AND op.payment_method = 'CASH') as post_close_void_cash,
@@ -931,35 +953,14 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
 
     const shift = shiftRes.rows[0];
 
-    // Compute actual system expected cash:
-    // Expected = Opening Cash + Cash Payments Received + Cash In - Cash Out
-    const salesRes = await pool.query(
-      `SELECT 
-         COALESCE(SUM(CASE WHEN op.payment_method = 'CASH' THEN op.amount_paid ELSE 0 END), 0) as cash_sales,
-         COALESCE(SUM(CASE WHEN op.payment_method != 'CASH' THEN op.amount_paid ELSE 0 END), 0) as non_cash_sales,
-         COALESCE(SUM(op.amount_paid), 0) as total_sales,
-         COUNT(DISTINCT o.id) as order_count
-       FROM orders o
-       JOIN order_payments op ON o.id = op.order_id
-       WHERE o.shift_id = $1 AND o.status = 'PAID'`,
-      [shift.id]
-    );
+    const fin = await computeShiftFinancials(pool, shift.id, shift.opening_cash);
+    const opening = fin.openingCash;
+    const cashSales = fin.cashSalesTotal;
+    const nonCashSales = fin.nonCashSalesTotal;
+    const cashIn = fin.totalCashIn;
+    const cashOut = fin.totalCashOut;
 
-    const pettyRes = await pool.query(
-      `SELECT 
-         COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
-         COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-       FROM cash_movements WHERE shift_id = $1`,
-      [shift.id]
-    );
-
-    const opening = Number(shift.opening_cash);
-    const cashSales = Number(salesRes.rows[0].cash_sales);
-    const nonCashSales = Number(salesRes.rows[0].non_cash_sales);
-    const cashIn = Number(pettyRes.rows[0].cash_in);
-    const cashOut = Number(pettyRes.rows[0].cash_out);
-
-    const systemExpected = opening + cashSales + cashIn - cashOut;
+    const systemExpected = fin.expectedCash;
     const counted = actualCash !== undefined && actualCash !== null && actualCash !== '' ? Number(actualCash) : systemExpected;
     const diff = counted - systemExpected;
 
@@ -996,6 +997,9 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
           openingCash: opening,
           cashSales,
           nonCashSales,
+          nonCashIn: fin.totalNonCashIn,
+          nonCashOut: fin.totalNonCashOut,
+          expectedNonCash: fin.expectedNonCash,
           cashIn,
           cashOut,
           systemExpected,
@@ -1015,6 +1019,10 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
           openingCash: opening,
           cashSales,
           nonCashSales,
+          openingNonCash: fin.openingNonCash,
+          nonCashIn: fin.totalNonCashIn,
+          nonCashOut: fin.totalNonCashOut,
+          expectedNonCash: fin.expectedNonCash,
           cashIn,
           cashOut,
           systemExpected,

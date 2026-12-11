@@ -186,6 +186,32 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
     icon: BadgePercent,
     formatSummary: (d) => `Pembaruan syarat atau potongan diskon pada voucher "${d?.name || ''}"`,
   },
+  OPEN_SHIFT: {
+    title: 'Buka Sif Kasir Baru',
+    category: 'Kasir & Penjualan',
+    categoryKey: 'SALES',
+    color: '#15803d',
+    bg: '#dcfce7',
+    icon: Clock,
+    formatSummary: (d) => `Kasir ${d?.cashierName || ''} membuka sif kerja baru dengan modal awal Rp ${Number(d?.countedOpeningCash || 0).toLocaleString('id-ID')}`,
+  },
+  CLOSE_SHIFT: {
+    title: 'Tutup Sif & Rekonsiliasi Kas',
+    category: 'Kasir & Penjualan',
+    categoryKey: 'SALES',
+    color: '#b45309',
+    bg: '#fef3c7',
+    icon: CheckCircle2,
+    formatSummary: (d) => {
+      const diff = Number(d?.difference || 0);
+      const cashier = d?.cashierName ? ` (${d.cashierName})` : '';
+      if (diff !== 0) {
+        const diffLabel = diff > 0 ? `+Rp ${diff.toLocaleString('id-ID')} (Lebih)` : `-Rp ${Math.abs(diff).toLocaleString('id-ID')} (Kurang)`;
+        return `Tutup sif${cashier} dengan selisih ${diffLabel} · Seharusnya Rp ${Number(d?.systemExpected || 0).toLocaleString('id-ID')}`;
+      }
+      return `Sif kasir${cashier} ditutup seimbang (Rp 0 selisih)`;
+    },
+  },
   SHIFT_OPEN: {
     title: 'Buka Sif Kasir Baru',
     category: 'Kasir & Penjualan',
@@ -193,7 +219,7 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
     color: '#15803d',
     bg: '#dcfce7',
     icon: Clock,
-    formatSummary: (d) => `Kasir membuka sif kerja baru dengan modal awal kas`,
+    formatSummary: () => `Kasir membuka sif kerja baru dengan modal awal kas`,
   },
   SHIFT_CLOSE: {
     title: 'Tutup Sif & Rekonsiliasi Kas',
@@ -202,7 +228,7 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
     color: '#15803d',
     bg: '#dcfce7',
     icon: CheckCircle2,
-    formatSummary: (d) => `Sif kasir ditutup dan rekonsiliasi setoran kas telah dicatat`,
+    formatSummary: () => `Sif kasir ditutup dan rekonsiliasi setoran kas telah dicatat`,
   },
 };
 
@@ -882,14 +908,50 @@ export function AdminAuditView() {
                         }}
                       >
                         {/* 1. Alasan / Keterangan Khusus (Jika ada) */}
-                        {details.reason && (
-                          <div style={{ background: '#fef2f2', padding: '8px 10px', borderRadius: '6px', border: '1px solid #fecaca', fontSize: '11.5px', color: '#991b1b' }}>
-                            <strong>Alasan Tercatat:</strong> &quot;{details.reason}&quot;
+                        {(details.reason || details.notes) && (
+                          <div style={{ background: details.reason ? '#fef2f2' : '#fffbeb', padding: '8px 10px', borderRadius: '6px', border: `1px solid ${details.reason ? '#fecaca' : '#fde68a'}`, fontSize: '11.5px', color: details.reason ? '#991b1b' : '#92400e' }}>
+                            <strong>{details.reason ? 'Alasan Tercatat:' : 'Catatan Tutup Sif:'}</strong> &quot;{details.reason || details.notes}&quot;
                           </div>
                         )}
 
                         {/* 2. Daftar Pasangan Keterangan Ramah */}
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '6px', fontSize: '12px' }}>
+                          {details.cashierName && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f0f0eb', paddingBottom: '4px' }}>
+                              <span style={{ color: '#64746b' }}>Kasir:</span>
+                              <strong style={{ color: '#1c2826' }}>{details.cashierName}</strong>
+                            </div>
+                          )}
+                          {details.systemExpected !== undefined && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f0f0eb', paddingBottom: '4px' }}>
+                              <span style={{ color: '#64746b' }}>Nominal Seharusnya (Kas Tunai Akhir):</span>
+                              <strong style={{ color: '#1c2826' }}>Rp {Number(details.systemExpected).toLocaleString('id-ID')}</strong>
+                            </div>
+                          )}
+                          {details.blindCountedCash !== undefined && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f0f0eb', paddingBottom: '4px' }}>
+                              <span style={{ color: '#64746b' }}>Hitung Fisik Kasir:</span>
+                              <strong style={{ color: '#1c2826' }}>Rp {Number(details.blindCountedCash).toLocaleString('id-ID')}</strong>
+                            </div>
+                          )}
+                          {details.difference !== undefined && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f0f0eb', paddingBottom: '4px' }}>
+                              <span style={{ color: '#64746b' }}>Selisih Kas:</span>
+                              <strong style={{ color: Number(details.difference) < 0 ? '#b91c1c' : Number(details.difference) > 0 ? '#b45309' : '#15803d' }}>
+                                {Number(details.difference) === 0
+                                  ? 'Rp 0 (Seimbang)'
+                                  : Number(details.difference) > 0
+                                  ? `+Rp ${Number(details.difference).toLocaleString('id-ID')} (Lebih)`
+                                  : `-Rp ${Math.abs(Number(details.difference)).toLocaleString('id-ID')} (Kurang)`}
+                              </strong>
+                            </div>
+                          )}
+                          {details.expectedNonCash !== undefined && (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f0f0eb', paddingBottom: '4px' }}>
+                              <span style={{ color: '#64746b' }}>Rekap Non-Tunai Akhir:</span>
+                              <strong style={{ color: '#0369a1' }}>Rp {Number(details.expectedNonCash).toLocaleString('id-ID')}</strong>
+                            </div>
+                          )}
                           {details.orderNumber && (
                             <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #f0f0eb', paddingBottom: '4px' }}>
                               <span style={{ color: '#64746b' }}>Nomor Pesanan:</span>

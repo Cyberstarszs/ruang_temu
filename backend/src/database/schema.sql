@@ -230,6 +230,38 @@ CREATE TABLE IF NOT EXISTS orders (
     paid_at TIMESTAMP WITH TIME ZONE NULL
 );
 
+-- 10B. PESANAN DITAHAN (HELD / PARKED ORDERS LINTAS SHIFT & LINTAS HARI)
+CREATE TABLE IF NOT EXISTS held_orders (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    hold_code VARCHAR(30) UNIQUE NOT NULL,
+    order_type order_type NOT NULL DEFAULT 'DINE_IN',
+    selected_table JSONB NULL,
+    customer_id UUID NULL REFERENCES customers(id) ON DELETE SET NULL,
+    customer_name VARCHAR(100) NULL,
+    customer_snapshot JSONB NULL,
+    takeaway_name VARCHAR(100) NULL,
+    order_note TEXT NULL,
+    items JSONB NOT NULL,
+    subtotal NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    promo_id UUID NULL REFERENCES promos(id) ON DELETE SET NULL,
+    promo_code VARCHAR(50) NULL,
+    redeem_points INT NOT NULL DEFAULT 0,
+    claimed_down_payment NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    reservation_id UUID NULL REFERENCES reservations(id) ON DELETE SET NULL,
+    grand_total NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'HELD' CHECK (status IN ('HELD', 'PAID', 'CANCELLED')),
+    paid_order_id UUID NULL REFERENCES orders(id) ON DELETE SET NULL,
+    held_by_user_id UUID NULL REFERENCES users(id) ON DELETE SET NULL,
+    held_by_name VARCHAR(100) NULL,
+    held_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    paid_at TIMESTAMP WITH TIME ZONE NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_held_orders_status_held_at
+    ON held_orders (status, held_at DESC);
+
 CREATE TABLE IF NOT EXISTS order_items (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
@@ -297,11 +329,12 @@ CREATE TABLE IF NOT EXISTS stock_movements (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
--- 14. BUKU KAS OPERASIONAL (PETTY CASH)
+-- 14. BUKU KAS OPERASIONAL (PETTY CASH & MUTASI NON-TUNAI)
 CREATE TABLE IF NOT EXISTS cash_movements (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     shift_id UUID NOT NULL REFERENCES cashier_shifts(id),
     type VARCHAR(20) NOT NULL CHECK (type IN ('CASH_IN', 'CASH_OUT')),
+    payment_channel VARCHAR(20) NOT NULL DEFAULT 'CASH' CHECK (payment_channel IN ('CASH', 'NON_CASH')),
     category VARCHAR(50) NOT NULL,
     description TEXT NOT NULL,
     amount NUMERIC(12, 2) NOT NULL,
@@ -466,6 +499,7 @@ ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS expected_opening_cash NUMERI
 ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_cash_difference NUMERIC(12, 2) NOT NULL DEFAULT 0;
 ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_notes TEXT NULL;
 ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_approved_by_manager_id UUID NULL REFERENCES users(id);
+ALTER TABLE cash_movements ADD COLUMN IF NOT EXISTS payment_channel VARCHAR(20) NOT NULL DEFAULT 'CASH';
 
 -- Kontrol Keamanan Absensi Anti-Fake GPS & Akurasi Presensi
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_require_cafe_wifi BOOLEAN NOT NULL DEFAULT TRUE;

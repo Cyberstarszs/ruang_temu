@@ -517,13 +517,14 @@ export function OpenShiftModal({
 
 // 2. SHIFT RECAP MODAL
 export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
-  const { shift, summary } = useShift();
+  const { shift, summary, refreshShift } = useShift();
   const [movements, setMovements] = useState<any[]>([]);
   const [loadingMovements, setLoadingMovements] = useState(false);
   const [viewingReceipt, setViewingReceipt] = useState<string | null>(null);
 
   useEffect(() => {
     if (!shift?.id) return;
+    refreshShift();
     setLoadingMovements(true);
     api.shifts
       .getMovements(shift.id)
@@ -534,7 +535,46 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
       })
       .catch((err) => console.error('Failed to load movements:', err))
       .finally(() => setLoadingMovements(false));
-  }, [shift?.id]);
+  }, [shift?.id, refreshShift]);
+
+  const openingCashVal = Number(summary?.openingCash ?? shift?.opening_cash ?? 0);
+  const cashInVal = Number(
+    summary?.totalCashIn ??
+      movements
+        .filter((m) => m.type === 'CASH_IN' && (m.payment_channel || 'CASH') === 'CASH')
+        .reduce((s, m) => s + Number(m.amount || 0), 0)
+  );
+  const cashOutVal = Number(
+    summary?.totalCashOut ??
+      movements
+        .filter((m) => m.type === 'CASH_OUT' && (m.payment_channel || 'CASH') === 'CASH')
+        .reduce((s, m) => s + Number(m.amount || 0), 0)
+  );
+  const cashSalesVal = Number(summary?.cashSalesTotal || 0);
+  const expectedCashVal = Number(
+    summary?.expectedCash ?? (openingCashVal + cashInVal - cashOutVal + cashSalesVal)
+  );
+
+  const openingNonCashVal = Number(summary?.openingNonCash || 0);
+  const nonCashInVal = Number(
+    summary?.totalNonCashIn ??
+      movements
+        .filter((m) => m.type === 'CASH_IN' && m.payment_channel === 'NON_CASH')
+        .reduce((s, m) => s + Number(m.amount || 0), 0)
+  );
+  const nonCashOutVal = Number(
+    summary?.totalNonCashOut ??
+      movements
+        .filter((m) => m.type === 'CASH_OUT' && m.payment_channel === 'NON_CASH')
+        .reduce((s, m) => s + Number(m.amount || 0), 0)
+  );
+  const nonCashSalesVal = Number(summary?.nonCashSalesTotal || 0);
+  const qrisSalesVal = Number(summary?.qrisSalesTotal || 0);
+  const debitCardSalesVal = Number(summary?.debitCardSalesTotal || 0);
+  const bankTransferSalesVal = Number(summary?.bankTransferSalesTotal || 0);
+  const expectedNonCashVal = Number(
+    summary?.expectedNonCash ?? (openingNonCashVal + nonCashInVal - nonCashOutVal + nonCashSalesVal)
+  );
 
   return (
     <div className="bo-modal-layer" onClick={onClose}>
@@ -542,7 +582,7 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
         className="bo-modal"
         role="dialog"
         aria-modal="true"
-        style={{ maxWidth: '520px', width: '92%' }}
+        style={{ maxWidth: '660px', width: '94%' }}
         onClick={(e) => e.stopPropagation()}
       >
         <header className="bo-modal-head">
@@ -575,29 +615,124 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
             </span>
           </div>
 
-          {/* Ringkasan Jurnal Petty Cash Sif Ini */}
+          {/* Keterangan Kas Tunai Akhir & Rekap Non-Tunai */}
           <div
             style={{
-              marginTop: '12px',
+              marginTop: '14px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+              gap: '10px',
+            }}
+          >
+            {/* Card 1: Kas Tunai Akhir */}
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: '10px',
+                background: '#f0fdf4',
+                border: '1px solid #bbf7d0',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+                fontSize: '12px',
+              }}
+            >
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#166534', marginBottom: '2px' }}>
+                Keterangan Kas Tunai Akhir
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                <span>Kas Awal</span>
+                <b>{rupiah(openingCashVal)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}>
+                <span>(+) Kas Masuk (Tunai)</span>
+                <b>+{rupiah(cashInVal)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b91c1c' }}>
+                <span>(-) Kas Keluar (Tunai)</span>
+                <b>-{rupiah(cashOutVal)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#15803d' }}>
+                <span>(+) Hasil Penjualan Produk</span>
+                <b>+{rupiah(cashSalesVal)}</b>
+              </div>
+              <div style={{ height: '1px', background: '#bbf7d0', margin: '3px 0' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 800, color: '#14532d' }}>Kas Tunai Akhir</span>
+                <b style={{ fontSize: '14.5px', fontWeight: 800, color: '#15803d' }}>{rupiah(expectedCashVal)}</b>
+              </div>
+            </div>
+
+            {/* Card 2: Rekap Non-Tunai */}
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: '10px',
+                background: '#f0f9ff',
+                border: '1px solid #bae6fd',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+                fontSize: '12px',
+              }}
+            >
+              <div style={{ fontSize: '12px', fontWeight: 800, color: '#0369a1', marginBottom: '2px' }}>
+                Rekap Non-Tunai
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                <span>Kas Awal (Non-Tunai)</span>
+                <b>{rupiah(openingNonCashVal)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0284c7' }}>
+                <span>(+) Kas Masuk (Non-Tunai)</span>
+                <b>+{rupiah(nonCashInVal)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b91c1c' }}>
+                <span>(-) Kas Keluar (Non-Tunai)</span>
+                <b>-{rupiah(nonCashOutVal)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0284c7' }}>
+                <span>(+) Hasil Penjualan Produk</span>
+                <b>+{rupiah(nonCashSalesVal)}</b>
+              </div>
+              {(qrisSalesVal > 0 || debitCardSalesVal > 0 || bankTransferSalesVal > 0) && (
+                <div style={{ fontSize: '10.5px', color: '#475569', paddingLeft: '6px', lineHeight: 1.35 }}>
+                  {qrisSalesVal > 0 && `QRIS: ${rupiah(qrisSalesVal)} `}
+                  {debitCardSalesVal > 0 && `· Debit/EDC: ${rupiah(debitCardSalesVal)} `}
+                  {bankTransferSalesVal > 0 && `· Transfer: ${rupiah(bankTransferSalesVal)}`}
+                </div>
+              )}
+              <div style={{ height: '1px', background: '#bae6fd', margin: '3px 0' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontWeight: 800, color: '#0c4a6e' }}>Kas Non-Tunai Akhir</span>
+                <b style={{ fontSize: '14.5px', fontWeight: 800, color: '#0369a1' }}>{rupiah(expectedNonCashVal)}</b>
+              </div>
+            </div>
+          </div>
+
+          {/* Ringkasan Jurnal Mutasi Kas Sif Ini */}
+          <div
+            style={{
+              marginTop: '10px',
               display: 'grid',
               gridTemplateColumns: 'repeat(3, 1fr)',
               gap: '8px',
             }}
           >
-            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0' }}>
-              <span style={{ fontSize: '10.5px', color: '#166534', display: 'block', fontWeight: 600 }}>Kas Masuk</span>
+            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '10.5px', color: '#166534', display: 'block', fontWeight: 600 }}>Total Mutasi Masuk</span>
               <b style={{ fontSize: '12.5px', color: '#15803d' }}>
                 +{rupiah(movements.filter((m) => m.type === 'CASH_IN').reduce((s, m) => s + Number(m.amount || 0), 0))}
               </b>
             </div>
-            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca' }}>
-              <span style={{ fontSize: '10.5px', color: '#991b1b', display: 'block', fontWeight: 600 }}>Pengeluaran Kas</span>
+            <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '10.5px', color: '#991b1b', display: 'block', fontWeight: 600 }}>Total Mutasi Keluar</span>
               <b style={{ fontSize: '12.5px', color: '#b91c1c' }}>
                 -{rupiah(movements.filter((m) => m.type === 'CASH_OUT').reduce((s, m) => s + Number(m.amount || 0), 0))}
               </b>
             </div>
             <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-              <span style={{ fontSize: '10.5px', color: '#475569', display: 'block', fontWeight: 600 }}>Total Mutasi</span>
+              <span style={{ fontSize: '10.5px', color: '#475569', display: 'block', fontWeight: 600 }}>Frekuensi Mutasi</span>
               <b style={{ fontSize: '12.5px', color: '#1e293b' }}>{movements.length} catatan</b>
             </div>
           </div>
@@ -617,6 +752,7 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', maxHeight: '180px', overflowY: 'auto' }}>
                 {movements.map((m) => {
                   const isCashIn = m.type === 'CASH_IN';
+                  const isNonCash = (m.payment_channel || 'CASH') === 'NON_CASH';
                   return (
                     <div
                       key={m.id}
@@ -644,6 +780,19 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
                           }}
                         >
                           {isCashIn ? '+ Masuk' : '- Keluar'}
+                        </span>
+                        <span
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: '4px',
+                            background: isNonCash ? '#e0f2fe' : '#edf3ee',
+                            color: isNonCash ? '#0369a1' : '#57695b',
+                            fontWeight: 700,
+                            fontSize: '10px',
+                            flexShrink: 0,
+                          }}
+                        >
+                          {isNonCash ? 'Non-Tunai' : 'Tunai'}
                         </span>
                         <div style={{ minWidth: 0 }}>
                           <b style={{ color: '#1e293b', display: 'block', fontSize: '12px' }}>{m.category}</b>
@@ -689,16 +838,18 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
 
           <div
             style={{
-              marginTop: '16px',
-              padding: '12px',
+              marginTop: '14px',
+              padding: '11px 12px',
               backgroundColor: '#f3f6f3',
               borderRadius: '8px',
-              fontSize: '12px',
+              fontSize: '11.5px',
               color: '#4a4a4a',
+              lineHeight: 1.45,
             }}
           >
-            Sistem menerapkan <b>Blind Close</b> (Rekonsiliasi Kas Buta). Jumlah uang kas riil di laci kasir wajib
-            dihitung fisik tanpa melihat estimasi sistem untuk mencegah manipulasi.
+            Akumulasi <b>Kas Tunai Akhir</b> dan <b>Rekap Non-Tunai</b> dihitung otomatis dari{' '}
+            <b>Kas Awal + Kas Masuk - Kas Keluar + Hasil Penjualan Produk</b> pada sif aktif ini. Saat menutup sif,
+            hitung dan masukkan jumlah uang tunai riil di laci kasir untuk rekonsiliasi fisik.
           </div>
         </div>
 
@@ -809,6 +960,7 @@ export function ShiftRecapModal({ onClose }: { onClose: () => void }) {
 export function CashMovementModal({ onClose }: { onClose: () => void }) {
   const { recordCashMovement, hasActiveShift } = useShift();
   const [type, setType] = useState<'CASH_IN' | 'CASH_OUT'>('CASH_OUT');
+  const [paymentChannel, setPaymentChannel] = useState<'CASH' | 'NON_CASH'>('CASH');
   const [category, setCategory] = useState('Bahan Baku Darurat');
   const [amount, setAmount] = useState<number>(0);
   const [description, setDescription] = useState('');
@@ -982,6 +1134,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
 
       const res = await recordCashMovement({
         type,
+        paymentChannel,
         category,
         description: description.trim() || category,
         amount,
@@ -1121,6 +1274,60 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
               <ArrowDownLeft size={15} />
               <span>Kas Masuk (Modal / Setor)</span>
             </button>
+          </div>
+
+          {/* Saluran Kas Switcher: Tunai vs Non-Tunai */}
+          <div>
+            <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '6px' }}>
+              Saluran / Metode Kas
+            </span>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '6px',
+                background: '#f1f5f9',
+                padding: '4px',
+                borderRadius: '10px',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setPaymentChannel('CASH')}
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s',
+                  background: paymentChannel === 'CASH' ? '#ffffff' : 'transparent',
+                  color: paymentChannel === 'CASH' ? '#15803d' : '#64748b',
+                  boxShadow: paymentChannel === 'CASH' ? '0 1px 3px rgba(0, 0, 0, 0.08)' : 'none',
+                }}
+              >
+                Tunai (Laci Kasir)
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentChannel('NON_CASH')}
+                style={{
+                  padding: '7px 10px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.15s',
+                  background: paymentChannel === 'NON_CASH' ? '#ffffff' : 'transparent',
+                  color: paymentChannel === 'NON_CASH' ? '#0369a1' : '#64748b',
+                  boxShadow: paymentChannel === 'NON_CASH' ? '0 1px 3px rgba(0, 0, 0, 0.08)' : 'none',
+                }}
+              >
+                Non-Tunai (QRIS / Transfer)
+              </button>
+            </div>
           </div>
 
           {/* Quick Expense Suggestion Chips (Only for Cash Out) */}
@@ -1610,22 +1817,26 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-// 4. CLOSE SHIFT MODAL (BLIND CLOSE SEJATI + WAJIB PIN OWNER JIKA SELISIH + RINGKASAN AKHIR PASCA TUTUP)
+// 4. CLOSE SHIFT MODAL (PERINGATAN SELISIH + NOMINAL SEHARUSNYA TANPA PIN OWNER + TERCATAT DI OWNER)
 export function CloseShiftModal({ onClose }: { onClose: () => void }) {
-  const { closeShift } = useShift();
+  const { closeShift, summary, refreshShift } = useShift();
   const { logout } = useAuth();
 
   const [manualPhysicalCash, setManualPhysicalCash] = useState<number>(0);
   const [notes, setNotes] = useState('');
-  const [managerPin, setManagerPin] = useState('');
-  const [requiresPin, setRequiresPin] = useState(false);
-  const [rejectedCashAmount, setRejectedCashAmount] = useState<number | null>(null);
+  const [varianceConfirmed, setVarianceConfirmed] = useState(false);
+  const [serverExpectedCash, setServerExpectedCash] = useState<number | null>(null);
   const [closedReconciliation, setClosedReconciliation] = useState<{
     openingCash: number;
     cashSales: number;
     cashIn: number;
     cashOut: number;
     systemExpected: number;
+    openingNonCash?: number;
+    nonCashSales?: number;
+    nonCashIn?: number;
+    nonCashOut?: number;
+    expectedNonCash?: number;
     blindCountedCash: number;
     difference: number;
     status: string;
@@ -1635,22 +1846,23 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
 
   const physicalCash = manualPhysicalCash;
 
-  // Reset PIN authorization prompt automatically whenever the cashier corrects the physical cash input
   useEffect(() => {
-    if (rejectedCashAmount !== null && physicalCash !== rejectedCashAmount) {
-      setRequiresPin(false);
-      setRejectedCashAmount(null);
-      setManagerPin('');
-      setError('');
-    }
-  }, [physicalCash, rejectedCashAmount]);
+    refreshShift();
+  }, [refreshShift]);
+
+  const effectiveExpectedCash =
+    serverExpectedCash !== null
+      ? serverExpectedCash
+      : typeof summary?.expectedCash === 'number'
+      ? summary.expectedCash
+      : null;
+  const liveDifference =
+    effectiveExpectedCash !== null ? physicalCash - effectiveExpectedCash : null;
 
   // Aksi Reset: Kosongkan Hitungan Kas
   const handleResetCash = () => {
     setManualPhysicalCash(0);
-    setRequiresPin(false);
-    setRejectedCashAmount(null);
-    setManagerPin('');
+    setVarianceConfirmed(false);
     setError('');
   };
 
@@ -1666,13 +1878,8 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
       return;
     }
 
-    if (requiresPin && (!managerPin.trim() || managerPin.trim().length < 4)) {
-      setError('PIN Otorisasi Owner (minimal 4 digit) wajib diisi untuk menutup sif dengan selisih kas.');
-      return;
-    }
-
-    if (requiresPin && !notes.trim()) {
-      setError('Catatan alasan selisih kas wajib diisi sebelum menutup sif.');
+    if (liveDifference !== null && liveDifference !== 0 && !varianceConfirmed) {
+      setVarianceConfirmed(true);
       return;
     }
 
@@ -1682,7 +1889,6 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
       const res = await closeShift({
         blindCountedCash: physicalCash,
         notes: notes.trim() || undefined,
-        managerPin: requiresPin ? managerPin.trim() || undefined : undefined,
       });
 
       if (res.success && res.reconciliation) {
@@ -1691,9 +1897,8 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
       } else if (res.success) {
         handleFinishAndLogout();
       } else {
-        if (res.requiresManagerPin) {
-          setRequiresPin(true);
-          setRejectedCashAmount(physicalCash);
+        if (typeof res.expectedCash === 'number') {
+          setServerExpectedCash(res.expectedCash);
         }
         setError(res.message || 'Gagal menutup sif kasir.');
         setLoading(false);
@@ -1785,6 +1990,53 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#2d6a4f' }}>
                 <span style={{ fontWeight: 700 }}>Hitung Fisik Kasir:</span>
                 <b>{rupiah(closedReconciliation.blindCountedCash)}</b>
+              </div>
+            </div>
+
+            {/* Ringkasan Rekap Non-Tunai Sif */}
+            <div
+              style={{
+                background: '#f0f9ff',
+                borderRadius: '10px',
+                border: '1px solid #bae6fd',
+                padding: '12px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+                fontSize: '13px',
+              }}
+            >
+              <div style={{ fontWeight: 700, color: '#0369a1', marginBottom: '2px' }}>
+                Rekap Non-Tunai Sif
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#4b5563' }}>
+                <span>Kas Awal (Non-Tunai):</span>
+                <b>{rupiah(closedReconciliation.openingNonCash || 0)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0284c7' }}>
+                <span>(+) Kas Masuk (Non-Tunai):</span>
+                <b>+{rupiah(closedReconciliation.nonCashIn || 0)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#b91c1c' }}>
+                <span>(-) Kas Keluar (Non-Tunai):</span>
+                <b>-{rupiah(closedReconciliation.nonCashOut || 0)}</b>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0284c7' }}>
+                <span>(+) Hasil Penjualan Produk (Non-Tunai):</span>
+                <b>+{rupiah(closedReconciliation.nonCashSales || 0)}</b>
+              </div>
+              <div style={{ height: '1px', background: '#bae6fd', margin: '4px 0' }} />
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0c4a6e' }}>
+                <span style={{ fontWeight: 700 }}>Kas Non-Tunai Akhir:</span>
+                <b>
+                  {rupiah(
+                    closedReconciliation.expectedNonCash ??
+                      (Number(closedReconciliation.openingNonCash || 0) +
+                        Number(closedReconciliation.nonCashIn || 0) -
+                        Number(closedReconciliation.nonCashOut || 0) +
+                        Number(closedReconciliation.nonCashSales || 0))
+                  )}
+                </b>
               </div>
             </div>
           </div>
@@ -1885,7 +2137,11 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
                 type="text"
                 inputMode="numeric"
                 value={formatThousands(manualPhysicalCash)}
-                onChange={(e) => setManualPhysicalCash(parseThousands(e.target.value))}
+                onChange={(e) => {
+                  setManualPhysicalCash(parseThousands(e.target.value));
+                  if (varianceConfirmed) setVarianceConfirmed(false);
+                  if (error) setError('');
+                }}
                 autoFocus
                 placeholder="0"
                 style={{
@@ -1919,73 +2175,118 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
             <b style={{ fontSize: '18px', color: '#57695b' }}>{rupiah(physicalCash)}</b>
           </div>
 
-          {/* 4. PANEL OTORISASI PIN OWNER (Muncul otomatis jika terdeteksi selisih saat submit) */}
-          {requiresPin && (
+          {/* 3B. PERINGATAN SELISIH & NOMINAL SEHARUSNYA */}
+          {effectiveExpectedCash !== null && liveDifference !== null && (
             <div
+              role={liveDifference !== 0 ? 'alert' : undefined}
               style={{
-                padding: '12px 14px',
-                backgroundColor: '#fffbeb',
-                border: '1.5px solid #f59e0b',
-                borderRadius: '8px',
-                marginBottom: '14px',
+                padding: '11px 14px',
+                borderRadius: '10px',
+                backgroundColor:
+                  liveDifference === 0 ? '#f0fdf4' : liveDifference > 0 ? '#fffbeb' : '#fef2f2',
+                border: `1.5px solid ${
+                  liveDifference === 0 ? '#86efac' : liveDifference > 0 ? '#f59e0b' : '#fca5a5'
+                }`,
+                marginBottom: '12px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '5px',
+                fontSize: '12.5px',
               }}
             >
-              <b style={{ fontSize: '12.5px', color: '#92400e', display: 'block', marginBottom: '4px' }}>
-                ⚠️ Otorisasi PIN Owner Diperlukan (Terdeteksi Selisih Kas)
-              </b>
-              <p style={{ fontSize: '11.5px', color: '#78350f', margin: '0 0 8px' }}>
-                Silakan cek kembali atau koreksi nominal uang laci di atas (panel PIN otomatis tertutup bila nominal diubah), atau panggil Owner untuk memasukkan PIN 6-digit dan isi alasan selisih di bawah.
-              </p>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={6}
-                value={managerPin}
-                onChange={(e) => setManagerPin(e.target.value)}
-                placeholder="PIN"
+              {liveDifference !== 0 ? (
+                <div
+                  style={{
+                    fontWeight: 800,
+                    color: liveDifference > 0 ? '#92400e' : '#b91c1c',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <span>⚠️ Peringatan: Terdeteksi Selisih Kas Tutup Sif!</span>
+                </div>
+              ) : (
+                <div style={{ fontWeight: 700, color: '#15803d' }}>
+                  ✓ Hitungan fisik sesuai dengan nominal kas tunai sistem
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                <span>Nominal Seharusnya (Kas Tunai Akhir):</span>
+                <b>{rupiah(effectiveExpectedCash)}</b>
+              </div>
+
+              <div
                 style={{
-                  width: '100%',
-                  padding: '8px 12px',
-                  border: '1.5px solid #d97706',
-                  borderRadius: '6px',
-                  fontSize: '14px',
-                  fontWeight: 700,
-                  letterSpacing: '2px',
-                  backgroundColor: '#ffffff',
-                  outline: 'none',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  fontWeight: 800,
+                  color:
+                    liveDifference === 0 ? '#15803d' : liveDifference > 0 ? '#b45309' : '#b91c1c',
                 }}
-              />
+              >
+                <span>Selisih Kas:</span>
+                <span>
+                  {liveDifference === 0
+                    ? 'Rp 0 (Seimbang)'
+                    : liveDifference > 0
+                    ? `+${rupiah(liveDifference)} (Lebih)`
+                    : `-${rupiah(Math.abs(liveDifference))} (Kurang)`}
+                </span>
+              </div>
+
+              {liveDifference !== 0 && (
+                <div
+                  style={{
+                    fontSize: '11.5px',
+                    color: varianceConfirmed ? '#991b1b' : '#475569',
+                    fontWeight: varianceConfirmed ? 700 : 500,
+                    marginTop: '3px',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {varianceConfirmed
+                    ? `Konfirmasi: Sif akan ditutup dengan selisih ${liveDifference > 0 ? `+${rupiah(liveDifference)} (Lebih)` : `-${rupiah(Math.abs(liveDifference))} (Kurang)`} dari nominal seharusnya ${rupiah(effectiveExpectedCash)}. Klik "Ya, Tetap Tutup Sif" untuk melanjutkan (tanpa PIN Owner, tercatat di akun Owner).`
+                    : 'Periksa kembali uang fisik di laci jika perlu. Tidak memerlukan PIN otorisasi Owner, namun selisih & nominal ini akan tetap tercatat di laporan akun Owner.'}
+                </div>
+              )}
             </div>
           )}
 
-          {/* 5. CATATAN TUTUP SIF */}
+          {/* 4. CATATAN TUTUP SIF */}
           <label style={{ display: 'block', marginBottom: '14px' }}>
             <span
               style={{
                 fontSize: '12px',
                 fontWeight: 600,
-                color: requiresPin ? '#b91c1c' : '#444',
+                color: '#444',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 marginBottom: '4px',
               }}
             >
-              <span>{requiresPin ? 'Catatan Alasan Selisih Kas (Wajib Diisi)' : 'Catatan Tutup Sif (Opsional)'}</span>
-              {requiresPin && <span style={{ color: '#dc2626', fontSize: '11px' }}>* Wajib isi alasan</span>}
+              <span>
+                {liveDifference !== 0 ? 'Catatan Alasan Selisih Kas (Opsional)' : 'Catatan Tutup Sif (Opsional)'}
+              </span>
+              {liveDifference !== 0 && (
+                <span style={{ color: '#64748b', fontSize: '11px' }}>Akan tampil di laporan Owner</span>
+              )}
             </span>
             <input
               type="text"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder={requiresPin ? 'Alasan' : 'Catatan'}
+              placeholder={liveDifference !== 0 ? 'Contoh: Kembalian kurang pecahan / kelebihan hitung' : 'Catatan'}
               style={{
                 width: '100%',
                 padding: '8px 12px',
-                border: requiresPin ? '1.5px solid #f87171' : '1px solid #d1d1d1',
+                border: '1px solid #d1d1d1',
                 borderRadius: '6px',
                 fontSize: '13px',
-                backgroundColor: requiresPin ? '#fffbfb' : '#ffffff',
+                backgroundColor: '#ffffff',
                 outline: 'none',
               }}
             />
@@ -2006,7 +2307,11 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
             disabled={loading}
             onClick={handleClose}
           >
-            {loading ? 'Memverifikasi & Menutup Sif...' : requiresPin ? 'Verifikasi PIN & Tutup Sif' : 'Tutup Sif & Rekonsiliasi'}
+            {loading
+              ? 'Menyimpan & Menutup Sif...'
+              : varianceConfirmed && liveDifference !== 0
+              ? 'Ya, Tetap Tutup Sif (Tercatat Selisih)'
+              : 'Tutup Sif & Rekonsiliasi'}
           </button>
         </footer>
       </div>

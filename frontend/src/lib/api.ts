@@ -1,3 +1,5 @@
+import type { ShiftSummary } from '@/types';
+
 /** Normalize configured NEXT_PUBLIC_API_URL (accepts origin or .../api/v1) or fall back to same-origin /api/v1 proxy. */
 export function resolveApiBase(): string {
   const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
@@ -245,7 +247,7 @@ export const api = {
   // Shifts
   shifts: {
     getCurrent: () =>
-      request<{ success: boolean; data: { shift: any; summary: { openingCash: number; orderCount: number } } | null }>(
+      request<{ success: boolean; data: { shift: any; summary: ShiftSummary } | null }>(
         '/shifts/current'
       ),
     getHandoverInfo: () =>
@@ -279,12 +281,20 @@ export const api = {
             cashIn: number;
             cashOut: number;
             systemExpected: number;
+            openingNonCash?: number;
+            nonCashSales?: number;
+            nonCashIn?: number;
+            nonCashOut?: number;
+            expectedNonCash?: number;
             blindCountedCash: number;
             difference: number;
             status: string;
           };
         };
         requiresManagerPin?: boolean;
+        expectedCash?: number;
+        blindCountedCash?: number;
+        difference?: number;
       }>('/shifts/close', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -297,6 +307,7 @@ export const api = {
     recordMovement: (payload: {
       shiftId: string;
       type: 'CASH_IN' | 'CASH_OUT';
+      paymentChannel?: 'CASH' | 'NON_CASH';
       category: string;
       description?: string;
       amount: number;
@@ -314,6 +325,9 @@ export const api = {
           totalCashIn: number;
           totalCashOut: number;
           netMovement: number;
+          totalNonCashIn?: number;
+          totalNonCashOut?: number;
+          netNonCashMovement?: number;
           cashInCount: number;
           cashOutCount: number;
           totalCount: number;
@@ -667,6 +681,25 @@ export const api = {
       request<{ success: boolean; data: any; message: string }>(`/orders/${id}/void`, {
         method: 'POST',
         body: JSON.stringify(payload),
+      }),
+  },
+
+  // Held Orders (Persistent DB Parked Orders)
+  heldOrders: {
+    getAll: () => request<{ success: boolean; data: any[] }>('/held-orders'),
+    create: (payload: any) =>
+      request<{ success: boolean; data: any; message: string }>('/held-orders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    update: (id: string, payload: any) =>
+      request<{ success: boolean; data: any; message: string }>(`/held-orders/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    delete: (id: string) =>
+      request<{ success: boolean; message: string; data?: { id: string } }>(`/held-orders/${id}`, {
+        method: 'DELETE',
       }),
   },
 

@@ -724,6 +724,7 @@ export function AdminShiftsView() {
                   ) : (
                     filteredJournalMovements.map((m) => {
                       const isCashIn = m.type === 'CASH_IN';
+                      const isNonCash = (m.payment_channel || 'CASH') === 'NON_CASH';
                       return (
                         <tr key={m.id} style={{ borderBottom: '1px solid #f2f4ef', height: '44px' }}>
                           <td style={{ padding: '8px 12px', color: '#475569' }}>
@@ -765,6 +766,19 @@ export function AdminShiftsView() {
                             >
                               {isCashIn ? <ArrowDownLeft size={11} /> : <ArrowUpRight size={11} />}
                               {isCashIn ? 'Kas Masuk' : 'Kas Keluar'}
+                            </span>
+                            <span
+                              style={{
+                                marginLeft: '4px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                background: isNonCash ? '#e0f2fe' : '#edf3ee',
+                                color: isNonCash ? '#0369a1' : '#57695b',
+                                fontWeight: 700,
+                                fontSize: '10px',
+                              }}
+                            >
+                              {isNonCash ? 'Non-Tunai' : 'Tunai'}
                             </span>
                           </td>
                           <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1c2826' }}>{m.category}</td>
@@ -1681,10 +1695,10 @@ export function AdminShiftsView() {
                 </div>
                 <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                   <span style={{ fontSize: '10.5px', color: '#475569', fontWeight: 600, display: 'block' }}>
-                    Non-Tunai (QRIS/Transfer)
+                    Non-Tunai Akhir (QRIS/Transfer)
                   </span>
                   <b style={{ fontSize: '13px', color: '#0369a1' }}>
-                    Rp {Number(selectedShift.non_cash_sales || 0).toLocaleString('id-ID')}
+                    Rp {(Number(selectedShift.non_cash_sales || 0) + Number(selectedShift.total_non_cash_in || 0) - Number(selectedShift.total_non_cash_out || 0)).toLocaleString('id-ID')}
                   </b>
                 </div>
               </div>
@@ -1740,6 +1754,7 @@ export function AdminShiftsView() {
                   ) : (
                     movements.map((m) => {
                       const isCashIn = m.type === 'CASH_IN';
+                      const isNonCash = (m.payment_channel || 'CASH') === 'NON_CASH';
                       return (
                         <tr key={m.id} style={{ borderBottom: '1px solid #f0f0eb', height: '38px' }}>
                           <td style={{ padding: '0 8px', verticalAlign: 'middle' }}>
@@ -1758,6 +1773,19 @@ export function AdminShiftsView() {
                             >
                               {isCashIn ? <ArrowDownLeft size={11} /> : <ArrowUpRight size={11} />}
                               {isCashIn ? 'Kas Masuk' : 'Kas Keluar'}
+                            </span>
+                            <span
+                              style={{
+                                marginLeft: '4px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                background: isNonCash ? '#e0f2fe' : '#edf3ee',
+                                color: isNonCash ? '#0369a1' : '#57695b',
+                                fontWeight: 700,
+                                fontSize: '10px',
+                              }}
+                            >
+                              {isNonCash ? 'Non-Tunai' : 'Tunai'}
                             </span>
                           </td>
                           <td style={{ padding: '0 8px', verticalAlign: 'middle', fontWeight: 600, color: '#1c2826' }}>

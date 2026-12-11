@@ -18,6 +18,13 @@ export function initializeOrderSocketListener() {
         status: 'OCCUPIED',
       });
     }
+
+    if (event.heldOrderId) {
+      emitToClients('held_orders:changed', {
+        action: 'paid',
+        id: event.heldOrderId,
+      });
+    }
   });
 
   eventBus.on(ORDER_EVENTS.TABLE_STATUS_CHANGED, (event: TableStatusChangedEvent) => {

@@ -38,7 +38,7 @@ export function PosHeader({
   cartGrandTotal = 0,
 }: PosHeaderProps) {
   const { user, logout } = useAuth();
-  const { shift, summary, hasActiveShift } = useShift();
+  const { shift, summary, hasActiveShift, refreshShift } = useShift();
   const { isOnline, pendingOfflineCount, failedCount, isSyncing, triggerSync } = useOfflineSync();
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
   const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
@@ -94,7 +94,13 @@ export function PosHeader({
           <div ref={shiftRef} style={{ position: 'relative' }}>
             <button
               className={`pos-shift ${shiftDropdownOpen ? 'pos-shift-open' : ''}`}
-            onClick={() => setShiftDropdownOpen((prev) => !prev)}
+            onClick={() => {
+              const nextOpen = !shiftDropdownOpen;
+              setShiftDropdownOpen(nextOpen);
+              if (nextOpen && hasActiveShift) {
+                refreshShift();
+              }
+            }}
             title={shiftDropdownOpen ? 'Tutup Menu Sif Kasir (Esc)' : 'Buka Menu Sif & Profil Kasir'}
             aria-expanded={shiftDropdownOpen}
             style={{
@@ -165,7 +171,9 @@ export function PosHeader({
             <aside
               className="shift-popover"
               style={{
-                width: '320px',
+                width: '340px',
+                maxHeight: '86vh',
+                overflowY: 'auto',
                 padding: '16px',
                 borderRadius: '16px',
                 boxShadow: '0 20px 40px rgba(0, 0, 0, 0.16), 0 4px 12px rgba(0, 0, 0, 0.08)',
@@ -322,6 +330,73 @@ export function PosHeader({
                       {summary?.orderCount || 0} struk
                     </b>
                   </div>
+
+                  {/* Keterangan Kas Tunai Akhir */}
+                  {(() => {
+                    const openingCashVal = Number(summary?.openingCash ?? shift.opening_cash ?? 0);
+                    const cashInVal = Number(summary?.totalCashIn || 0);
+                    const cashOutVal = Number(summary?.totalCashOut || 0);
+                    const cashSalesVal = Number(summary?.cashSalesTotal || 0);
+                    const expectedCashVal = Number(
+                      summary?.expectedCash ?? (openingCashVal + cashInVal - cashOutVal + cashSalesVal)
+                    );
+
+                    const openingNonCashVal = Number(summary?.openingNonCash || 0);
+                    const nonCashInVal = Number(summary?.totalNonCashIn || 0);
+                    const nonCashOutVal = Number(summary?.totalNonCashOut || 0);
+                    const nonCashSalesVal = Number(summary?.nonCashSalesTotal || 0);
+                    const expectedNonCashVal = Number(
+                      summary?.expectedNonCash ?? (openingNonCashVal + nonCashInVal - nonCashOutVal + nonCashSalesVal)
+                    );
+
+                    return (
+                      <>
+                        <div
+                          style={{
+                            gridColumn: 'span 2',
+                            padding: '9px 10px',
+                            backgroundColor: '#f0fdf4',
+                            borderRadius: '10px',
+                            border: '1px solid #bbf7d0',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#166534' }}>
+                              Kas Tunai Akhir
+                            </span>
+                            <b style={{ fontSize: '13.5px', fontWeight: 800, color: '#15803d' }}>
+                              {rupiah(expectedCashVal)}
+                            </b>
+                          </div>
+                          <span style={{ fontSize: '10px', color: '#166534', opacity: 0.9, display: 'block', marginTop: '3px', lineHeight: 1.35 }}>
+                            Awal {rupiah(openingCashVal)} + Masuk {rupiah(cashInVal)} - Keluar {rupiah(cashOutVal)} + Jual {rupiah(cashSalesVal)}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            gridColumn: 'span 2',
+                            padding: '9px 10px',
+                            backgroundColor: '#f0f9ff',
+                            borderRadius: '10px',
+                            border: '1px solid #bae6fd',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#0369a1' }}>
+                              Rekap Non-Tunai Akhir
+                            </span>
+                            <b style={{ fontSize: '13.5px', fontWeight: 800, color: '#0284c7' }}>
+                              {rupiah(expectedNonCashVal)}
+                            </b>
+                          </div>
+                          <span style={{ fontSize: '10px', color: '#0369a1', opacity: 0.9, display: 'block', marginTop: '3px', lineHeight: 1.35 }}>
+                            Awal {rupiah(openingNonCashVal)} + Masuk {rupiah(nonCashInVal)} - Keluar {rupiah(nonCashOutVal)} + Jual {rupiah(nonCashSalesVal)}
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div
@@ -667,6 +742,23 @@ export function PosHeader({
 
         {/* Right: Quick Operational Tools */}
         <div className="pos-navbar-actions">
+          {/* Held Orders (Pesanan Ditahan) */}
+          <button
+            type="button"
+            onClick={onOpenHeldOrders}
+            className={`pos-nav-btn ${heldOrdersCount > 0 ? 'pos-nav-btn-active' : ''}`}
+            title="Daftar Pesanan Ditahan (Tersimpan di Database)"
+            aria-label="Pesanan Ditahan"
+          >
+            <Icon name="pause" size={13} />
+            <span className="pos-nav-text">Tahan</span>
+            {heldOrdersCount > 0 && (
+              <span className="pos-nav-badge">
+                {heldOrdersCount}
+              </span>
+            )}
+          </button>
+
           {/* Order History */}
           <button
             onClick={onOpenHistory}

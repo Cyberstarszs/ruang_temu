@@ -56,6 +56,7 @@ export interface DirectCheckoutInput {
   promoId?: string | null;
   promoCode?: string | null;
   redeemPoints?: number;
+  heldOrderId?: string | null;
   notes?: string;
 }
 
@@ -83,6 +84,7 @@ export class OrderService {
         promoId,
         promoCode,
         redeemPoints = 0,
+        heldOrderId,
         notes,
       } = input;
 
@@ -100,6 +102,30 @@ export class OrderService {
 
       const isOfflineSyncOrder = Boolean(notes && notes.includes('[OFFLINE SYNC]'));
       let offlineReroutedFromShiftId: string | null = null;
+      let settledHeldOrderId: string | null = null;
+
+      if (heldOrderId) {
+        const heldCheck = await client.query(
+          `SELECT id, status FROM held_orders WHERE id = $1 FOR UPDATE`,
+          [heldOrderId]
+        );
+        if (heldCheck.rows.length > 0) {
+          const heldRow = heldCheck.rows[0];
+          if (heldRow.status === 'PAID') {
+            if (isOfflineSyncOrder) {
+              // Offline duplicate safety: order already marked PAID, do not block unrelated retry unless needed, or settle cleanly
+              settledHeldOrderId = null;
+            } else {
+              throw {
+                statusCode: 409,
+                message: 'Pesanan ditahan ini sudah dibayar pada transaksi lain.',
+              };
+            }
+          } else if (heldRow.status === 'HELD') {
+            settledHeldOrderId = heldRow.id;
+          }
+        }
+      }
 
       // 1. Verify active shift (with offline sync auto-reroute to current active shift when original shift closed)
       let effectiveShiftId = shiftId;
@@ -853,6 +879,19 @@ export class OrderService {
         );
       }
 
+      // 11d. Mark held order as PAID if settled from held_orders
+      if (settledHeldOrderId) {
+        await client.query(
+          `UPDATE held_orders
+           SET status = 'PAID',
+               paid_order_id = $1,
+               paid_at = NOW(),
+               updated_at = NOW()
+           WHERE id = $2 AND status = 'HELD'`,
+          [order.id, settledHeldOrderId]
+        );
+      }
+
       await client.query('COMMIT');
 
       // 12. Dispatch Domain Event to In-Process EventBus
@@ -863,6 +902,7 @@ export class OrderService {
         displayTableNumber,
         totalAmount: order.total_amount,
         tableId: resolvedTableId,
+        heldOrderId: settledHeldOrderId,
         items: preparedItems,
         payments: paymentsList,
         notes,
@@ -979,7 +1019,7 @@ export class OrderService {
             `SELECT
                COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
                COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-             FROM cash_movements WHERE shift_id = $1`,
+             FROM cash_movements WHERE shift_id = $1 AND COALESCE(payment_channel, 'CASH') = 'CASH'`,
             [activeShift.id]
           );
           const drawerBalance =
@@ -990,8 +1030,8 @@ export class OrderService {
 
           if (drawerBalance >= cashPaidAmount) {
             await client.query(
-              `INSERT INTO cash_movements (shift_id, type, category, description, amount)
-               VALUES ($1, 'CASH_OUT', 'VOID_REFUND', $2, $3)`,
+              `INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount)
+               VALUES ($1, 'CASH_OUT', 'CASH', 'VOID_REFUND', $2, $3)`,
               [
                 activeShift.id,
                 `Refund tunai VOID lintas sif (${order.order_number}): ${reason}`,

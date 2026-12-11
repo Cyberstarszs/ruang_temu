@@ -30,6 +30,21 @@ export async function ensureShiftSchema(): Promise<void> {
       END $$;
     `);
 
+    await client.query(`
+      ALTER TABLE cash_movements
+        ADD COLUMN IF NOT EXISTS payment_channel VARCHAR(20) NOT NULL DEFAULT 'CASH';
+    `);
+
+    await client.query(`
+      DO $$ BEGIN
+        ALTER TABLE cash_movements
+          ADD CONSTRAINT cash_movements_payment_channel_check
+          CHECK (payment_channel IN ('CASH', 'NON_CASH'));
+      EXCEPTION
+        WHEN duplicate_object THEN null;
+      END $$;
+    `);
+
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK');

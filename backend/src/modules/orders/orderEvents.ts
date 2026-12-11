@@ -26,6 +26,7 @@ export interface OrderPaidEvent {
   displayTableNumber: string;
   totalAmount: number;
   tableId?: string | null;
+  heldOrderId?: string | null;
   items: PreparedOrderItem[];
   payments: any[];
   notes?: string | null;
