@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { Eye, EyeOff } from 'lucide-react';
 
 export default function AttendanceLoginPage() {
@@ -61,7 +62,7 @@ export default function AttendanceLoginPage() {
 
       {/* Form Login Khusus Absensi Karyawan */}
       <section className="staff-login-form">
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} autoComplete="off" noValidate>
           <header>
             <h1>Absensi Karyawan</h1>
             <i />
@@ -76,8 +77,7 @@ export default function AttendanceLoginPage() {
           <label>
             <span>Username</span>
             <input
-              type="text"
-              autoComplete="username"
+              {...NO_SAVE_PASSWORD_ATTRS}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Username"
@@ -91,8 +91,8 @@ export default function AttendanceLoginPage() {
             <span>Kata Sandi</span>
             <div className="staff-password-field">
               <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                {...NO_SAVE_PASSWORD_ATTRS}
+                className={showPassword ? undefined : 'masked-secret-input'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"

@@ -10,6 +10,7 @@ import {
   Store,
 } from 'lucide-react';
 import { authApi, setAuthToken, setAuthUser } from '../api/client';
+import { NO_SAVE_PASSWORD_ATTRS } from '../lib/noPasswordPopup';
 import type { User } from '../types';
 
 interface LoginViewProps {
@@ -127,7 +128,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onCancel }) => 
             justifyContent: 'center',
           }}
         >
-          <form onSubmit={submit} noValidate style={{ width: '100%', maxWidth: '360px' }}>
+          <form onSubmit={submit} autoComplete="off" noValidate style={{ width: '100%', maxWidth: '360px' }}>
             <header>
               <h1>Masuk Staf</h1>
               <i />
@@ -138,7 +139,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onCancel }) => 
               <div className="staff-input-field">
                 <input
                   autoFocus
-                  autoComplete="username"
+                  {...NO_SAVE_PASSWORD_ATTRS}
                   inputMode="text"
                   placeholder="Username"
                   value={username}
@@ -160,8 +161,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onSuccess, onCancel }) => 
               <div className="staff-password-field">
                 <input
                   id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className={showPassword ? undefined : 'masked-secret-input'}
                   placeholder="••••••••"
                   value={password}
                   disabled={processing}

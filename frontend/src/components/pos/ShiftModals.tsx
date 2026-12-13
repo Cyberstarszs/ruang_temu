@@ -20,6 +20,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import {
   Select,
   SelectContent,
@@ -172,7 +173,7 @@ export function OpenShiftModal({
           )}
         </header>
 
-        <form onSubmit={handleSubmit} style={{ flex: '1 1 auto', overflowY: 'auto', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <form onSubmit={handleSubmit} autoComplete="off" style={{ flex: '1 1 auto', overflowY: 'auto', padding: '18px 20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {error && (
             <div
               style={{
@@ -357,7 +358,8 @@ export function OpenShiftModal({
                         Jumlah uang fisik berbeda dengan saldo akhir shift sebelumnya. Panggil Owner untuk memasukkan PIN dan isi alasan selisih di bawah.
                       </p>
                       <input
-                        type="password"
+                        {...NO_SAVE_PASSWORD_ATTRS}
+                        className="masked-secret-input"
                         inputMode="numeric"
                         maxLength={6}
                         value={managerPin}

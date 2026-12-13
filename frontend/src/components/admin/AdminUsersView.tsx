@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api, resolveApiOrigin } from '@/lib/api';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { StaffUser, UserRole } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { FaceScanner, FaceCaptureResult } from '@/components/common/FaceScanner';
@@ -1219,7 +1220,7 @@ export function AdminUsersView() {
               </button>
             </div>
 
-            <form onSubmit={handleUpdateUser} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <form onSubmit={handleUpdateUser} autoComplete="off" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {editError && (
                 <div
                   style={{
@@ -1265,7 +1266,7 @@ export function AdminUsersView() {
                     Username Login
                   </label>
                   <input
-                    type="text"
+                    {...NO_SAVE_PASSWORD_ATTRS}
                     required
                     placeholder="Username"
                     value={editUsername}
@@ -1389,7 +1390,9 @@ export function AdminUsersView() {
                 {editPinMode === 'change' && (
                   <div style={{ marginTop: '4px' }}>
                     <input
-                      type="password"
+                      {...NO_SAVE_PASSWORD_ATTRS}
+                      className="masked-secret-input"
+                      inputMode="numeric"
                       maxLength={6}
                       placeholder="PIN"
                       value={editPinCode}
@@ -1435,7 +1438,8 @@ export function AdminUsersView() {
                   Ganti Kata Sandi (Opsional)
                 </label>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
                   placeholder="Password"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
@@ -1566,7 +1570,7 @@ export function AdminUsersView() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <form onSubmit={handleCreateUser} autoComplete="off" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {modalError && (
                 <div
                   style={{
@@ -1609,7 +1613,7 @@ export function AdminUsersView() {
                     Username Login
                   </label>
                   <input
-                    type="text"
+                    {...NO_SAVE_PASSWORD_ATTRS}
                     required
                     placeholder="Username"
                     value={username}
@@ -1648,7 +1652,8 @@ export function AdminUsersView() {
                     Kata Sandi (Password)
                   </label>
                   <input
-                    type="password"
+                    {...NO_SAVE_PASSWORD_ATTRS}
+                    className="masked-secret-input"
                     required
                     placeholder="••••••••"
                     value={password}
@@ -1668,7 +1673,9 @@ export function AdminUsersView() {
                     PIN Otorisasi (Opsional)
                   </label>
                   <input
-                    type="password"
+                    {...NO_SAVE_PASSWORD_ATTRS}
+                    className="masked-secret-input"
+                    inputMode="numeric"
                     maxLength={6}
                     placeholder="PIN"
                     value={pinCode}

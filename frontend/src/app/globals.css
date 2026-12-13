@@ -21664,3 +21664,8 @@ body,
     transform: rotate(360deg);
   }
 }
+
+/* Secret masking without type="password" so browsers do not trigger Save Password popups */
+.masked-secret-input {
+  -webkit-text-security: disc;
+}

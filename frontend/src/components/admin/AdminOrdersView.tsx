@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { Order, StoreSettings } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
@@ -2110,7 +2111,7 @@ export function AdminOrdersView() {
               </button>
             </div>
 
-            <form onSubmit={handleExecuteVoid} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <form onSubmit={handleExecuteVoid} autoComplete="off" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
 
               {voidError && (
                 <div
@@ -2132,7 +2133,9 @@ export function AdminOrdersView() {
                   PIN Owner (4 - 6 Digit)
                 </label>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
+                  inputMode="numeric"
                   required
                   minLength={4}
                   maxLength={6}

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { Eye, EyeOff } from 'lucide-react';
 
 export function LoginForm() {
@@ -50,7 +51,7 @@ export function LoginForm() {
 
       {/* Form Kanan: Rapi, Sederhana, Tanpa Elemen Berlebih */}
       <section className="staff-login-form">
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} autoComplete="off" noValidate>
           <header>
             <h1>Masuk</h1>
             <i />
@@ -65,8 +66,7 @@ export function LoginForm() {
           <label>
             <span>Username</span>
             <input
-              type="text"
-              autoComplete="username"
+              {...NO_SAVE_PASSWORD_ATTRS}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Username"
@@ -80,8 +80,8 @@ export function LoginForm() {
             <span>Kata Sandi</span>
             <div className="staff-password-field">
               <input
-                type={showPassword ? 'text' : 'password'}
-                autoComplete="current-password"
+                {...NO_SAVE_PASSWORD_ATTRS}
+                className={showPassword ? undefined : 'masked-secret-input'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password"

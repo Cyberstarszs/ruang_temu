@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Order } from '@/types';
 import { api } from '@/lib/api';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 
@@ -437,7 +438,8 @@ export function OrderHistoryModal({
                   PIN Otorisasi Owner (6 Digit)
                 </span>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
                   inputMode="numeric"
                   maxLength={6}
                   value={voidPin}
