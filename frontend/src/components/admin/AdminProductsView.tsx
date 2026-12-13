@@ -24,6 +24,8 @@ import {
   UploadCloud,
   Loader2,
   ChevronDown,
+  RotateCcw,
+  CheckCircle2,
 } from 'lucide-react';
 
 export function AdminProductsView() {
@@ -33,12 +35,15 @@ export function AdminProductsView() {
   const [isLoading, setIsLoading] = useState(true);
 
   // Filters
+  const [statusTab, setStatusTab] = useState<'ACTIVE' | 'INACTIVE' | 'ALL'>('ACTIVE');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [availabilityFilter, setAvailabilityFilter] = useState<'ALL' | 'AVAILABLE' | 'SOLDOUT'>('ALL');
   const [recipeFilter, setRecipeFilter] = useState<'ALL' | 'HAS_RECIPE' | 'NO_RECIPE'>('ALL');
   const [stationFilter, setStationFilter] = useState<'ALL' | 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeRecipePopover, setActiveRecipePopover] = useState<string | null>(null);
+  const [reactivatingProductId, setReactivatingProductId] = useState<string | null>(null);
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   // Recipe Formulation & Variant Modal
   const [formulatingProduct, setFormulatingProduct] = useState<Product | null>(null);
@@ -103,7 +108,7 @@ export function AdminProductsView() {
     setIsLoading(true);
     try {
       const [prodRes, ingRes, catRes] = await Promise.all([
-        api.products.getAll(),
+        api.products.getAll({ includeInactive: true }),
         api.inventory.getAll(),
         api.products.getCategories().catch(() => ({ success: false, data: [] })),
       ]);
@@ -597,37 +602,90 @@ export function AdminProductsView() {
     }
   };
 
-  // Delete Product Handler
+  // Delete (Soft-Deactivate) Product Handler
   const handleDeleteProduct = async () => {
     if (!deletingProduct) return;
     setIsDeleting(true);
+    setActionBanner(null);
     try {
       const res = await api.products.delete(deletingProduct.id);
       if (res.success) {
-        setProducts((prev) => prev.filter((p) => p.id !== deletingProduct.id));
+        const deactivatedName = deletingProduct.name;
+        setProducts((prev) =>
+          prev.map((p) => (p.id === deletingProduct.id ? { ...p, is_active: false } : p))
+        );
         setDeletingProduct(null);
+        setActionBanner({
+          type: 'success',
+          message: `Menu "${deactivatedName}" dinonaktifkan dan dipindahkan ke tab Menu Nonaktif.`,
+        });
       } else {
-        alert(res.message || 'Gagal menghapus produk.');
+        alert(res.message || 'Gagal menonaktifkan produk.');
       }
     } catch (err: any) {
-      alert(err.message || 'Terjadi kesalahan saat menghapus produk.');
+      alert(err.message || 'Terjadi kesalahan saat menonaktifkan produk.');
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleReactivateProduct = async (product: Product) => {
+    setReactivatingProductId(product.id);
+    setActionBanner(null);
+    try {
+      const res = await api.products.reactivate(product.id);
+      if (res.success) {
+        setProducts((prev) =>
+          prev.map((p) => (p.id === product.id ? { ...p, is_active: true } : p))
+        );
+        setActionBanner({
+          type: 'success',
+          message: `Menu "${product.name}" berhasil diaktifkan kembali dan kini tampil di kasir.`,
+        });
+      } else {
+        setActionBanner({
+          type: 'error',
+          message: res.message || 'Gagal mengaktifkan kembali menu.',
+        });
+      }
+    } catch (err: any) {
+      setActionBanner({
+        type: 'error',
+        message: err.message || 'Terjadi kesalahan saat mengaktifkan kembali menu.',
+      });
+    } finally {
+      setReactivatingProductId(null);
     }
   };
 
   const hasAnyRecipe = (p: Product) =>
     (p.recipe_count || 0) > 0 || Boolean(p.variants?.some((v) => (v.recipe_count || 0) > 0));
 
-  // KPI Calculations
-  const totalProducts = products.length;
-  const availableCount = products.filter((p) => !p.isSoldOut).length;
-  const soldOutCount = products.filter((p) => p.isSoldOut).length;
-  const formulatedCount = products.filter((p) => hasAnyRecipe(p)).length;
+  const activeProducts = useMemo(() => products.filter((p) => p.is_active !== false), [products]);
+  const inactiveProducts = useMemo(() => products.filter((p) => p.is_active === false), [products]);
+  const inactiveCount = inactiveProducts.length;
+
+  const statusScopedProducts = useMemo(() => {
+    if (statusTab === 'ACTIVE') return activeProducts;
+    if (statusTab === 'INACTIVE') return inactiveProducts;
+    return products;
+  }, [products, activeProducts, inactiveProducts, statusTab]);
+
+  // KPI Calculations (Active menus)
+  const totalProducts = activeProducts.length;
+  const availableCount = activeProducts.filter((p) => !p.isSoldOut).length;
+  const soldOutCount = activeProducts.filter((p) => p.isSoldOut).length;
+  const formulatedCount = activeProducts.filter((p) => hasAnyRecipe(p)).length;
   const unformulatedCount = totalProducts - formulatedCount;
 
-  // Average margin of formulated products with valid HPP
-  const formulatedWithCost = products.filter((p) => {
+  // Filter dropdown counts scoped to active tab
+  const tabAvailableCount = statusScopedProducts.filter((p) => p.is_active !== false && !p.isSoldOut).length;
+  const tabSoldOutCount = statusScopedProducts.filter((p) => p.is_active !== false && p.isSoldOut).length;
+  const tabFormulatedCount = statusScopedProducts.filter((p) => hasAnyRecipe(p)).length;
+  const tabUnformulatedCount = statusScopedProducts.length - tabFormulatedCount;
+
+  // Average margin of formulated active products with valid HPP
+  const formulatedWithCost = activeProducts.filter((p) => {
     if ((p.recipe_count || 0) > 0 && (p.recipe_hpp || 0) > 0 && p.price > 0) return true;
     return Boolean(p.variants?.some((v) => (v.recipe_count || 0) > 0 && (v.recipe_hpp || 0) > 0 && v.price > 0));
   });
@@ -647,7 +705,7 @@ export function AdminProductsView() {
 
   const avgPrice =
     totalProducts > 0
-      ? Math.round(products.reduce((sum, p) => sum + Number(p.price || 0), 0) / totalProducts)
+      ? Math.round(activeProducts.reduce((sum, p) => sum + Number(p.price || 0), 0) / totalProducts)
       : 0;
 
   // Dynamic categories list (seeded defaults + persisted + used by products)
@@ -669,28 +727,42 @@ export function AdminProductsView() {
     return unique;
   }, [categoryItems, products]);
 
-  // Category counts
+  // Active category counts for KPI Card 1
+  const activeCategoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const cat of availableCategories) {
+      counts[cat] = 0;
+    }
+    for (const p of activeProducts) {
+      counts[p.category] = (counts[p.category] || 0) + 1;
+    }
+    return counts;
+  }, [activeProducts, availableCategories]);
+
+  // Category counts scoped to selected status tab
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = {
-      ALL: products.length,
+      ALL: statusScopedProducts.length,
     };
     for (const cat of availableCategories) {
       counts[cat] = 0;
     }
-    for (const p of products) {
+    for (const p of statusScopedProducts) {
       counts[p.category] = (counts[p.category] || 0) + 1;
     }
     return counts;
-  }, [products, availableCategories]);
+  }, [statusScopedProducts, availableCategories]);
 
   const categories = useMemo(() => ['ALL', ...availableCategories], [availableCategories]);
 
   // Filtered Products
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    return statusScopedProducts.filter((p) => {
       if (selectedCategory !== 'ALL' && p.category !== selectedCategory) return false;
-      if (availabilityFilter === 'AVAILABLE' && p.isSoldOut) return false;
-      if (availabilityFilter === 'SOLDOUT' && !p.isSoldOut) return false;
+      if (statusTab !== 'INACTIVE') {
+        if (availabilityFilter === 'AVAILABLE' && (p.is_active === false || p.isSoldOut)) return false;
+        if (availabilityFilter === 'SOLDOUT' && (p.is_active === false || !p.isSoldOut)) return false;
+      }
       if (recipeFilter === 'HAS_RECIPE' && !hasAnyRecipe(p)) return false;
       if (recipeFilter === 'NO_RECIPE' && hasAnyRecipe(p)) return false;
       if (stationFilter !== 'ALL' && p.print_target !== stationFilter) return false;
@@ -705,7 +777,7 @@ export function AdminProductsView() {
 
       return true;
     });
-  }, [products, selectedCategory, availabilityFilter, recipeFilter, stationFilter, searchQuery]);
+  }, [statusScopedProducts, statusTab, selectedCategory, availabilityFilter, recipeFilter, stationFilter, searchQuery]);
 
   const isFilterActive =
     selectedCategory !== 'ALL' ||
@@ -737,13 +809,16 @@ export function AdminProductsView() {
           }}
         >
           <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase' }}>
-            Total Menu
+            Total Menu Aktif
           </span>
           <div style={{ fontSize: '22px', fontWeight: 800, color: '#1c2826' }}>
             {totalProducts} Menu
           </div>
           <div style={{ fontSize: '12px', color: '#71717a' }}>
-            Kopi: {categoryCounts['Kopi']} • Non-Kopi: {categoryCounts['Non-Kopi']} • Makanan: {categoryCounts['Makanan']}
+            Kopi: {activeCategoryCounts['Kopi'] || 0} • Non-Kopi: {activeCategoryCounts['Non-Kopi'] || 0} • Makanan: {activeCategoryCounts['Makanan'] || 0}
+            {inactiveCount > 0 && (
+              <span style={{ color: '#b91c1c', fontWeight: 600 }}> • Nonaktif: {inactiveCount}</span>
+            )}
           </div>
         </div>
 
@@ -817,6 +892,44 @@ export function AdminProductsView() {
         </div>
       </div>
 
+      {actionBanner && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            border: `1px solid ${actionBanner.type === 'success' ? '#bbf7d0' : '#fecaca'}`,
+            background: actionBanner.type === 'success' ? '#f0fdf4' : '#fef2f2',
+            color: actionBanner.type === 'success' ? '#166534' : '#991b1b',
+            fontSize: '12.5px',
+            fontWeight: 600,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {actionBanner.type === 'success' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
+            <span>{actionBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionBanner(null)}
+            style={{
+              background: 'transparent',
+              border: 'none',
+              color: 'inherit',
+              cursor: 'pointer',
+              display: 'flex',
+              padding: '2px',
+            }}
+            aria-label="Tutup notifikasi"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {/* 2. BAR FILTER & PENCARIAN */}
       <div
         style={{
@@ -829,7 +942,7 @@ export function AdminProductsView() {
           border: '1px solid #e7e8e3',
         }}
       >
-        {/* Baris Atas: Kategori Tabs & Tambah Menu */}
+        {/* Baris Status Menu (Aktif / Nonaktif / Semua) & Tombol Aksi Kanan */}
         <div
           style={{
             display: 'flex',
@@ -839,41 +952,72 @@ export function AdminProductsView() {
             gap: '10px',
           }}
         >
-          {/* Category Tabs */}
+          {/* Status Menu Tabs */}
           <div
             style={{
-              display: 'flex',
+              display: 'inline-flex',
               gap: '4px',
               background: '#f4f5f1',
-              padding: '2px',
+              padding: '3px',
               borderRadius: '8px',
               border: '1px solid #e5e7e0',
               flexWrap: 'wrap',
             }}
           >
-            {categories.map((cat) => {
-              const active = selectedCategory === cat;
-              const count = categoryCounts[cat] || 0;
-              return (
-                <button
-                  key={cat}
-                  onClick={() => setSelectedCategory(cat)}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    background: active ? '#57695b' : 'transparent',
-                    color: active ? '#ffffff' : '#4b5563',
-                    fontSize: '11.5px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    transition: 'all 0.12s ease',
-                  }}
-                >
-                  {cat === 'ALL' ? 'Semua' : cat} ({count})
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              onClick={() => setStatusTab('ACTIVE')}
+              style={{
+                padding: '5px 12px',
+                borderRadius: '6px',
+                border: 'none',
+                background: statusTab === 'ACTIVE' ? '#57695b' : 'transparent',
+                color: statusTab === 'ACTIVE' ? '#ffffff' : '#4b5563',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                transition: 'all 0.12s ease',
+              }}
+            >
+              Menu Aktif ({activeProducts.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStatusTab('INACTIVE');
+                setAvailabilityFilter('ALL');
+              }}
+              style={{
+                padding: '5px 12px',
+                borderRadius: '6px',
+                border: 'none',
+                background: statusTab === 'INACTIVE' ? '#b91c1c' : 'transparent',
+                color: statusTab === 'INACTIVE' ? '#ffffff' : inactiveCount > 0 ? '#b91c1c' : '#64746b',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                transition: 'all 0.12s ease',
+              }}
+            >
+              Menu Nonaktif ({inactiveCount})
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatusTab('ALL')}
+              style={{
+                padding: '5px 12px',
+                borderRadius: '6px',
+                border: 'none',
+                background: statusTab === 'ALL' ? '#1c2826' : 'transparent',
+                color: statusTab === 'ALL' ? '#ffffff' : '#4b5563',
+                fontSize: '12px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'all 0.12s ease',
+              }}
+            >
+              Semua Status ({products.length})
+            </button>
           </div>
 
           {/* Tombol Aksi Kanan: Matriks BCG & Tambah Menu */}
@@ -919,6 +1063,45 @@ export function AdminProductsView() {
           </div>
         </div>
 
+        {/* Baris Kategori Tabs */}
+        <div
+          style={{
+            display: 'flex',
+            gap: '4px',
+            background: '#f4f5f1',
+            padding: '2px',
+            borderRadius: '8px',
+            border: '1px solid #e5e7e0',
+            flexWrap: 'wrap',
+            width: 'fit-content',
+            maxWidth: '100%',
+          }}
+        >
+          {categories.map((cat) => {
+            const active = selectedCategory === cat;
+            const count = categoryCounts[cat] || 0;
+            return (
+              <button
+                key={cat}
+                onClick={() => setSelectedCategory(cat)}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  background: active ? '#57695b' : 'transparent',
+                  color: active ? '#ffffff' : '#4b5563',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  transition: 'all 0.12s ease',
+                }}
+              >
+                {cat === 'ALL' ? 'Semua' : cat} ({count})
+              </button>
+            );
+          })}
+        </div>
+
         {/* Baris Bawah: Dropdown Filter & Pencarian */}
         <div
           style={{
@@ -929,15 +1112,21 @@ export function AdminProductsView() {
           }}
         >
           {/* Filter Ketersediaan (Shadcn UI) */}
-          <div style={{ width: '180px' }}>
-            <Select value={availabilityFilter} onValueChange={(val) => setAvailabilityFilter(val as any)}>
-              <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
+          <div style={{ width: '185px' }}>
+            <Select
+              value={statusTab === 'INACTIVE' ? 'ALL' : availabilityFilter}
+              onValueChange={(val) => setAvailabilityFilter(val as any)}
+              disabled={statusTab === 'INACTIVE'}
+            >
+              <SelectTrigger style={{ height: '34px', background: '#f7f7f5', opacity: statusTab === 'INACTIVE' ? 0.55 : 1 }}>
                 <SelectValue placeholder="Stok" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="ALL">Semua Ketersediaan</SelectItem>
-                <SelectItem value="AVAILABLE">Tersedia ({availableCount})</SelectItem>
-                <SelectItem value="SOLDOUT">Habis ({soldOutCount})</SelectItem>
+                <SelectItem value="ALL">
+                  {statusTab === 'INACTIVE' ? 'Status: Nonaktif' : 'Semua Ketersediaan'}
+                </SelectItem>
+                <SelectItem value="AVAILABLE">Tersedia ({tabAvailableCount})</SelectItem>
+                <SelectItem value="SOLDOUT">Habis ({tabSoldOutCount})</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -950,8 +1139,8 @@ export function AdminProductsView() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="ALL">Semua Resep</SelectItem>
-                <SelectItem value="HAS_RECIPE">Sudah Ada Resep ({formulatedCount})</SelectItem>
-                <SelectItem value="NO_RECIPE">Belum Ada Resep ({unformulatedCount})</SelectItem>
+                <SelectItem value="HAS_RECIPE">Sudah Ada Resep ({tabFormulatedCount})</SelectItem>
+                <SelectItem value="NO_RECIPE">Belum Ada Resep ({tabUnformulatedCount})</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1082,11 +1271,14 @@ export function AdminProductsView() {
               ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#9ca3af', fontStyle: 'italic' }}>
-                    Tidak ada menu yang sesuai.
+                    {statusTab === 'INACTIVE' && !isFilterActive
+                      ? 'Tidak ada menu yang dinonaktifkan.'
+                      : 'Tidak ada menu yang sesuai.'}
                   </td>
                 </tr>
               ) : (
                 filteredProducts.map((p) => {
+                  const isInactive = p.is_active === false;
                   const isSoldOut = Boolean(p.is_force_sold_out || p.is_auto_sold_out);
                   const variants = p.variants || [];
                   const hasBaseRecipe = (p.recipe_count || 0) > 0;
@@ -1114,6 +1306,8 @@ export function AdminProductsView() {
                         borderBottom: '1px solid #f0f0eb',
                         height: '46px',
                         transition: 'background 0.12s',
+                        background: isInactive ? '#fafaf8' : undefined,
+                        opacity: isInactive ? 0.88 : 1,
                       }}
                     >
                       {/* Foto */}
@@ -1160,12 +1354,27 @@ export function AdminProductsView() {
                           <span
                             style={{
                               fontWeight: 700,
-                              color: '#1c2826',
+                              color: isInactive ? '#64746b' : '#1c2826',
                               fontSize: '12px',
                             }}
                           >
                             {p.name}
                           </span>
+                          {isInactive && (
+                            <span
+                              style={{
+                                fontSize: '10px',
+                                background: '#fee2e2',
+                                color: '#991b1b',
+                                padding: '1px 5px',
+                                borderRadius: '4px',
+                                fontWeight: 700,
+                              }}
+                              title="Menu sedang dinonaktifkan (tidak tampil di kasir)"
+                            >
+                              Nonaktif
+                            </span>
+                          )}
                           {p.is_favorite && (
                             <span
                               style={{
@@ -1460,89 +1669,138 @@ export function AdminProductsView() {
 
                       {/* Ketersediaan */}
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
-                        <button
-                          onClick={() => handleToggleSoldOut(p)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: '3px 8px',
-                            borderRadius: '5px',
-                            border: 'none',
-                            background: isSoldOut ? '#fee2e2' : '#dcfce7',
-                            color: isSoldOut ? '#b91c1c' : '#15803d',
-                            fontWeight: 700,
-                            fontSize: '11px',
-                            cursor: 'pointer',
-                          }}
-                          title={
-                            p.is_auto_sold_out && !p.is_force_sold_out
-                              ? 'Otomatis habis karena ada stok bahan resep yang kurang di inventaris.'
-                              : p.is_force_sold_out
-                              ? 'Status habis diatur manual oleh kasir/admin.'
-                              : 'Klik untuk mengubah ketersediaan di kasir'
-                          }
-                        >
-                          {isSoldOut
-                            ? (p.is_auto_sold_out && !p.is_force_sold_out ? 'Habis (Stok)' : 'Habis')
-                            : 'Tersedia'}
-                        </button>
+                        {isInactive ? (
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: '1px solid #e2e8f0',
+                              background: '#f1f5f9',
+                              color: '#475569',
+                              fontWeight: 700,
+                              fontSize: '11px',
+                            }}
+                            title="Menu sedang dinonaktifkan dan disembunyikan dari kasir."
+                          >
+                            Nonaktif
+                          </span>
+                        ) : (
+                          <button
+                            onClick={() => handleToggleSoldOut(p)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: 'none',
+                              background: isSoldOut ? '#fee2e2' : '#dcfce7',
+                              color: isSoldOut ? '#b91c1c' : '#15803d',
+                              fontWeight: 700,
+                              fontSize: '11px',
+                              cursor: 'pointer',
+                            }}
+                            title={
+                              p.is_auto_sold_out && !p.is_force_sold_out
+                                ? 'Otomatis habis karena ada stok bahan resep yang kurang di inventaris.'
+                                : p.is_force_sold_out
+                                ? 'Status habis diatur manual oleh kasir/admin.'
+                                : 'Klik untuk mengubah ketersediaan di kasir'
+                            }
+                          >
+                            {isSoldOut
+                              ? (p.is_auto_sold_out && !p.is_force_sold_out ? 'Habis (Stok)' : 'Habis')
+                              : 'Tersedia'}
+                          </button>
+                        )}
                       </td>
 
                       {/* Aksi */}
                       <td style={{ padding: '8px 14px', verticalAlign: 'middle', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        {isInactive ? (
                           <button
-                            onClick={() => openRecipeModal(p)}
+                            type="button"
+                            disabled={reactivatingProductId === p.id}
+                            onClick={() => handleReactivateProduct(p)}
                             style={{
-                              padding: '3px 9px',
-                              background: '#f2f4ef',
-                              color: '#57695b',
-                              border: '1px solid #dcdfd5',
-                              borderRadius: '5px',
-                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '4px 10px',
+                              background: '#dcfce7',
+                              color: '#15803d',
+                              border: '1px solid #bbf7d0',
+                              borderRadius: '6px',
+                              fontWeight: 700,
                               fontSize: '11px',
-                              cursor: 'pointer',
+                              cursor: reactivatingProductId === p.id ? 'wait' : 'pointer',
+                              opacity: reactivatingProductId === p.id ? 0.7 : 1,
                             }}
-                            title="Aturan Resep & HPP"
+                            title="Aktifkan kembali menu ini agar tampil di kasir"
                           >
-                            Resep
+                            {reactivatingProductId === p.id ? (
+                              <Loader2 size={12} className="spin" />
+                            ) : (
+                              <RotateCcw size={12} />
+                            )}
+                            <span>{reactivatingProductId === p.id ? 'Mengaktifkan...' : 'Aktifkan Kembali'}</span>
                           </button>
+                        ) : (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <button
+                              onClick={() => openRecipeModal(p)}
+                              style={{
+                                padding: '3px 9px',
+                                background: '#f2f4ef',
+                                color: '#57695b',
+                                border: '1px solid #dcdfd5',
+                                borderRadius: '5px',
+                                fontWeight: 600,
+                                fontSize: '11px',
+                                cursor: 'pointer',
+                              }}
+                              title="Aturan Resep & HPP"
+                            >
+                              Resep
+                            </button>
 
-                          <button
-                            onClick={() => openEditProductModal(p)}
-                            style={{
-                              padding: '4px 6px',
-                              background: '#f7f7f5',
-                              color: '#64746b',
-                              border: '1px solid #e2e4dc',
-                              borderRadius: '5px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                            }}
-                            title="Edit Data Menu"
-                          >
-                            <Pencil size={12} />
-                          </button>
+                            <button
+                              onClick={() => openEditProductModal(p)}
+                              style={{
+                                padding: '4px 6px',
+                                background: '#f7f7f5',
+                                color: '#64746b',
+                                border: '1px solid #e2e4dc',
+                                borderRadius: '5px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                              }}
+                              title="Edit Data Menu"
+                            >
+                              <Pencil size={12} />
+                            </button>
 
-                          <button
-                            onClick={() => setDeletingProduct(p)}
-                            style={{
-                              padding: '4px 6px',
-                              background: '#fef2f2',
-                              color: '#b91c1c',
-                              border: '1px solid #fecaca',
-                              borderRadius: '5px',
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                            }}
-                            title="Nonaktifkan Menu"
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        </div>
+                            <button
+                              onClick={() => setDeletingProduct(p)}
+                              style={{
+                                padding: '4px 6px',
+                                background: '#fef2f2',
+                                color: '#b91c1c',
+                                border: '1px solid #fecaca',
+                                borderRadius: '5px',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                              }}
+                              title="Nonaktifkan Menu"
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   );
@@ -3055,6 +3313,10 @@ export function AdminProductsView() {
                 SKU: {deletingProduct.sku} • Rp {Number(deletingProduct.price).toLocaleString('id-ID')}
               </div>
             </div>
+
+            <p style={{ margin: 0, fontSize: '11.5px', color: '#64746b', lineHeight: 1.45 }}>
+              Menu ini akan disembunyikan dari kasir dan dipindahkan ke tab <strong>Menu Nonaktif</strong> (bisa diaktifkan kembali kapan saja).
+            </p>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button

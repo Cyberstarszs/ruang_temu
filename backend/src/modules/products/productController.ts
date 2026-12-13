@@ -79,6 +79,7 @@ export async function createCategory(req: Request, res: Response, next: NextFunc
 
 export async function getProducts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
+    const includeInactive = req.query.includeInactive === 'true' && req.user?.role === 'OWNER';
     const productsRes = await pool.query(`
       SELECT 
         p.*,
@@ -234,9 +235,9 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
           '[]'::json
         ) as modifiers
       FROM products p
-      WHERE p.is_active = TRUE
-      ORDER BY p.category ASC, p.name ASC
-    `);
+      WHERE ($1::boolean = TRUE OR p.is_active = TRUE)
+      ORDER BY p.is_active DESC, p.category ASC, p.name ASC
+    `, [includeInactive]);
 
     const products = productsRes.rows.map((row) => {
       const variants = Array.isArray(row.variants)
@@ -253,6 +254,7 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
 
       return {
         ...row,
+        is_active: Boolean(row.is_active),
         price: Number(row.price),
         recipe_hpp: Math.round(Number(row.recipe_hpp) || 0),
         recipe_count: Number(row.recipe_count) || 0,
@@ -421,6 +423,29 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
     res.json({
       success: true,
       message: `Produk ${result.rows[0].name} berhasil dinonaktifkan.`,
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reactivateProduct(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = req.params;
+    const result = await pool.query(`
+      UPDATE products SET is_active = TRUE, updated_at = NOW()
+      WHERE id = $1 RETURNING *
+    `, [id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: `Produk ${result.rows[0].name} berhasil diaktifkan kembali.`,
       data: result.rows[0],
     });
   } catch (err) {

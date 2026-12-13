@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRoles } from '../../middlewares/auth';
+import { optionalAuth, requireAuth, requireRoles } from '../../middlewares/auth';
 import {
   getProducts,
   getCategories,
@@ -8,6 +8,7 @@ import {
   createProduct,
   updateProduct,
   deleteProduct,
+  reactivateProduct,
   getProductRecipes,
   updateProductRecipes,
   createProductVariant,
@@ -18,8 +19,8 @@ import {
 
 const router = Router();
 
-// Public / POS endpoint
-router.get('/', getProducts);
+// Public / POS endpoint (optionalAuth allows OWNER to query ?includeInactive=true)
+router.get('/', optionalAuth, getProducts);
 router.get('/categories', getCategories);
 router.post('/categories', requireAuth, requireRoles('OWNER'), createCategory);
 
@@ -33,6 +34,7 @@ router.post('/upload-image', requireAuth, requireRoles('OWNER'), uploadProductIm
 router.post('/', requireAuth, requireRoles('OWNER'), createProduct);
 router.put('/:id', requireAuth, requireRoles('OWNER'), updateProduct);
 router.delete('/:id', requireAuth, requireRoles('OWNER'), deleteProduct);
+router.patch('/:id/reactivate', requireAuth, requireRoles('OWNER'), reactivateProduct);
 router.get('/:id/recipes', requireAuth, requireRoles('OWNER'), getProductRecipes);
 router.put('/:id/recipes', requireAuth, requireRoles('OWNER'), updateProductRecipes);
 router.post('/:id/variants', requireAuth, requireRoles('OWNER'), createProductVariant);

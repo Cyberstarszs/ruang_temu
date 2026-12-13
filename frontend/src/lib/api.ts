@@ -114,7 +114,10 @@ export const api = {
 
   // Products
   products: {
-    getAll: () => request<{ success: boolean; data: any[] }>('/products'),
+    getAll: (options?: { includeInactive?: boolean }) =>
+      request<{ success: boolean; data: any[] }>(
+        options?.includeInactive ? '/products?includeInactive=true' : '/products'
+      ),
     getCategories: () => request<{ success: boolean; data: any[] }>('/products/categories'),
     createCategory: (payload: { name: string; default_print_target?: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' }) =>
       request<{ success: boolean; data: any; message: string }>('/products/categories', {
@@ -144,6 +147,10 @@ export const api = {
     delete: (id: string) =>
       request<{ success: boolean; data: any; message: string }>(`/products/${id}`, {
         method: 'DELETE',
+      }),
+    reactivate: (id: string) =>
+      request<{ success: boolean; data: any; message: string }>(`/products/${id}/reactivate`, {
+        method: 'PATCH',
       }),
     getRecipes: (id: string, variantId?: string | null) =>
       request<{ success: boolean; data: { recipes: any[]; totalHpp: number; variantId?: string | null } }>(
