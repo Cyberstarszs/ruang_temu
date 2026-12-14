@@ -25,13 +25,14 @@ import {
   Wifi,
   Copy,
   RefreshCw,
+  Gift,
 } from 'lucide-react';
 
 export function AdminSettingsView() {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<'PROFILE' | 'CASHIER' | 'PRINTERS' | 'ATTENDANCE'>('PROFILE');
+  const [activeTab, setActiveTab] = useState<'PROFILE' | 'CASHIER' | 'PRINTERS' | 'ATTENDANCE' | 'REFERRAL'>('PROFILE');
   const [previewStation, setPreviewStation] = useState<'CASHIER' | 'BAR' | 'KITCHEN'>('CASHIER');
 
   // Form Fields: Profil
@@ -80,6 +81,17 @@ export function AdminSettingsView() {
   const [attendanceMaxGpsAccuracy, setAttendanceMaxGpsAccuracy] = useState('100');
   const [detectedNetwork, setDetectedNetwork] = useState<{ clientIp: string; suggestedSubnet: string } | null>(null);
   const [isGettingGps, setIsGettingGps] = useState(false);
+
+  // Form Fields: Program Referal Member
+  const [referralEnabled, setReferralEnabled] = useState(true);
+  const [referralDiscountType, setReferralDiscountType] = useState<'PERCENT' | 'FIXED_AMOUNT'>('PERCENT');
+  const [referralDiscountValue, setReferralDiscountValue] = useState('10');
+  const [referralMaxDiscount, setReferralMaxDiscount] = useState('15000');
+  const [referralMinSpend, setReferralMinSpend] = useState('30000');
+  const [referralPointsPer10k, setReferralPointsPer10k] = useState('1');
+  const [referralMaxPointsPerOrder, setReferralMaxPointsPerOrder] = useState('');
+  const [loyaltyEarnSpendUnit, setLoyaltyEarnSpendUnit] = useState('10000');
+  const [loyaltyPointValueIdr, setLoyaltyPointValueIdr] = useState('100');
 
   // Feedback Toast
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -159,6 +171,43 @@ export function AdminSettingsView() {
             ? String(d.attendance_max_gps_accuracy_meters)
             : '100'
         );
+        setReferralEnabled(d.referral_enabled !== false);
+        setReferralDiscountType(d.referral_discount_type === 'FIXED_AMOUNT' ? 'FIXED_AMOUNT' : 'PERCENT');
+        setReferralDiscountValue(
+          d.referral_discount_value !== null && d.referral_discount_value !== undefined
+            ? String(d.referral_discount_value)
+            : '10'
+        );
+        setReferralMaxDiscount(
+          d.referral_max_discount !== null && d.referral_max_discount !== undefined
+            ? String(d.referral_max_discount)
+            : ''
+        );
+        setReferralMinSpend(
+          d.referral_min_spend !== null && d.referral_min_spend !== undefined
+            ? String(d.referral_min_spend)
+            : '30000'
+        );
+        setReferralPointsPer10k(
+          d.referral_points_per_10k !== null && d.referral_points_per_10k !== undefined
+            ? String(d.referral_points_per_10k)
+            : '1'
+        );
+        setReferralMaxPointsPerOrder(
+          d.referral_max_points_per_order !== null && d.referral_max_points_per_order !== undefined
+            ? String(d.referral_max_points_per_order)
+            : ''
+        );
+        setLoyaltyEarnSpendUnit(
+          d.loyalty_earn_spend_unit !== null && d.loyalty_earn_spend_unit !== undefined
+            ? String(d.loyalty_earn_spend_unit)
+            : '10000'
+        );
+        setLoyaltyPointValueIdr(
+          d.loyalty_point_value_idr !== null && d.loyalty_point_value_idr !== undefined
+            ? String(d.loyalty_point_value_idr)
+            : '100'
+        );
         if (res.meta) {
           setDetectedNetwork(res.meta);
         }
@@ -215,6 +264,21 @@ export function AdminSettingsView() {
         attendance_allowed_ips: attendanceAllowedIps.trim() || '192.168.0.,192.168.1.,127.0.0.1,::1',
         attendance_min_face_match_pct: Math.min(95, Math.max(60, Number(attendanceMinFaceMatchPct) || 78)),
         attendance_max_gps_accuracy_meters: Math.min(1000, Math.max(10, Number(attendanceMaxGpsAccuracy) || 100)),
+        referral_enabled: referralEnabled,
+        referral_discount_type: referralDiscountType,
+        referral_discount_value: Math.max(0, Number(referralDiscountValue) || 0),
+        referral_max_discount:
+          referralDiscountType === 'PERCENT' && referralMaxDiscount.trim() !== ''
+            ? Math.max(0, Number(referralMaxDiscount) || 0)
+            : null,
+        referral_min_spend: Math.max(0, Number(referralMinSpend) || 0),
+        referral_points_per_10k: Math.max(0, Math.floor(Number(referralPointsPer10k) || 0)),
+        referral_max_points_per_order:
+          referralMaxPointsPerOrder.trim() !== ''
+            ? Math.max(1, Math.floor(Number(referralMaxPointsPerOrder) || 1))
+            : null,
+        loyalty_earn_spend_unit: Math.max(0, Number(loyaltyEarnSpendUnit) || 0),
+        loyalty_point_value_idr: Math.max(0, Number(loyaltyPointValueIdr) || 0),
       };
 
       const res = await api.settings.update(payload);
@@ -480,6 +544,7 @@ export function AdminSettingsView() {
               [
                 { id: 'PROFILE', label: 'Profil Kafe', icon: Store },
                 { id: 'CASHIER', label: 'Kasir & Struk', icon: Receipt },
+                { id: 'REFERRAL', label: 'Poin & Referal', icon: Gift },
                 { id: 'PRINTERS', label: 'Stasion Printer', icon: Printer },
                 { id: 'ATTENDANCE', label: 'Absensi & GPS', icon: MapPin },
               ] as const
@@ -749,6 +814,231 @@ export function AdminSettingsView() {
                       fontFamily: 'inherit',
                     }}
                   />
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2B: POIN LOYALITAS & PROGRAM REFERAL MEMBER */}
+            {activeTab === 'REFERRAL' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div
+                  style={{
+                    padding: '12px',
+                    borderRadius: '10px',
+                    background: '#f8faf8',
+                    border: '1px solid #e7e8e3',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#1c2826' }}>
+                    Aturan Poin Loyalitas Umum
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                        Belanja per 1 Poin (Rp)
+                      </label>
+                      <NumberInput
+                        value={loyaltyEarnSpendUnit}
+                        onChange={(e) => setLoyaltyEarnSpendUnit(e.target.value)}
+                        placeholder="10000"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #d1d5db',
+                          fontSize: '12.5px',
+                          outline: 'none',
+                          background: '#ffffff',
+                        }}
+                      />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                        Default Rp 10.000 = 1 poin pembeli (isi 0 untuk menonaktifkan)
+                      </span>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                        Nilai Tukar 1 Poin (Rp)
+                      </label>
+                      <NumberInput
+                        value={loyaltyPointValueIdr}
+                        onChange={(e) => setLoyaltyPointValueIdr(e.target.value)}
+                        placeholder="100"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #d1d5db',
+                          fontSize: '12.5px',
+                          outline: 'none',
+                          background: '#ffffff',
+                        }}
+                      />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                        Default 1 poin = Rp 100 potongan saat ditukar di kasir
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: referralEnabled ? '1px solid #bbf7d0' : '1px solid #e7e8e3',
+                    background: referralEnabled ? '#f0fdf4' : '#fafaf8',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1c2826' }}>
+                      Aktifkan Program Kode Referal
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64746b', marginTop: '2px' }}>
+                      Pembeli mendapat diskon & pemilik kode referal mendapat poin otomatis
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={referralEnabled}
+                    onChange={(e) => setReferralEnabled(e.target.checked)}
+                    style={{ width: '18px', height: '18px', accentColor: '#57695b', cursor: 'pointer' }}
+                  />
+                </label>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Jenis Diskon Pelanggan
+                    </label>
+                    <Select
+                      value={referralDiscountType}
+                      onValueChange={(v) => setReferralDiscountType(v === 'FIXED_AMOUNT' ? 'FIXED_AMOUNT' : 'PERCENT')}
+                    >
+                      <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
+                        <SelectValue placeholder="Pilih tipe" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="PERCENT">Persentase (%)</SelectItem>
+                        <SelectItem value="FIXED_AMOUNT">Nominal Tetap (Rp)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      {referralDiscountType === 'PERCENT' ? 'Besaran Diskon (%)' : 'Nominal Diskon (Rp)'}
+                    </label>
+                    <NumberInput
+                      allowDecimal={referralDiscountType === 'PERCENT'}
+                      value={referralDiscountValue}
+                      onChange={(e) => setReferralDiscountValue(e.target.value)}
+                      placeholder={referralDiscountType === 'PERCENT' ? '10' : '5000'}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Minimal Belanja (Rp)
+                    </label>
+                    <NumberInput
+                      value={referralMinSpend}
+                      onChange={(e) => setReferralMinSpend(e.target.value)}
+                      placeholder="30000"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Maks. Diskon (Rp, opsional)
+                    </label>
+                    <NumberInput
+                      value={referralMaxDiscount}
+                      disabled={referralDiscountType !== 'PERCENT'}
+                      onChange={(e) => setReferralMaxDiscount(e.target.value)}
+                      placeholder={referralDiscountType === 'PERCENT' ? '15000' : 'Hanya untuk %'}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                        opacity: referralDiscountType === 'PERCENT' ? 1 : 0.6,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Poin Referrer per Rp 10.000
+                    </label>
+                    <NumberInput
+                      value={referralPointsPer10k}
+                      onChange={(e) => setReferralPointsPer10k(e.target.value)}
+                      placeholder="1"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                        1 poin bernilai Rp {Math.max(0, Number(loyaltyPointValueIdr) || 0).toLocaleString('id-ID')} saat ditukar kasir
+                      </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Batas Maks. Poin / Transaksi
+                    </label>
+                    <NumberInput
+                      value={referralMaxPointsPerOrder}
+                      onChange={(e) => setReferralMaxPointsPerOrder(e.target.value)}
+                      placeholder="Kosong = tanpa batas"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                    <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                      Kosongkan jika tidak perlu pembatasan poin per order
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -1482,8 +1772,100 @@ export function AdminSettingsView() {
           </form>
         </div>
 
-        {/* RIGHT COLUMN: INTERACTIVE PRINT PREVIEWS OR ATTENDANCE SUMMARY */}
-        {activeTab === 'ATTENDANCE' ? (
+        {/* RIGHT COLUMN: INTERACTIVE PRINT PREVIEWS, REFERRAL SIMULATION, OR ATTENDANCE SUMMARY */}
+        {activeTab === 'REFERRAL' ? (
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              border: '1px solid #e7e8e3',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                padding: '12px 16px',
+                borderBottom: '1px solid #e7e8e3',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <strong style={{ fontSize: '13px', color: '#1c2826' }}>Simulasi & Aturan Referal</strong>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: referralEnabled ? '#dcfce7' : '#f4f4f5',
+                  color: referralEnabled ? '#15803d' : '#71717a',
+                }}
+              >
+                {referralEnabled ? 'Aktif' : 'Nonaktif'}
+              </span>
+            </div>
+            <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12.5px' }}>
+              {(() => {
+                const sampleSubtotal = 100000;
+                const dVal = Math.max(0, Number(referralDiscountValue) || 0);
+                const dMax = referralMaxDiscount.trim() !== '' ? Math.max(0, Number(referralMaxDiscount) || 0) : null;
+                const ptsPer10k = Math.max(0, Math.floor(Number(referralPointsPer10k) || 0));
+                const maxPts = referralMaxPointsPerOrder.trim() !== '' ? Math.max(1, Math.floor(Number(referralMaxPointsPerOrder) || 1)) : null;
+                const spendUnit = Math.max(0, Number(loyaltyEarnSpendUnit) || 0);
+                const ptValIdr = Math.max(0, Number(loyaltyPointValueIdr) || 0);
+
+                let sampleDiscount =
+                  referralDiscountType === 'PERCENT'
+                    ? (dVal / 100) * sampleSubtotal
+                    : Math.min(dVal, sampleSubtotal);
+                if (referralDiscountType === 'PERCENT' && dMax && dMax > 0) {
+                  sampleDiscount = Math.min(sampleDiscount, dMax);
+                }
+                sampleDiscount = Math.round(sampleDiscount);
+                const netSpend = Math.max(0, sampleSubtotal - sampleDiscount);
+                let samplePoints = Math.floor(netSpend / 10000) * ptsPer10k;
+                if (maxPts && maxPts > 0) samplePoints = Math.min(samplePoints, maxPts);
+                const pointsRupiahValue = samplePoints * ptValIdr;
+                const buyerEarnedSamplePts = spendUnit > 0 ? Math.floor(netSpend / spendUnit) : 0;
+                const buyerEarnedValue = buyerEarnedSamplePts * ptValIdr;
+
+                return (
+                  <>
+                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#57695b' }}>
+                      Contoh Simulasi Transaksi Rp 100.000
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Potongan Pelanggan Baru</span>
+                      <b style={{ color: '#15803d' }}>Rp {sampleDiscount.toLocaleString('id-ID')}</b>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Belanja Bersih Setelah Diskon</span>
+                      <b style={{ color: '#1c2826' }}>Rp {netSpend.toLocaleString('id-ID')}</b>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Poin Loyalitas Pembeli</span>
+                      <b style={{ color: '#1c2826' }}>+{buyerEarnedSamplePts} pts (senilai Rp {buyerEarnedValue.toLocaleString('id-ID')})</b>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
+                      <span style={{ color: '#166534' }}>Poin Bonus Pemilik Kode Referal</span>
+                      <b style={{ color: '#15803d' }}>+{samplePoints} pts (senilai Rp {pointsRupiahValue.toLocaleString('id-ID')})</b>
+                    </div>
+                    <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#f8faf8', border: '1px solid #e7e8e3', fontSize: '11.5px', color: '#4b5563', lineHeight: 1.55 }}>
+                      <strong style={{ color: '#1c2826', display: 'block', marginBottom: '4px' }}>Aturan Keamanan Aktif:</strong>
+                      • Pelanggan pembeli wajib dipilih/didaftarkan di kasir.<br />
+                      • Tidak bisa dipakai oleh pemilik kode sendiri (blokir self-referral).<br />
+                      • Berlaku maksimal 1x per pelanggan pembeli.<br />
+                      • Tidak dapat digabung dengan kupon promo lain.<br />
+                      • Jika pesanan di-Void, poin referal otomatis ditarik kembali.
+                    </div>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        ) : activeTab === 'ATTENDANCE' ? (
           <div
             style={{
               background: '#ffffff',

@@ -29,6 +29,8 @@ function serializeHeldOrderRow(row: any) {
         phone_number: row.live_customer_phone,
         tier: row.live_customer_tier,
         loyalty_points: Number(row.live_customer_points || 0),
+        referral_code: row.live_customer_referral_code || null,
+        referred_by_customer_id: row.live_customer_referred_by || null,
         created_at: row.live_customer_created_at,
       }
     : row.customer_snapshot || null;
@@ -49,6 +51,8 @@ function serializeHeldOrderRow(row: any) {
     discountAmount: Number(row.discount_amount || 0),
     promoId: row.promo_id || null,
     promoCode: row.promo_code || '',
+    referralCode: row.referral_code || '',
+    referrerCustomerId: row.referrer_customer_id || null,
     redeemPoints: Number(row.redeem_points || 0),
     claimedDownPayment: Number(row.claimed_down_payment || 0),
     reservationId: row.reservation_id || null,
@@ -66,6 +70,8 @@ const HELD_ORDER_SELECT = `
     c.phone_number AS live_customer_phone,
     c.tier AS live_customer_tier,
     c.loyalty_points AS live_customer_points,
+    c.referral_code AS live_customer_referral_code,
+    c.referred_by_customer_id AS live_customer_referred_by,
     c.created_at AS live_customer_created_at,
     u.name AS live_held_by_name
   FROM held_orders h
@@ -86,6 +92,7 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
     discountAmount = 0,
     promoId = null,
     promoCode = '',
+    referralCode = '',
     redeemPoints = 0,
     claimedDownPayment = 0,
     reservationId = null,
@@ -193,6 +200,7 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
     discountAmount: Math.max(0, Number(discountAmount || 0)),
     promoId: verifiedPromoId,
     promoCode: String(promoCode || '').trim().slice(0, 50),
+    referralCode: String(referralCode || '').trim().toUpperCase().slice(0, 30),
     redeemPoints: Math.max(0, Math.floor(Number(redeemPoints || 0))),
     claimedDownPayment: Math.max(0, Number(claimedDownPayment || 0)),
     reservationId: verifiedReservationId,
@@ -227,15 +235,15 @@ export async function createHeldOrder(req: Request, res: Response, next: NextFun
       `INSERT INTO held_orders (
         hold_code, order_type, selected_table, customer_id, customer_name, customer_snapshot,
         takeaway_name, order_note, items, subtotal, discount_amount,
-        promo_id, promo_code, redeem_points, claimed_down_payment,
+        promo_id, promo_code, referral_code, redeem_points, claimed_down_payment,
         reservation_id, grand_total, status, held_by_user_id, held_by_name,
         held_at, updated_at
       ) VALUES (
         $1, $2::order_type, $3::jsonb, $4, $5, $6::jsonb,
         $7, $8, $9::jsonb, $10, $11,
-        $12, $13, $14, $15,
-        $16, $17, 'HELD', $18, $19,
-        COALESCE($20::timestamptz, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP
+        $12, $13, $14, $15, $16,
+        $17, $18, 'HELD', $19, $20,
+        COALESCE($21::timestamptz, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP
       )
       RETURNING id`,
       [
@@ -252,6 +260,7 @@ export async function createHeldOrder(req: Request, res: Response, next: NextFun
         payload.discountAmount,
         payload.promoId,
         payload.promoCode || null,
+        payload.referralCode || null,
         payload.redeemPoints,
         payload.claimedDownPayment,
         payload.reservationId,
@@ -315,14 +324,15 @@ export async function updateHeldOrder(req: Request, res: Response, next: NextFun
            discount_amount = $10,
            promo_id = $11,
            promo_code = $12,
-           redeem_points = $13,
-           claimed_down_payment = $14,
-           reservation_id = $15,
-           grand_total = $16,
-           held_by_user_id = COALESCE($17, held_by_user_id),
-           held_by_name = COALESCE($18, held_by_name),
+           referral_code = $13,
+           redeem_points = $14,
+           claimed_down_payment = $15,
+           reservation_id = $16,
+           grand_total = $17,
+           held_by_user_id = COALESCE($18, held_by_user_id),
+           held_by_name = COALESCE($19, held_by_name),
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $19 AND status = 'HELD'`,
+       WHERE id = $20 AND status = 'HELD'`,
       [
         payload.orderType,
         payload.selectedTable ? JSON.stringify(payload.selectedTable) : null,
@@ -336,6 +346,7 @@ export async function updateHeldOrder(req: Request, res: Response, next: NextFun
         payload.discountAmount,
         payload.promoId,
         payload.promoCode || null,
+        payload.referralCode || null,
         payload.redeemPoints,
         payload.claimedDownPayment,
         payload.reservationId,

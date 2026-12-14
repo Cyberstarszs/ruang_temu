@@ -111,7 +111,7 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
                   type="text"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari"
+                  placeholder="Cari nama, HP, atau kode referal..."
                   autoFocus
                   style={{
                     width: '100%',
@@ -182,8 +182,28 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
                       </span>
                       <span>
                         <b>{c.name}</b>
-                        <small>
-                          {c.phone_number} · Tier {c.tier} · {c.loyalty_points} poin
+                        <small style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          <span>{c.phone_number} · Tier {c.tier} · {c.loyalty_points} pts</span>
+                          {c.referral_code && (
+                            <span
+                              style={{
+                                fontFamily: 'monospace',
+                                fontSize: '10.5px',
+                                fontWeight: 700,
+                                padding: '1px 6px',
+                                borderRadius: '4px',
+                                backgroundColor: '#eef2ee',
+                                color: '#3b4d3f',
+                              }}
+                            >
+                              {c.referral_code}
+                            </span>
+                          )}
+                          {c.referred_by_customer_id && (
+                            <span style={{ fontSize: '10px', color: '#9ca3af' }}>
+                              (Sudah pakai referal)
+                            </span>
+                          )}
                         </small>
                       </span>
                       <Icon name="chevron" size={16} />

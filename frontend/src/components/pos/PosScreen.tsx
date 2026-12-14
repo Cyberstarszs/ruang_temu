@@ -61,6 +61,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     setPromoId,
     promoCode,
     setPromoCode,
+    referralCode,
+    setReferralCode,
+    referrerName,
+    setReferrerName,
     promoError,
     setPromoError,
     promoSuccess,
@@ -279,38 +283,68 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [cart.length, paymentModalOpen, orderType, selectedTable]);
 
-  // Auto-revalidate promo if cart items change or subtotal changes
+  // Auto-revalidate promo or referral code if cart items, subtotal, or buyer change
   useEffect(() => {
-    if (!promoCode || subtotal === 0) return;
+    if (subtotal === 0) return;
 
     let isMounted = true;
-    api.promos
-      .validate(promoCode, subtotal)
-      .then((res) => {
-        if (!isMounted) return;
-        if (res.success && res.data) {
-          setDiscountAmount(res.data.discountAmount);
-          setPromoSuccess(`${res.data.name}: Potongan ${rupiah(res.data.discountAmount)}`);
-          setPromoError('');
-        } else {
+    if (promoCode) {
+      api.promos
+        .validate(promoCode, subtotal)
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.success && res.data) {
+            setDiscountAmount(res.data.discountAmount);
+            setPromoSuccess(`${res.data.name}: Potongan ${rupiah(res.data.discountAmount)}`);
+            setPromoError('');
+          } else {
+            setDiscountAmount(0);
+            setPromoCode('');
+            setPromoSuccess('');
+            setPromoError(res.message || 'Promo dibatalkan karena syarat minimum belanja tidak terpenuhi.');
+          }
+        })
+        .catch((err) => {
+          if (!isMounted) return;
           setDiscountAmount(0);
           setPromoCode('');
           setPromoSuccess('');
-          setPromoError(res.message || 'Promo dibatalkan karena syarat minimum belanja tidak terpenuhi.');
-        }
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        setDiscountAmount(0);
-        setPromoCode('');
-        setPromoSuccess('');
-        setPromoError(err.message || 'Syarat kupon promo tidak lagi terpenuhi.');
-      });
+          setPromoError(err.message || 'Syarat kupon promo tidak lagi terpenuhi.');
+        });
+    } else if (referralCode) {
+      api.referrals
+        .validate({ code: referralCode, subtotal, customerId: customer?.id || null })
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.success && res.data) {
+            setDiscountAmount(res.data.discountAmount);
+            setReferrerName(res.data.referrerName || '');
+            setPromoSuccess(
+              `Referal ${res.data.referralCode} (${res.data.referrerName}): Hemat ${rupiah(res.data.discountAmount)} · +${res.data.estimatedReferrerPoints} pts untuk referrer`
+            );
+            setPromoError('');
+          } else {
+            setDiscountAmount(0);
+            setReferralCode('');
+            setReferrerName('');
+            setPromoSuccess('');
+            setPromoError(res.message || 'Syarat kode referal tidak terpenuhi.');
+          }
+        })
+        .catch((err) => {
+          if (!isMounted) return;
+          setDiscountAmount(0);
+          setReferralCode('');
+          setReferrerName('');
+          setPromoSuccess('');
+          setPromoError(err.message || 'Syarat kode referal tidak terpenuhi.');
+        });
+    }
 
     return () => {
       isMounted = false;
     };
-  }, [subtotal, promoCode]);
+  }, [subtotal, promoCode, referralCode, customer?.id]);
 
   // Cart handlers delegating to CartContext
   const handleQuickAdd = (product: Product) => {
@@ -413,24 +447,64 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     }
   };
 
-  // Promo code validation
+  // Promo or Referral code validation
   const handleValidatePromo = async (code: string) => {
     setPromoError('');
     setPromoSuccess('');
     try {
       const res = await api.promos.validate(code, subtotal);
       if (res.success && res.data) {
+        setReferralCode('');
+        setReferrerName('');
         setDiscountAmount(res.data.discountAmount);
         setPromoId(res.data.id || null);
         setPromoCode(res.data.code);
         setPromoSuccess(`${res.data.name} diterapkan: Potongan ${rupiah(res.data.discountAmount)}`);
+        return;
+      }
+    } catch (promoErr: any) {
+      if (promoErr?.statusCode !== 404) {
+        setPromoId(null);
+        setPromoCode('');
+        setReferralCode('');
+        setReferrerName('');
+        setDiscountAmount(0);
+        setPromoError(promoErr.message || 'Kode promo tidak valid.');
+        return;
+      }
+    }
+
+    // Fallback: Check if entered code is a customer referral code
+    try {
+      const refRes = await api.referrals.validate({
+        code,
+        subtotal,
+        customerId: customer?.id || null,
+      });
+      if (refRes.success && refRes.data) {
+        setPromoId(null);
+        setPromoCode('');
+        setDiscountAmount(refRes.data.discountAmount);
+        setReferralCode(refRes.data.referralCode);
+        setReferrerName(refRes.data.referrerName || '');
+        setPromoSuccess(
+          `Referal ${refRes.data.referralCode} (${refRes.data.referrerName}): Hemat ${rupiah(refRes.data.discountAmount)} · +${refRes.data.estimatedReferrerPoints} pts untuk referrer`
+        );
       } else {
         setPromoId(null);
-        setPromoError(res.message || 'Kode promo tidak valid.');
+        setPromoCode('');
+        setReferralCode('');
+        setReferrerName('');
+        setDiscountAmount(0);
+        setPromoError(refRes.message || 'Kode promo atau referal tidak valid.');
       }
-    } catch (err: any) {
+    } catch (refErr: any) {
       setPromoId(null);
-      setPromoError(err.message || 'Kode promo tidak valid.');
+      setPromoCode('');
+      setReferralCode('');
+      setReferrerName('');
+      setDiscountAmount(0);
+      setPromoError(refErr.message || 'Kode promo atau referal tidak valid.');
     }
   };
 
@@ -464,6 +538,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       referenceNumber: paymentData.referenceNumber,
       promoId: promoId || null,
       promoCode: promoCode || null,
+      referralCode: referralCode || null,
       discountAmount,
       redeemPoints,
       claimedDownPayment: effectiveDownPayment,
@@ -892,6 +967,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             onClearPromo={() => {
               setPromoId(null);
               setPromoCode('');
+              setReferralCode('');
+              setReferrerName('');
               setDiscountAmount(0);
               setPromoSuccess('');
               setPromoError('');

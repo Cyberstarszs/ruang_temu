@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
+import { generateUniqueReferralCode } from '../../database/ensureReferralSchema';
+import { normalizeReferralCode } from '../referrals/referralService';
 
 export async function getCustomers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -9,7 +11,9 @@ export async function getCustomers(req: Request, res: Response, next: NextFuncti
 
     if (search && typeof search === 'string' && search.trim() !== '') {
       params.push(`%${search.trim()}%`);
-      whereConditions.push(`(c.name ILIKE $${params.length} OR c.phone_number ILIKE $${params.length})`);
+      whereConditions.push(
+        `(c.name ILIKE $${params.length} OR c.phone_number ILIKE $${params.length} OR COALESCE(c.referral_code, '') ILIKE $${params.length})`
+      );
     }
 
     if (tier && typeof tier === 'string' && tier !== 'ALL') {
@@ -46,14 +50,28 @@ export async function getCustomers(req: Request, res: Response, next: NextFuncti
         c.phone_number,
         c.tier,
         c.loyalty_points,
+        c.referral_code,
+        c.referred_by_customer_id,
+        ref_by.name AS referred_by_name,
         c.created_at,
-        COUNT(o.id) FILTER (WHERE o.status = 'PAID')::int AS total_orders,
+        COUNT(DISTINCT o.id) FILTER (WHERE o.status = 'PAID')::int AS total_orders,
         COALESCE(SUM(o.total_amount) FILTER (WHERE o.status = 'PAID'), 0)::numeric AS total_spent,
-        MAX(o.paid_at) FILTER (WHERE o.status = 'PAID') AS last_visit
+        MAX(o.paid_at) FILTER (WHERE o.status = 'PAID') AS last_visit,
+        COALESCE(ref_stats.referral_count, 0)::int AS referral_count,
+        COALESCE(ref_stats.referral_points_earned, 0)::int AS referral_points_earned
       FROM customers c
+      LEFT JOIN customers ref_by ON c.referred_by_customer_id = ref_by.id
       LEFT JOIN orders o ON o.customer_id = c.id
+      LEFT JOIN (
+        SELECT
+          referrer_customer_id,
+          COUNT(*) FILTER (WHERE status = 'AWARDED')::int AS referral_count,
+          COALESCE(SUM(points_awarded) FILTER (WHERE status = 'AWARDED'), 0)::int AS referral_points_earned
+        FROM referral_transactions
+        GROUP BY referrer_customer_id
+      ) ref_stats ON ref_stats.referrer_customer_id = c.id
       ${whereClause}
-      GROUP BY c.id
+      GROUP BY c.id, ref_by.name, ref_stats.referral_count, ref_stats.referral_points_earned
       ${orderClause}
       LIMIT ${limitParam} OFFSET ${offsetParam}
     `;
@@ -140,14 +158,19 @@ export async function getCustomerDetail(req: Request, res: Response, next: NextF
         c.phone_number,
         c.tier,
         c.loyalty_points,
+        c.referral_code,
+        c.referred_by_customer_id,
+        ref_by.name AS referred_by_name,
+        ref_by.referral_code AS referred_by_code,
         c.created_at,
         COUNT(o.id) FILTER (WHERE o.status = 'PAID')::int AS total_orders,
         COALESCE(SUM(o.total_amount) FILTER (WHERE o.status = 'PAID'), 0)::numeric AS total_spent,
         MAX(o.paid_at) FILTER (WHERE o.status = 'PAID') AS last_visit
       FROM customers c
+      LEFT JOIN customers ref_by ON c.referred_by_customer_id = ref_by.id
       LEFT JOIN orders o ON o.customer_id = c.id
       WHERE c.id = $1
-      GROUP BY c.id
+      GROUP BY c.id, ref_by.name, ref_by.referral_code
     `;
     const customerResult = await pool.query(customerQuery, [id]);
 
@@ -204,11 +227,61 @@ export async function getCustomerDetail(req: Request, res: Response, next: NextF
     `;
     const ordersResult = await pool.query(ordersQuery, [id]);
 
+    const [referralSummaryRes, referralHistoryRes] = await Promise.all([
+      pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status = 'AWARDED')::int AS total_referrals,
+           COUNT(*) FILTER (WHERE status = 'REVERSED')::int AS total_reversed,
+           COALESCE(SUM(points_awarded) FILTER (WHERE status = 'AWARDED'), 0)::int AS total_points_earned,
+           COALESCE(SUM(net_spend) FILTER (WHERE status = 'AWARDED'), 0)::numeric AS total_revenue_generated
+         FROM referral_transactions
+         WHERE referrer_customer_id = $1`,
+        [id]
+      ),
+      pool.query(
+        `SELECT
+           rt.*,
+           COALESCE(c_buy.name, rt.referred_name_snapshot) AS referred_name,
+           c_buy.phone_number AS referred_phone
+         FROM referral_transactions rt
+         LEFT JOIN customers c_buy ON rt.referred_customer_id = c_buy.id
+         WHERE rt.referrer_customer_id = $1
+         ORDER BY rt.created_at DESC
+         LIMIT 30`,
+        [id]
+      ),
+    ]);
+
+    const rs = referralSummaryRes.rows[0] || {};
+
     res.json({
       success: true,
       data: {
         ...customer,
         recentOrders: ordersResult.rows,
+        referralSummary: {
+          totalReferrals: Number(rs.total_referrals || 0),
+          totalReversed: Number(rs.total_reversed || 0),
+          totalPointsEarned: Number(rs.total_points_earned || 0),
+          totalRevenueGenerated: Number(rs.total_revenue_generated || 0),
+        },
+        referralHistory: referralHistoryRes.rows.map((r: any) => ({
+          id: r.id,
+          orderId: r.order_id,
+          orderNumber: r.order_number,
+          referredCustomerId: r.referred_customer_id,
+          referredName: r.referred_name || 'Pelanggan',
+          referredPhone: r.referred_phone || null,
+          referralCode: r.referral_code,
+          orderSubtotal: Number(r.order_subtotal || 0),
+          netSpend: Number(r.net_spend || 0),
+          discountAmount: Number(r.discount_amount || 0),
+          pointsAwarded: Number(r.points_awarded || 0),
+          status: r.status,
+          reversedAt: r.reversed_at || null,
+          reversedReason: r.reversed_reason || null,
+          createdAt: r.created_at,
+        })),
       },
     });
   } catch (err) {
@@ -218,7 +291,7 @@ export async function getCustomerDetail(req: Request, res: Response, next: NextF
 
 export async function createCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { name, phoneNumber, tier = 'CLASSIC', loyaltyPoints = 0 } = req.body;
+    const { name, phoneNumber, tier = 'CLASSIC', loyaltyPoints = 0, referralCode } = req.body;
     if (!name || !phoneNumber) {
       res.status(400).json({ success: false, message: 'Nama dan nomor telepon pelanggan wajib diisi.' });
       return;
@@ -235,15 +308,40 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
       : 'CLASSIC';
     const points = Math.max(0, parseInt(loyaltyPoints, 10) || 0);
 
+    let resolvedReferralCode = normalizeReferralCode(referralCode);
+    if (resolvedReferralCode) {
+      if (resolvedReferralCode.length < 4 || resolvedReferralCode.length > 20) {
+        res.status(400).json({ success: false, message: 'Kode referal harus terdiri dari 4 hingga 20 karakter (huruf/angka).' });
+        return;
+      }
+      const conflict = await pool.query(
+        `SELECT 1 FROM (
+           SELECT UPPER(referral_code) AS code, phone_number FROM customers WHERE referral_code IS NOT NULL
+           UNION ALL
+           SELECT UPPER(code) AS code, NULL::varchar AS phone_number FROM promos WHERE code IS NOT NULL
+         ) u
+         WHERE u.code = $1 AND (u.phone_number IS NULL OR u.phone_number <> $2)
+         LIMIT 1`,
+        [resolvedReferralCode, cleanPhone]
+      );
+      if (conflict.rows.length > 0) {
+        res.status(409).json({ success: false, message: `Kode referal "${resolvedReferralCode}" sudah digunakan.` });
+        return;
+      }
+    } else {
+      resolvedReferralCode = await generateUniqueReferralCode(pool);
+    }
+
     const result = await pool.query(
-      `INSERT INTO customers (name, phone_number, tier, loyalty_points)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO customers (name, phone_number, tier, loyalty_points, referral_code)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (phone_number) 
        DO UPDATE SET 
          name = EXCLUDED.name,
-         tier = CASE WHEN EXCLUDED.tier <> 'CLASSIC' THEN EXCLUDED.tier ELSE customers.tier END
+         tier = CASE WHEN EXCLUDED.tier <> 'CLASSIC' THEN EXCLUDED.tier ELSE customers.tier END,
+         referral_code = COALESCE(NULLIF(customers.referral_code, ''), EXCLUDED.referral_code)
        RETURNING *`,
-      [name.trim(), cleanPhone, validTier, points]
+      [name.trim(), cleanPhone, validTier, points, resolvedReferralCode]
     );
 
     res.status(201).json({
@@ -259,7 +357,7 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
 export async function updateCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id } = req.params;
-    const { name, phoneNumber, tier, loyaltyPoints } = req.body;
+    const { name, phoneNumber, tier, loyaltyPoints, referralCode } = req.body;
 
     if (!name || !phoneNumber) {
       res.status(400).json({ success: false, message: 'Nama dan nomor telepon wajib diisi.' });
@@ -277,12 +375,39 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
       : 'CLASSIC';
     const points = Math.max(0, parseInt(loyaltyPoints, 10) || 0);
 
+    let nextReferralCode: string | null = null;
+    if (referralCode !== undefined && String(referralCode).trim() !== '') {
+      nextReferralCode = normalizeReferralCode(referralCode);
+      if (nextReferralCode.length < 4 || nextReferralCode.length > 20) {
+        res.status(400).json({ success: false, message: 'Kode referal harus terdiri dari 4 hingga 20 karakter (huruf/angka).' });
+        return;
+      }
+      const conflict = await pool.query(
+        `SELECT 1 FROM (
+           SELECT id::text AS owner_id, UPPER(referral_code) AS code FROM customers WHERE referral_code IS NOT NULL
+           UNION ALL
+           SELECT NULL::text AS owner_id, UPPER(code) AS code FROM promos WHERE code IS NOT NULL
+         ) u
+         WHERE u.code = $1 AND (u.owner_id IS NULL OR u.owner_id <> $2)
+         LIMIT 1`,
+        [nextReferralCode, id]
+      );
+      if (conflict.rows.length > 0) {
+        res.status(409).json({ success: false, message: `Kode referal "${nextReferralCode}" sudah digunakan.` });
+        return;
+      }
+    }
+
     const result = await pool.query(
       `UPDATE customers
-       SET name = $1, phone_number = $2, tier = $3, loyalty_points = $4
-       WHERE id = $5
+       SET name = $1,
+           phone_number = $2,
+           tier = $3,
+           loyalty_points = $4,
+           referral_code = COALESCE($5, referral_code)
+       WHERE id = $6
        RETURNING *`,
-      [name.trim(), cleanPhone, validTier, points, id]
+      [name.trim(), cleanPhone, validTier, points, nextReferralCode, id]
     );
 
     if (result.rows.length === 0) {

@@ -17,11 +17,15 @@ interface CartContextValue {
   discountAmount: number;
   promoId: string | null;
   promoCode: string;
+  referralCode: string;
+  referrerName: string;
   promoError: string;
   promoSuccess: string;
   redeemPoints: number;
   pointsDiscountAmount: number;
   maxRedeemablePoints: number;
+  loyaltyEarnSpendUnit: number;
+  loyaltyPointValueIdr: number;
   claimedDownPayment: number;
   reservationId: string | null;
   activeHeldOrderId: string | null;
@@ -50,6 +54,8 @@ interface CartContextValue {
   setDiscountAmount: React.Dispatch<React.SetStateAction<number>>;
   setPromoId: React.Dispatch<React.SetStateAction<string | null>>;
   setPromoCode: React.Dispatch<React.SetStateAction<string>>;
+  setReferralCode: React.Dispatch<React.SetStateAction<string>>;
+  setReferrerName: React.Dispatch<React.SetStateAction<string>>;
   setPromoError: React.Dispatch<React.SetStateAction<string>>;
   setPromoSuccess: React.Dispatch<React.SetStateAction<string>>;
   setRedeemPoints: React.Dispatch<React.SetStateAction<number>>;
@@ -101,6 +107,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [discountAmount, setDiscountAmount] = useState(0);
   const [promoId, setPromoId] = useState<string | null>(null);
   const [promoCode, setPromoCode] = useState('');
+  const [referralCode, setReferralCode] = useState('');
+  const [referrerName, setReferrerName] = useState('');
   const [promoError, setPromoError] = useState('');
   const [promoSuccess, setPromoSuccess] = useState('');
   const [redeemPoints, setRedeemPoints] = useState(0);
@@ -145,6 +153,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           if (typeof parsed.discountAmount === 'number') setDiscountAmount(parsed.discountAmount);
           if (parsed.promoId !== undefined) setPromoId(parsed.promoId);
           if (typeof parsed.promoCode === 'string') setPromoCode(parsed.promoCode);
+          if (typeof parsed.referralCode === 'string') setReferralCode(parsed.referralCode);
+          if (typeof parsed.referrerName === 'string') setReferrerName(parsed.referrerName);
           if (typeof parsed.promoSuccess === 'string') setPromoSuccess(parsed.promoSuccess);
           if (typeof parsed.redeemPoints === 'number') setRedeemPoints(parsed.redeemPoints);
           if (typeof parsed.claimedDownPayment === 'number') setClaimedDownPayment(parsed.claimedDownPayment);
@@ -257,6 +267,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         Boolean(orderNote) ||
         Boolean(takeawayName) ||
         Boolean(promoCode) ||
+        Boolean(referralCode) ||
         claimedDownPayment > 0 ||
         Boolean(reservationId) ||
         Boolean(activeHeldOrderId) ||
@@ -279,6 +290,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
           discountAmount,
           promoId,
           promoCode,
+          referralCode,
+          referrerName,
           promoSuccess,
           redeemPoints,
           claimedDownPayment,
@@ -301,6 +314,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     discountAmount,
     promoId,
     promoCode,
+    referralCode,
+    referrerName,
     promoSuccess,
     redeemPoints,
     claimedDownPayment,
@@ -318,7 +333,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const [storeSettings, setStoreSettings] = useState<{ tax_rate?: number; service_charge_rate?: number; rounding_rule?: number } | null>(null);
+  const [storeSettings, setStoreSettings] = useState<{
+    tax_rate?: number;
+    service_charge_rate?: number;
+    rounding_rule?: number;
+    loyalty_earn_spend_unit?: number;
+    loyalty_point_value_idr?: number;
+  } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -343,6 +364,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const taxRate = Number(storeSettings?.tax_rate) || 0;
   const serviceChargeRate = Number(storeSettings?.service_charge_rate) || 0;
   const roundingRule = Number(storeSettings?.rounding_rule) || 1;
+  const loyaltyEarnSpendUnit =
+    storeSettings?.loyalty_earn_spend_unit !== undefined
+      ? Math.max(0, Number(storeSettings.loyalty_earn_spend_unit))
+      : 10000;
+  const loyaltyPointValueIdr =
+    storeSettings?.loyalty_point_value_idr !== undefined
+      ? Math.max(0, Number(storeSettings.loyalty_point_value_idr))
+      : 100;
 
   // Price calculations (DPP = Subtotal - Diskon - Poin; Servis & PB1 dihitung sebelum pemotongan DP)
   const subtotal = useMemo(() => {
@@ -350,16 +379,16 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [cart]);
 
   const maxRedeemablePoints = useMemo(() => {
-    if (!customer || Number(customer.loyalty_points || 0) <= 0) return 0;
+    if (!customer || Number(customer.loyalty_points || 0) <= 0 || loyaltyPointValueIdr <= 0) return 0;
     const remainingAfterPromo = Math.max(0, subtotal - discountAmount);
-    return Math.min(Number(customer.loyalty_points || 0), Math.floor(remainingAfterPromo / 100));
-  }, [customer, subtotal, discountAmount]);
+    return Math.min(Number(customer.loyalty_points || 0), Math.floor(remainingAfterPromo / loyaltyPointValueIdr));
+  }, [customer, subtotal, discountAmount, loyaltyPointValueIdr]);
 
   const activeRedeemPoints = useMemo(() => {
     return Math.min(Math.max(0, redeemPoints), maxRedeemablePoints);
   }, [redeemPoints, maxRedeemablePoints]);
 
-  const pointsDiscountAmount = activeRedeemPoints * 100;
+  const pointsDiscountAmount = activeRedeemPoints * loyaltyPointValueIdr;
 
   const afterDiscount = useMemo(() => {
     return Math.max(0, subtotal - discountAmount - pointsDiscountAmount);
@@ -475,6 +504,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setDiscountAmount(0);
     setPromoId(null);
     setPromoCode('');
+    setReferralCode('');
+    setReferrerName('');
     setPromoError('');
     setPromoSuccess('');
     setRedeemPoints(0);
@@ -531,6 +562,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         discountAmount,
         promoId,
         promoCode,
+        referralCode,
         redeemPoints: activeRedeemPoints,
         claimedDownPayment,
         reservationId,
@@ -611,6 +643,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       discountAmount,
       promoId,
       promoCode,
+      referralCode,
       activeRedeemPoints,
       claimedDownPayment,
       reservationId,
@@ -690,6 +723,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setDiscountAmount(Number(heldOrder.discountAmount || 0));
       setPromoId(heldOrder.promoId || null);
       setPromoCode(heldOrder.promoCode || '');
+      setReferralCode(heldOrder.referralCode || '');
+      setReferrerName('');
       setPromoError('');
       setPromoSuccess('');
       setRedeemPoints(Number(heldOrder.redeemPoints || 0));
@@ -760,11 +795,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         discountAmount,
         promoId,
         promoCode,
+        referralCode,
+        referrerName,
         promoError,
         promoSuccess,
         redeemPoints: activeRedeemPoints,
         pointsDiscountAmount,
         maxRedeemablePoints,
+        loyaltyEarnSpendUnit,
+        loyaltyPointValueIdr,
         claimedDownPayment,
         reservationId,
         activeHeldOrderId,
@@ -791,6 +830,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         setDiscountAmount,
         setPromoId,
         setPromoCode,
+        setReferralCode,
+        setReferrerName,
         setPromoError,
         setPromoSuccess,
         setRedeemPoints,

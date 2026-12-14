@@ -562,12 +562,12 @@ export const api = {
       request<{ success: boolean; data: any }>('/customers/stats'),
     getById: (id: string) =>
       request<{ success: boolean; data: any }>(`/customers/${id}`),
-    create: (payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number }) =>
+    create: (payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number; referralCode?: string }) =>
       request<{ success: boolean; data: any; message: string }>('/customers', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    update: (id: string, payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number }) =>
+    update: (id: string, payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number; referralCode?: string }) =>
       request<{ success: boolean; data: any; message: string }>(`/customers/${id}`, {
         method: 'PUT',
         body: JSON.stringify(payload),
@@ -576,6 +576,26 @@ export const api = {
       request<{ success: boolean; message: string; data?: any }>(`/customers/${id}`, {
         method: 'DELETE',
       }),
+  },
+
+  // Referrals
+  referrals: {
+    getConfig: () => request<{ success: boolean; data: any }>('/referrals/config'),
+    validate: (payload: { code: string; subtotal: number; customerId?: string | null }) =>
+      request<{ success: boolean; message: string; data: any }>('/referrals/validate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    getReport: (params?: { from?: string; to?: string; status?: string; search?: string; referrerId?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.from) q.append('from', params.from);
+      if (params?.to) q.append('to', params.to);
+      if (params?.status && params.status !== 'ALL') q.append('status', params.status);
+      if (params?.search) q.append('search', params.search);
+      if (params?.referrerId) q.append('referrerId', params.referrerId);
+      const qs = q.toString();
+      return request<{ success: boolean; data: any }>(`/referrals/report${qs ? `?${qs}` : ''}`);
+    },
   },
 
   // Reservations

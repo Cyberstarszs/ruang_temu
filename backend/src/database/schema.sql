@@ -516,3 +516,46 @@ EXCEPTION
     WHEN duplicate_table OR duplicate_object THEN null;
     WHEN unique_violation THEN null;
 END $$;
+
+-- Program Referal Member & Riwayat Poin Referal
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_discount_type VARCHAR(20) NOT NULL DEFAULT 'PERCENT';
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_discount_value NUMERIC(12, 2) NOT NULL DEFAULT 10;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_max_discount NUMERIC(12, 2) NOT NULL DEFAULT 15000;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_min_spend NUMERIC(12, 2) NOT NULL DEFAULT 30000;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_points_per_10k INT NOT NULL DEFAULT 1;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS referral_max_points_per_order INT NULL;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS loyalty_earn_spend_unit NUMERIC(12, 2) NOT NULL DEFAULT 10000;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS loyalty_point_value_idr NUMERIC(12, 2) NOT NULL DEFAULT 100;
+
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS referral_code VARCHAR(30) NULL;
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS referred_by_customer_id UUID NULL REFERENCES customers(id) ON DELETE SET NULL;
+
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS referrer_customer_id UUID NULL REFERENCES customers(id) ON DELETE SET NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS referral_code_used VARCHAR(30) NULL;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS referral_discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS referral_points_awarded INT NOT NULL DEFAULT 0;
+ALTER TABLE orders ADD COLUMN IF NOT EXISTS loyalty_points_earned INT NULL;
+
+ALTER TABLE held_orders ADD COLUMN IF NOT EXISTS referral_code VARCHAR(30) NULL;
+ALTER TABLE held_orders ADD COLUMN IF NOT EXISTS referrer_customer_id UUID NULL REFERENCES customers(id) ON DELETE SET NULL;
+
+CREATE TABLE IF NOT EXISTS referral_transactions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    order_number VARCHAR(30) NOT NULL,
+    referrer_customer_id UUID NULL REFERENCES customers(id) ON DELETE SET NULL,
+    referrer_name_snapshot VARCHAR(100) NOT NULL,
+    referred_customer_id UUID NULL REFERENCES customers(id) ON DELETE SET NULL,
+    referred_name_snapshot VARCHAR(100) NULL,
+    referral_code VARCHAR(30) NOT NULL,
+    order_subtotal NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    net_spend NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    points_awarded INT NOT NULL DEFAULT 0,
+    status VARCHAR(20) NOT NULL DEFAULT 'AWARDED' CHECK (status IN ('AWARDED', 'REVERSED')),
+    reversed_at TIMESTAMP WITH TIME ZONE NULL,
+    reversed_reason TEXT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(order_id)
+);

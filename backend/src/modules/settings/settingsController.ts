@@ -98,6 +98,31 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
       paper_size: row.paper_size,
       receipt_footer: row.receipt_footer,
       wifi_ssid: row.wifi_ssid,
+      cashier_printer_name: row.cashier_printer_name,
+      bar_printer_name: row.bar_printer_name,
+      kitchen_printer_name: row.kitchen_printer_name,
+      printer_dispatch_mode: row.printer_dispatch_mode,
+      referral_enabled: row.referral_enabled !== false,
+      referral_discount_type: row.referral_discount_type || 'PERCENT',
+      referral_discount_value: Number(row.referral_discount_value ?? 10),
+      referral_max_discount:
+        row.referral_max_discount !== null && row.referral_max_discount !== undefined
+          ? Number(row.referral_max_discount)
+          : null,
+      referral_min_spend: Number(row.referral_min_spend ?? 30000),
+      referral_points_per_10k: Number(row.referral_points_per_10k ?? 1),
+      referral_max_points_per_order:
+        row.referral_max_points_per_order !== null && row.referral_max_points_per_order !== undefined
+          ? Number(row.referral_max_points_per_order)
+          : null,
+      loyalty_earn_spend_unit:
+        row.loyalty_earn_spend_unit !== null && row.loyalty_earn_spend_unit !== undefined
+          ? Number(row.loyalty_earn_spend_unit)
+          : 10000,
+      loyalty_point_value_idr:
+        row.loyalty_point_value_idr !== null && row.loyalty_point_value_idr !== undefined
+          ? Number(row.loyalty_point_value_idr)
+          : 100,
     };
 
     if (role === 'CASHIER') {
@@ -161,6 +186,15 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       kitchen_printer_port,
       print_webhook_url,
       regenerate_agent_token,
+      referral_enabled,
+      referral_discount_type,
+      referral_discount_value,
+      referral_max_discount,
+      referral_min_spend,
+      referral_points_per_10k,
+      referral_max_points_per_order,
+      loyalty_earn_spend_unit,
+      loyalty_point_value_idr,
     } = req.body;
     const userId = req.user?.id;
 
@@ -224,8 +258,102 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
     const validMode = isValidPrinterMode(printer_dispatch_mode) ? printer_dispatch_mode : undefined;
     const nextAgentToken = regenerate_agent_token ? crypto.randomBytes(24).toString('hex') : undefined;
 
+    // Validate referral settings if provided
+    let parsedRefDiscountType: 'PERCENT' | 'FIXED_AMOUNT' | undefined;
+    if (referral_discount_type !== undefined) {
+      if (referral_discount_type !== 'PERCENT' && referral_discount_type !== 'FIXED_AMOUNT') {
+        res.status(400).json({ success: false, message: 'Tipe diskon referal harus PERCENT atau FIXED_AMOUNT.' });
+        return;
+      }
+      parsedRefDiscountType = referral_discount_type;
+    }
+
+    let parsedRefDiscountVal: number | undefined;
+    if (referral_discount_value !== undefined) {
+      const n = Number(referral_discount_value);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Nilai diskon referal tidak valid.' });
+        return;
+      }
+      if ((parsedRefDiscountType || 'PERCENT') === 'PERCENT' && n > 100) {
+        res.status(400).json({ success: false, message: 'Diskon referal persentase maksimal 100%.' });
+        return;
+      }
+      parsedRefDiscountVal = n;
+    }
+
+    let parsedRefMaxDiscount: number | null | undefined;
+    if (referral_max_discount !== undefined) {
+      if (referral_max_discount === null || referral_max_discount === '') {
+        parsedRefMaxDiscount = null;
+      } else {
+        const n = Number(referral_max_discount);
+        if (!Number.isFinite(n) || n < 0) {
+          res.status(400).json({ success: false, message: 'Batas maksimal diskon referal tidak valid.' });
+          return;
+        }
+        parsedRefMaxDiscount = n;
+      }
+    }
+
+    let parsedRefMinSpend: number | undefined;
+    if (referral_min_spend !== undefined) {
+      const n = Number(referral_min_spend);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Minimal belanja referal tidak valid.' });
+        return;
+      }
+      parsedRefMinSpend = n;
+    }
+
+    let parsedRefPointsPer10k: number | undefined;
+    if (referral_points_per_10k !== undefined) {
+      const n = Math.floor(Number(referral_points_per_10k));
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Poin referal per Rp 10.000 harus >= 0.' });
+        return;
+      }
+      parsedRefPointsPer10k = n;
+    }
+
+    let parsedRefMaxPoints: number | null | undefined;
+    if (referral_max_points_per_order !== undefined) {
+      if (referral_max_points_per_order === null || referral_max_points_per_order === '') {
+        parsedRefMaxPoints = null;
+      } else {
+        const n = Math.floor(Number(referral_max_points_per_order));
+        if (!Number.isFinite(n) || n < 1) {
+          res.status(400).json({ success: false, message: 'Batas maksimal poin referal per transaksi harus >= 1 atau dikosongkan.' });
+          return;
+        }
+        parsedRefMaxPoints = n;
+      }
+    }
+
+    let parsedLoyaltyEarnSpendUnit: number | undefined;
+    if (loyalty_earn_spend_unit !== undefined) {
+      const n = Number(loyalty_earn_spend_unit);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Nominal belanja per 1 poin harus >= 0.' });
+        return;
+      }
+      parsedLoyaltyEarnSpendUnit = n;
+    }
+
+    let parsedLoyaltyPointValueIdr: number | undefined;
+    if (loyalty_point_value_idr !== undefined) {
+      const n = Number(loyalty_point_value_idr);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Nilai tukar 1 poin (Rp) harus >= 0.' });
+        return;
+      }
+      parsedLoyaltyPointValueIdr = n;
+    }
+
     // Check if exists
-    let existing = await pool.query(`SELECT id, print_webhook_url FROM store_settings LIMIT 1`);
+    let existing = await pool.query(
+      `SELECT id, print_webhook_url, referral_discount_type, referral_max_discount, referral_max_points_per_order FROM store_settings LIMIT 1`
+    );
     let result;
 
     if (existing.rows.length === 0) {
@@ -242,9 +370,12 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
           attendance_min_face_match_pct, attendance_max_gps_accuracy_meters,
           printer_dispatch_mode, bar_printer_ip, bar_printer_port,
           kitchen_printer_ip, kitchen_printer_port, print_webhook_url, print_agent_token,
+          referral_enabled, referral_discount_type, referral_discount_value,
+          referral_max_discount, referral_min_spend, referral_points_per_10k,
+          referral_max_points_per_order, loyalty_earn_spend_unit, loyalty_point_value_idr,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, CURRENT_TIMESTAMP)
         RETURNING *
       `, [
         store_name || 'RUANG TEMU',
@@ -284,10 +415,34 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         parsedKitchenPort ?? 9100,
         parsedWebhookUrl ?? null,
         nextAgentToken ?? crypto.randomBytes(24).toString('hex'),
+        referral_enabled !== undefined ? Boolean(referral_enabled) : true,
+        parsedRefDiscountType ?? 'PERCENT',
+        parsedRefDiscountVal ?? 10,
+        parsedRefMaxDiscount !== undefined ? parsedRefMaxDiscount : 15000,
+        parsedRefMinSpend ?? 30000,
+        parsedRefPointsPer10k ?? 1,
+        parsedRefMaxPoints !== undefined ? parsedRefMaxPoints : null,
+        parsedLoyaltyEarnSpendUnit ?? 10000,
+        parsedLoyaltyPointValueIdr ?? 100,
       ]);
     } else {
       const effectiveWebhookUrl =
         parsedWebhookUrl === undefined ? existing.rows[0].print_webhook_url : parsedWebhookUrl;
+      const effectiveRefMaxDiscount =
+        parsedRefMaxDiscount === undefined ? existing.rows[0].referral_max_discount : parsedRefMaxDiscount;
+      const effectiveRefMaxPoints =
+        parsedRefMaxPoints === undefined ? existing.rows[0].referral_max_points_per_order : parsedRefMaxPoints;
+
+      if (
+        parsedRefDiscountType === undefined &&
+        existing.rows[0].referral_discount_type === 'PERCENT' &&
+        parsedRefDiscountVal !== undefined &&
+        parsedRefDiscountVal > 100
+      ) {
+        res.status(400).json({ success: false, message: 'Diskon referal persentase maksimal 100%.' });
+        return;
+      }
+
       result = await pool.query(`
         UPDATE store_settings
         SET store_name = COALESCE($1, store_name),
@@ -325,8 +480,17 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
             kitchen_printer_port = COALESCE($33, kitchen_printer_port),
             print_webhook_url = $34,
             print_agent_token = COALESCE($35, print_agent_token),
+            referral_enabled = COALESCE($36, referral_enabled),
+            referral_discount_type = COALESCE($37, referral_discount_type),
+            referral_discount_value = COALESCE($38, referral_discount_value),
+            referral_max_discount = $39,
+            referral_min_spend = COALESCE($40, referral_min_spend),
+            referral_points_per_10k = COALESCE($41, referral_points_per_10k),
+            referral_max_points_per_order = $42,
+            loyalty_earn_spend_unit = COALESCE($43, loyalty_earn_spend_unit),
+            loyalty_point_value_idr = COALESCE($44, loyalty_point_value_idr),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $36
+        WHERE id = $45
         RETURNING *
       `, [
         store_name,
@@ -364,6 +528,15 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         parsedKitchenPort,
         effectiveWebhookUrl,
         nextAgentToken,
+        referral_enabled !== undefined ? Boolean(referral_enabled) : undefined,
+        parsedRefDiscountType,
+        parsedRefDiscountVal,
+        effectiveRefMaxDiscount,
+        parsedRefMinSpend,
+        parsedRefPointsPer10k,
+        effectiveRefMaxPoints,
+        parsedLoyaltyEarnSpendUnit,
+        parsedLoyaltyPointValueIdr,
         existing.rows[0].id,
       ]);
     }

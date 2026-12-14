@@ -23,6 +23,7 @@ import attendanceRoutes from './modules/attendance/attendanceRoutes';
 import settingsRoutes from './modules/settings/settingsRoutes';
 import notificationRoutes from './modules/notifications/notificationRoutes';
 import heldOrderRoutes from './modules/heldOrders/heldOrderRoutes';
+import referralRoutes from './modules/referrals/referralRoutes';
 
 export function createApp(): Application {
   const app = express();
@@ -99,6 +100,7 @@ export function createApp(): Application {
   app.use('/api/v1/settings', settingsRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
   app.use('/api/v1/held-orders', heldOrderRoutes);
+  app.use('/api/v1/referrals', referralRoutes);
 
   // Global Error Handler
   app.use(errorHandler);

@@ -116,10 +116,6 @@ export function CartSidebar({
     }
   }, [isTableMissing]);
 
-  useEffect(() => {
-    setPromoInput(promoCode);
-  }, [promoCode]);
-
   const {
     taxRate,
     taxAmount,
@@ -130,10 +126,19 @@ export function CartSidebar({
     setRedeemPoints,
     pointsDiscountAmount,
     maxRedeemablePoints,
+    loyaltyPointValueIdr,
     activeHeldOrderId,
     heldCustomerName,
+    referralCode,
+    referrerName,
     grandTotal: calculatedGrandTotal,
   } = useCart();
+
+  const activePromoOrReferralCode = promoCode || referralCode;
+
+  useEffect(() => {
+    setPromoInput(promoCode || referralCode);
+  }, [promoCode, referralCode]);
 
   useEffect(() => {
     if (!holdModalOpen) return;
@@ -887,15 +892,15 @@ export function CartSidebar({
                 height: '30px',
                 padding: '0 9px',
                 borderRadius: '6px',
-                border: promoCode
+                border: activePromoOrReferralCode
                   ? '1.5px solid #2e7d32'
                   : showPromoBox
                   ? '1.5px solid #57695b'
                   : '1px solid #d1cfc7',
-                backgroundColor: promoCode ? '#edf7ed' : showPromoBox ? '#f3f6f3' : '#ffffff',
-                color: promoCode ? '#1e4620' : '#374151',
+                backgroundColor: activePromoOrReferralCode ? '#edf7ed' : showPromoBox ? '#f3f6f3' : '#ffffff',
+                color: activePromoOrReferralCode ? '#1e4620' : '#374151',
                 fontSize: '11.5px',
-                fontWeight: promoCode || showPromoBox ? 700 : 500,
+                fontWeight: activePromoOrReferralCode || showPromoBox ? 700 : 500,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -904,17 +909,27 @@ export function CartSidebar({
                 boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
                 overflow: 'hidden',
               }}
-              title={promoCode ? `Promo Aktif: ${promoCode}` : 'Masukkan Kode Promo Diskon'}
+              title={
+                referralCode
+                  ? `Referal Aktif: ${referralCode}${referrerName ? ` (${referrerName})` : ''}`
+                  : promoCode
+                  ? `Promo Aktif: ${promoCode}`
+                  : 'Masukkan Kode Promo atau Kode Referal Member'
+              }
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <Percent size={13} color={promoCode ? '#2e7d32' : '#57695b'} />
+                <Percent size={13} color={activePromoOrReferralCode ? '#2e7d32' : '#57695b'} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {promoCode ? `Promo: ${promoCode}` : '+ Promo'}
+                  {referralCode
+                    ? `Referal: ${referralCode}`
+                    : promoCode
+                    ? `Promo: ${promoCode}`
+                    : '+ Promo / Referal'}
                 </span>
               </span>
               <ChevronRight
                 size={12}
-                color={promoCode ? '#2e7d32' : '#9ca3af'}
+                color={activePromoOrReferralCode ? '#2e7d32' : '#9ca3af'}
                 style={{
                   transform: showPromoBox ? 'rotate(90deg)' : 'none',
                   transition: 'transform 0.15s ease',
@@ -1020,7 +1035,7 @@ export function CartSidebar({
                   type="text"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                  placeholder="Promo"
+                  placeholder="Kode Promo / Referal"
                   style={{
                     flex: 1,
                     height: '32px',
@@ -1060,7 +1075,7 @@ export function CartSidebar({
                 >
                   {validatingPromo ? '...' : 'Terapkan'}
                 </button>
-                {promoCode && (
+                {activePromoOrReferralCode && (
                   <button
                     type="button"
                     onClick={handleRemovePromo}
@@ -1075,13 +1090,36 @@ export function CartSidebar({
                       fontWeight: 600,
                       cursor: 'pointer',
                     }}
-                    title="Hapus Promo"
+                    title="Hapus Promo / Referal"
                   >
                     Hapus
                   </button>
                 )}
               </div>
-              {promoError && <small style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 600 }}>{promoError}</small>}
+              {promoError && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <small style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 600 }}>{promoError}</small>
+                  {promoError.toLowerCase().includes('pelanggan') && (
+                    <button
+                      type="button"
+                      onClick={onOpenCustomerModal}
+                      style={{
+                        alignSelf: 'flex-start',
+                        padding: '3px 8px',
+                        borderRadius: '5px',
+                        border: '1px solid #57695b',
+                        backgroundColor: '#ffffff',
+                        color: '#57695b',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Pilih / Daftar Pelanggan →
+                    </button>
+                  )}
+                </div>
+              )}
               {promoSuccess && <small style={{ color: '#2e7d32', fontSize: '11px', fontWeight: 600 }}>{promoSuccess}</small>}
             </div>
           )}
@@ -1156,7 +1194,7 @@ export function CartSidebar({
               }}
             >
               <span style={{ color: '#374151', fontWeight: 600 }}>
-                Poin: <strong>{customer.loyalty_points}</strong> ({rupiah(customer.loyalty_points * 100)})
+                Poin: <strong>{customer.loyalty_points}</strong> ({rupiah(customer.loyalty_points * loyaltyPointValueIdr)})
               </span>
               <button
                 type="button"
@@ -1186,7 +1224,7 @@ export function CartSidebar({
 
             {discountAmount > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#2e7d32' }}>
-                <span>Diskon Kupon:</span>
+                <span>{referralCode ? `Diskon Referal (${referralCode}):` : 'Diskon Kupon:'}</span>
                 <b>− {rupiah(discountAmount)}</b>
               </div>
             )}

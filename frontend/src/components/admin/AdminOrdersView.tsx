@@ -1906,7 +1906,11 @@ export function AdminOrdersView() {
                 </div>
                 {Number(receiptOrder.discount_amount) > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Diskon Promo:</span>
+                    <span>
+                      {receiptOrder.referral_code_used
+                        ? `Diskon Referal (${receiptOrder.referral_code_used}):`
+                        : 'Diskon Promo:'}
+                    </span>
                     <span>-Rp {Number(receiptOrder.discount_amount).toLocaleString('id-ID')}</span>
                   </div>
                 )}
