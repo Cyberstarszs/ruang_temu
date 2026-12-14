@@ -3,11 +3,15 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Music2, Plus, RefreshCw, Banknote, XCircle } from 'lucide-react';
 import { api } from '@/lib/api';
+import { DatePicker } from '@/components/ui/date-picker';
 
 const money = (value: unknown) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
 const dateTime = (value: string) => new Date(value).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
-const localInput = (date: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date).replace(' ', 'T');
-const jakartaIso = (value: string) => new Date(`${value}:00+07:00`).toISOString();
+const localDateInput = (date: Date) =>
+  new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+const localTimeInput = (date: Date) =>
+  new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(date);
+const jakartaIso = (date: string, time: string) => new Date(`${date}T${time}:00+07:00`).toISOString();
 
 export function LiveMusicView() {
   const [events, setEvents] = useState<any[]>([]);
@@ -15,8 +19,10 @@ export function LiveMusicView() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [performerName, setPerformerName] = useState('');
-  const [startsAt, setStartsAt] = useState(localInput(new Date()));
-  const [endsAt, setEndsAt] = useState(localInput(new Date(Date.now() + 2 * 60 * 60 * 1000)));
+  const [startDate, setStartDate] = useState(() => localDateInput(new Date()));
+  const [startTime, setStartTime] = useState(() => localTimeInput(new Date()));
+  const [endDate, setEndDate] = useState(() => localDateInput(new Date(Date.now() + 2 * 60 * 60 * 1000)));
+  const [endTime, setEndTime] = useState(() => localTimeInput(new Date(Date.now() + 2 * 60 * 60 * 1000)));
   const [shareRate, setShareRate] = useState('');
   const [paying, setPaying] = useState<any>(null);
   const [channel, setChannel] = useState<'CASH' | 'NON_CASH'>('CASH');
@@ -34,9 +40,14 @@ export function LiveMusicView() {
   useEffect(() => { void load(); }, [load]);
 
   const create = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setMessage('');
+    event.preventDefault();
+    if (!startDate || !startTime || !endDate || !endTime) {
+      setMessage('Tanggal dan jam mulai serta selesai wajib diisi.');
+      return;
+    }
+    setBusy(true); setMessage('');
     try {
-      await api.liveMusic.createEvent({ performerName, startsAt: jakartaIso(startsAt), endsAt: jakartaIso(endsAt), shareRate: Number(shareRate) });
+      await api.liveMusic.createEvent({ performerName, startsAt: jakartaIso(startDate, startTime), endsAt: jakartaIso(endDate, endTime), shareRate: Number(shareRate) });
       setPerformerName(''); setShareRate(''); await load(); setMessage('Acara berhasil dibuat.');
     } catch (err: any) { setMessage(err.message || 'Gagal membuat acara.'); }
     finally { setBusy(false); }
@@ -73,7 +84,8 @@ export function LiveMusicView() {
     finally { setBusy(false); }
   };
 
-  const inputStyle = { width: '100%', padding: '11px 12px', border: '1px solid #d9dfd7', borderRadius: 10, background: '#fff', color: '#1c2826' };
+  const inputStyle = { width: '100%', height: 36, padding: '0 10px', border: '1px solid #d1d5db', borderRadius: 8, background: '#fff', color: '#1c2826', fontSize: '12.5px', boxSizing: 'border-box' as const };
+  const labelStyle = { display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: 6 };
   const cardStyle = { background: '#fff', border: '1px solid #e3e8e1', borderRadius: 16, padding: 20 };
 
   return <main style={{ padding: '28px 30px', maxWidth: 1200, margin: '0 auto', width: '100%' }}>
@@ -84,12 +96,30 @@ export function LiveMusicView() {
 
     <section style={{ ...cardStyle, marginBottom: 22 }}>
       <h2 style={{ fontSize: 18, margin: '0 0 16px' }}>Buat acara</h2>
-      <form onSubmit={create} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 14, alignItems: 'end' }}>
-        <label>Nama performer<input required maxLength={160} value={performerName} onChange={e => setPerformerName(e.target.value)} style={{ ...inputStyle, display: 'block', marginTop: 6 }} /></label>
-        <label>Mulai<input required type="datetime-local" value={startsAt} onChange={e => setStartsAt(e.target.value)} style={{ ...inputStyle, display: 'block', marginTop: 6 }} /></label>
-        <label>Selesai<input required type="datetime-local" value={endsAt} onChange={e => setEndsAt(e.target.value)} style={{ ...inputStyle, display: 'block', marginTop: 6 }} /></label>
-        <label>Bagi hasil (%)<input required type="number" min="0.01" max="100" step="0.01" value={shareRate} onChange={e => setShareRate(e.target.value)} style={{ ...inputStyle, display: 'block', marginTop: 6 }} /></label>
-        <button disabled={busy} type="submit" style={{ padding: 12, background: '#57695b', border: 0, color: '#fff', borderRadius: 10, display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', cursor: 'pointer' }}><Plus size={17} /> Simpan acara</button>
+      <form onSubmit={create} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: 14, alignItems: 'end' }}>
+        <div>
+          <label style={labelStyle}>Nama performer</label>
+          <input required maxLength={160} value={performerName} onChange={e => setPerformerName(e.target.value)} style={inputStyle} />
+        </div>
+        <div>
+          <label style={labelStyle}>Mulai</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: 6 }}>
+            <DatePicker value={startDate} onChange={setStartDate} placeholder="Tanggal" fullWidth align="left" />
+            <input required type="time" value={startTime} onChange={e => setStartTime(e.target.value)} style={inputStyle} />
+          </div>
+        </div>
+        <div>
+          <label style={labelStyle}>Selesai</label>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 96px', gap: 6 }}>
+            <DatePicker value={endDate} onChange={setEndDate} placeholder="Tanggal" fullWidth align="left" />
+            <input required type="time" value={endTime} onChange={e => setEndTime(e.target.value)} style={inputStyle} />
+          </div>
+        </div>
+        <div>
+          <label style={labelStyle}>Bagi hasil (%)</label>
+          <input required type="number" min="0.01" max="100" step="0.01" value={shareRate} onChange={e => setShareRate(e.target.value)} style={inputStyle} />
+        </div>
+        <button disabled={busy} type="submit" style={{ height: 36, padding: '0 14px', background: '#57695b', border: 0, color: '#fff', borderRadius: 8, display: 'flex', gap: 8, justifyContent: 'center', alignItems: 'center', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}><Plus size={17} /> Simpan acara</button>
       </form>
       <p style={{ color: '#69756d', fontSize: 12, margin: '12px 0 0' }}>Waktu acara menggunakan WIB (Asia/Jakarta).</p>
       <p style={{ color: '#69756d', fontSize: 12, lineHeight: 1.6, marginBottom: 0 }}>Dasar hitung: nilai transaksi PAID dalam periode acara, setelah diskon dan termasuk pajak/biaya layanan sebagaimana tersimpan. Transaksi yang dibayar di luar periode tidak dihitung; transaksi VOID dibuang seluruhnya.</p>
