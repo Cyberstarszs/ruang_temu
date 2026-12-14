@@ -10,6 +10,7 @@ import { ensurePrinterSchema } from './database/ensurePrinterSchema';
 import { ensureShiftSchema } from './database/ensureShiftSchema';
 import { ensureHeldOrderSchema } from './database/ensureHeldOrderSchema';
 import { ensureReferralSchema } from './database/ensureReferralSchema';
+import { ensureLiveMusicSchema } from './database/ensureLiveMusicSchema';
 import { initializePrintListener } from './modules/printing/printListener';
 import { initializeOrderSocketListener } from './modules/orders/orderSocketListener';
 
@@ -42,6 +43,7 @@ async function bootstrap() {
   await ensureShiftSchema();
   await ensureHeldOrderSchema();
   await ensureReferralSchema();
+  await ensureLiveMusicSchema();
 
   server.listen(PORT, () => {
     console.log(`====================================================`);

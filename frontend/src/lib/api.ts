@@ -598,6 +598,16 @@ export const api = {
     },
   },
 
+  liveMusic: {
+    getEvents: () => request<{ success: boolean; data: any[] }>('/live-music'),
+    createEvent: (payload: { performerName: string; startsAt: string; endsAt: string; shareRate: number }) =>
+      request<{ success: boolean; data: any }>('/live-music', { method: 'POST', body: JSON.stringify(payload) }),
+    payEvent: (id: string, payload: { amount: number; paymentChannel: 'CASH' | 'NON_CASH'; receiptUrl: string }) =>
+      request<{ success: boolean; data: any }>(`/live-music/${id}/pay`, { method: 'POST', body: JSON.stringify(payload) }),
+    cancelEvent: (id: string) =>
+      request<{ success: boolean }>(`/live-music/${id}/cancel`, { method: 'POST', body: '{}' }),
+  },
+
   // Reservations
   reservations: {
     getAll: () => request<{ success: boolean; data: any[] }>('/reservations'),
