@@ -118,9 +118,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [splitBillOpen, setSplitBillOpen] = useState(false);
   const [splitCount, setSplitCount] = useState(2);
   const [tableWarningNonce, setTableWarningNonce] = useState(0);
+  const [tableWarningIntent, setTableWarningIntent] = useState<'payment' | 'split'>('payment');
 
-  const triggerTableWarning = () => {
+  const triggerTableWarning = (intent: 'payment' | 'split' = 'payment') => {
     setIsCartOpen(true);
+    setTableWarningIntent(intent);
     setTableWarningNonce((n) => n + 1);
     setTimeout(() => {
       const el = document.getElementById('pos-table-number-input') as HTMLInputElement | null;
@@ -261,7 +263,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           e.preventDefault();
           setIsCartOpen(true);
           if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-            triggerTableWarning();
+            triggerTableWarning('payment');
           } else {
             setPaymentModalOpen(true);
           }
@@ -956,17 +958,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             onSetOrderNote={setOrderNote}
             onSetTakeawayName={setTakeawayName}
             tableWarningNonce={tableWarningNonce}
+            tableWarningIntent={tableWarningIntent}
             onTriggerTableWarning={triggerTableWarning}
             onOpenPayment={() => {
               if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                triggerTableWarning();
+                triggerTableWarning('payment');
               } else {
                 setPaymentModalOpen(true);
               }
             }}
             onOpenSplitBill={() => {
               if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                triggerTableWarning();
+                triggerTableWarning('split');
               } else {
                 setSplitBillOpen(true);
               }

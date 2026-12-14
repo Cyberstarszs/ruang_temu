@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CartItem, Customer } from '@/types';
 import { useCart } from '@/context/CartContext';
 import { rupiah } from '@/lib/utils';
@@ -46,7 +46,8 @@ interface CartSidebarProps {
   onOpenPayment: () => void;
   onOpenSplitBill: () => void;
   tableWarningNonce?: number;
-  onTriggerTableWarning?: () => void;
+  tableWarningIntent?: 'payment' | 'split';
+  onTriggerTableWarning?: (intent?: 'payment' | 'split') => void;
   onValidatePromo: (code: string) => Promise<void>;
   onClearPromo?: () => void;
   promoError?: string;
@@ -78,6 +79,7 @@ export function CartSidebar({
   onOpenPayment,
   onOpenSplitBill,
   tableWarningNonce = 0,
+  tableWarningIntent = 'payment',
   onTriggerTableWarning,
   onValidatePromo,
   onClearPromo,
@@ -94,6 +96,10 @@ export function CartSidebar({
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFeeDetails, setShowFeeDetails] = useState(false);
   const [tableAttentionActive, setTableAttentionActive] = useState(false);
+  const [payButtonFocused, setPayButtonFocused] = useState(false);
+  const payButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingPayAfterTableRef = useRef(false);
+  const lastHandledWarningNonceRef = useRef(tableWarningNonce);
   const [isHoldingOrder, setIsHoldingOrder] = useState(false);
   const [holdModalOpen, setHoldModalOpen] = useState(false);
   const [holdNameInput, setHoldNameInput] = useState('');
@@ -105,16 +111,26 @@ export function CartSidebar({
   const showTableWarning = isTableMissing && tableAttentionActive;
 
   useEffect(() => {
-    if (tableWarningNonce > 0 && isTableMissing) {
-      setTableAttentionActive(true);
+    if (tableWarningNonce > lastHandledWarningNonceRef.current) {
+      lastHandledWarningNonceRef.current = tableWarningNonce;
+      if (isTableMissing) {
+        setTableAttentionActive(true);
+        pendingPayAfterTableRef.current = tableWarningIntent === 'payment';
+      }
     }
-  }, [tableWarningNonce, isTableMissing]);
+  }, [tableWarningNonce, isTableMissing, tableWarningIntent]);
 
   useEffect(() => {
     if (!isTableMissing) {
       setTableAttentionActive(false);
     }
   }, [isTableMissing]);
+
+  useEffect(() => {
+    if (cart.length === 0 || orderType !== 'DINE_IN') {
+      pendingPayAfterTableRef.current = false;
+    }
+  }, [cart.length, orderType]);
 
   const {
     taxRate,
@@ -462,9 +478,32 @@ export function CartSidebar({
                       const digitsOnly = e.target.value.replace(/\D/g, '');
                       onSetManualTable(digitsOnly);
                     }}
+                    onBlur={() => {
+                      pendingPayAfterTableRef.current = false;
+                    }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const hasTable = Boolean(e.currentTarget.value.trim());
+                        if (!hasTable) {
+                          onTriggerTableWarning?.('payment');
+                          return;
+                        }
+                        if (cart.length === 0) {
+                          pendingPayAfterTableRef.current = false;
+                          e.currentTarget.blur();
+                          return;
+                        }
+                        if (pendingPayAfterTableRef.current) {
+                          pendingPayAfterTableRef.current = false;
+                          onOpenPayment();
+                        } else {
+                          payButtonRef.current?.focus();
+                        }
+                        return;
+                      }
                       if (
-                        ['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', 'ArrowLeft', 'ArrowRight'].includes(e.key) ||
+                        ['Backspace', 'Delete', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight'].includes(e.key) ||
                         e.ctrlKey ||
                         e.metaKey
                       ) {
@@ -1347,7 +1386,7 @@ export function CartSidebar({
               disabled={cart.length === 0}
               onClick={() => {
                 if (isTableMissing) {
-                  onTriggerTableWarning?.();
+                  onTriggerTableWarning?.('split');
                   return;
                 }
                 onOpenSplitBill();
@@ -1376,11 +1415,14 @@ export function CartSidebar({
 
               return (
                 <button
+                  ref={payButtonRef}
                   type="button"
                   disabled={isCartEmpty}
+                  onFocus={() => setPayButtonFocused(true)}
+                  onBlur={() => setPayButtonFocused(false)}
                   onClick={() => {
                     if (isTableNeeded) {
-                      onTriggerTableWarning?.();
+                      onTriggerTableWarning?.('payment');
                       onOpenPayment();
                       return;
                     }
@@ -1400,7 +1442,13 @@ export function CartSidebar({
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '6px',
-                    boxShadow: !isCartEmpty ? '0 2px 6px rgba(87, 105, 91, 0.25)' : 'none',
+                    outline: 'none',
+                    boxShadow:
+                      payButtonFocused && !isCartEmpty
+                        ? '0 0 0 3px rgba(87, 105, 91, 0.35), 0 2px 6px rgba(87, 105, 91, 0.25)'
+                        : !isCartEmpty
+                        ? '0 2px 6px rgba(87, 105, 91, 0.25)'
+                        : 'none',
                     transition: 'all 0.15s ease',
                   }}
                 >
