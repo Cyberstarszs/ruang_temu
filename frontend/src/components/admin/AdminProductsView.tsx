@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
@@ -42,9 +43,62 @@ export function AdminProductsView() {
   const [recipeFilter, setRecipeFilter] = useState<'ALL' | 'HAS_RECIPE' | 'NO_RECIPE'>('ALL');
   const [stationFilter, setStationFilter] = useState<'ALL' | 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeRecipePopover, setActiveRecipePopover] = useState<string | null>(null);
+  const [recipePopover, setRecipePopover] = useState<{
+    productId: string;
+    left: number;
+    top?: number;
+    bottom?: number;
+    maxHeight: number;
+  } | null>(null);
+  const recipePopoverRef = useRef<HTMLDivElement | null>(null);
   const [reactivatingProductId, setReactivatingProductId] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  const toggleRecipePopover = (productId: string, triggerEl: HTMLElement) => {
+    if (recipePopover?.productId === productId) {
+      setRecipePopover(null);
+      return;
+    }
+    const rect = triggerEl.getBoundingClientRect();
+    const popoverWidth = 280;
+    const margin = 12;
+    const left = Math.min(
+      Math.max(margin, rect.left),
+      Math.max(margin, window.innerWidth - popoverWidth - margin)
+    );
+    const spaceBelow = window.innerHeight - rect.bottom - margin;
+    const spaceAbove = rect.top - margin;
+    const openUpward = spaceBelow < 220 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(160, Math.min(360, openUpward ? spaceAbove - 6 : spaceBelow - 6));
+
+    setRecipePopover({
+      productId,
+      left,
+      ...(openUpward
+        ? { bottom: window.innerHeight - rect.top + 6 }
+        : { top: rect.bottom + 6 }),
+      maxHeight,
+    });
+  };
+
+  useEffect(() => {
+    if (!recipePopover) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRecipePopover(null);
+    };
+    const onScrollOrResize = (e: Event) => {
+      if (e.target && recipePopoverRef.current?.contains(e.target as Node)) return;
+      setRecipePopover(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScrollOrResize, true);
+    window.addEventListener('resize', onScrollOrResize);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScrollOrResize, true);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [recipePopover]);
 
   // Recipe Formulation & Variant Modal
   const [formulatingProduct, setFormulatingProduct] = useState<Product | null>(null);
@@ -1474,7 +1528,7 @@ export function AdminProductsView() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  setActiveRecipePopover(activeRecipePopover === p.id ? null : p.id);
+                                  toggleRecipePopover(p.id, e.currentTarget);
                                 }}
                                 style={{
                                   display: 'inline-flex',
@@ -1483,8 +1537,8 @@ export function AdminProductsView() {
                                   padding: '2px 7px',
                                   borderRadius: '5px',
                                   border: '1px solid #e2e4dc',
-                                  background: activeRecipePopover === p.id ? '#57695b' : '#f7f7f5',
-                                  color: activeRecipePopover === p.id ? '#ffffff' : '#4b5563',
+                                  background: recipePopover?.productId === p.id ? '#57695b' : '#f7f7f5',
+                                  color: recipePopover?.productId === p.id ? '#ffffff' : '#4b5563',
                                   fontSize: '10.5px',
                                   fontWeight: 600,
                                   cursor: 'pointer',
@@ -1499,147 +1553,6 @@ export function AdminProductsView() {
                                 </span>
                                 <ChevronDown size={11} />
                               </button>
-
-                              {/* Popover Detail Resep (Floating, Simple, Rapi) */}
-                              {activeRecipePopover === p.id && (
-                                <>
-                                  <div
-                                    style={{ position: 'fixed', inset: 0, zIndex: 998 }}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      setActiveRecipePopover(null);
-                                    }}
-                                  />
-                                  <div
-                                    onClick={(e) => e.stopPropagation()}
-                                    style={{
-                                      position: 'absolute',
-                                      top: 'calc(100% + 4px)',
-                                      left: 0,
-                                      background: '#ffffff',
-                                      borderRadius: '8px',
-                                      border: '1px solid #e2e4dc',
-                                      boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
-                                      padding: '10px 12px',
-                                      zIndex: 999,
-                                      minWidth: '250px',
-                                      display: 'flex',
-                                      flexDirection: 'column',
-                                      gap: '8px',
-                                    }}
-                                  >
-                                    <div
-                                      style={{
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'space-between',
-                                        paddingBottom: '4px',
-                                        borderBottom: '1px solid #f0f0eb',
-                                      }}
-                                    >
-                                      <span style={{ fontSize: '11px', fontWeight: 700, color: '#1c2826' }}>
-                                        Komposisi Resep
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setActiveRecipePopover(null);
-                                          openRecipeModal(p);
-                                        }}
-                                        style={{
-                                          background: 'transparent',
-                                          border: 'none',
-                                          color: '#57695b',
-                                          fontSize: '10.5px',
-                                          fontWeight: 600,
-                                          cursor: 'pointer',
-                                          textDecoration: 'underline',
-                                          padding: 0,
-                                        }}
-                                      >
-                                        Atur Resep & Varian
-                                      </button>
-                                    </div>
-
-                                    {p.recipes && p.recipes.length > 0 && (
-                                      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                                        {variants.length > 0 && (
-                                          <div style={{ fontSize: '10px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase' }}>
-                                            Standar · Rp {Number(p.price).toLocaleString('id-ID')}
-                                          </div>
-                                        )}
-                                        {p.recipes.map((r, idx) => (
-                                          <div
-                                            key={idx}
-                                            style={{
-                                              display: 'flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'space-between',
-                                              gap: '8px',
-                                              fontSize: '11px',
-                                            }}
-                                          >
-                                            <span style={{ color: '#374151' }}>
-                                              {r.name}
-                                              {r.is_packaging_only && (
-                                                <span style={{ fontSize: '9px', color: '#92400e', background: '#fef3c7', padding: '1px 4px', borderRadius: '3px', marginLeft: '4px' }}>
-                                                  Kemasan
-                                                </span>
-                                              )}
-                                            </span>
-                                            <span style={{ color: '#57695b', fontWeight: 600 }}>
-                                              {Number(r.quantity).toLocaleString('id-ID', { maximumFractionDigits: 3 })} {r.unit}
-                                            </span>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {variants.map((v) => (
-                                      <div
-                                        key={v.id}
-                                        style={{
-                                          display: 'flex',
-                                          flexDirection: 'column',
-                                          gap: '3px',
-                                          paddingTop: '4px',
-                                          borderTop: '1px dashed #eeece6',
-                                        }}
-                                      >
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px' }}>
-                                          <strong style={{ color: '#1c2826' }}>{v.name}</strong>
-                                          <span style={{ color: '#57695b', fontWeight: 600 }}>
-                                            HPP Rp {(v.recipe_hpp || 0).toLocaleString('id-ID')} / Rp {Number(v.price).toLocaleString('id-ID')}
-                                          </span>
-                                        </div>
-                                        {v.recipes && v.recipes.length > 0 ? (
-                                          v.recipes.map((r, idx) => (
-                                            <div
-                                              key={idx}
-                                              style={{
-                                                display: 'flex',
-                                                alignItems: 'center',
-                                                justifyContent: 'space-between',
-                                                gap: '8px',
-                                                fontSize: '11px',
-                                              }}
-                                            >
-                                              <span style={{ color: '#4b5563' }}>{r.name}</span>
-                                              <span style={{ color: '#57695b', fontWeight: 600 }}>
-                                                {Number(r.quantity).toLocaleString('id-ID', { maximumFractionDigits: 3 })} {r.unit}
-                                              </span>
-                                            </div>
-                                          ))
-                                        ) : (
-                                          <span style={{ fontSize: '10.5px', color: '#9ca3af', fontStyle: 'italic' }}>
-                                            Ikut resep standar
-                                          </span>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </div>
-                                </>
-                              )}
                             </div>
                           </div>
                         ) : (
@@ -3359,6 +3272,160 @@ export function AdminProductsView() {
           </div>
         </div>
       )}
+
+      {/* Portal Popover Rincian Bahan Resep (tidak terpotong overflow tabel) */}
+      {typeof document !== 'undefined' &&
+        recipePopover &&
+        (() => {
+          const popoverProduct = products.find((item) => item.id === recipePopover.productId);
+          if (!popoverProduct) return null;
+          const popoverVariants = popoverProduct.variants || [];
+          return createPortal(
+            <>
+              <div
+                style={{ position: 'fixed', inset: 0, zIndex: 9998 }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRecipePopover(null);
+                }}
+              />
+              <div
+                ref={recipePopoverRef}
+                onClick={(e) => e.stopPropagation()}
+                style={{
+                  position: 'fixed',
+                  top: recipePopover.top,
+                  bottom: recipePopover.bottom,
+                  left: recipePopover.left,
+                  width: '280px',
+                  maxHeight: `${recipePopover.maxHeight}px`,
+                  overflowY: 'auto',
+                  background: '#ffffff',
+                  borderRadius: '10px',
+                  border: '1px solid #e2e4dc',
+                  boxShadow: '0 10px 28px rgba(0,0,0,0.18)',
+                  padding: '10px 12px',
+                  zIndex: 9999,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                  fontFamily: "'Plus Jakarta Sans', sans-serif",
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    paddingBottom: '6px',
+                    borderBottom: '1px solid #f0f0eb',
+                  }}
+                >
+                  <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#1c2826' }}>
+                    Komposisi Resep
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRecipePopover(null);
+                      openRecipeModal(popoverProduct);
+                    }}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#57695b',
+                      fontSize: '11px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      padding: 0,
+                    }}
+                  >
+                    Atur Resep &amp; Varian
+                  </button>
+                </div>
+
+                {popoverProduct.recipes && popoverProduct.recipes.length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                    {popoverVariants.length > 0 && (
+                      <div style={{ fontSize: '10px', fontWeight: 700, color: '#71717a', textTransform: 'uppercase' }}>
+                        Standar · Rp {Number(popoverProduct.price).toLocaleString('id-ID')}
+                      </div>
+                    )}
+                    {popoverProduct.recipes.map((r, idx) => (
+                      <div
+                        key={idx}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '11.5px',
+                        }}
+                      >
+                        <span style={{ color: '#374151' }}>
+                          {r.name}
+                          {r.is_packaging_only && (
+                            <span style={{ fontSize: '9px', color: '#92400e', background: '#fef3c7', padding: '1px 4px', borderRadius: '3px', marginLeft: '4px' }}>
+                              Kemasan
+                            </span>
+                          )}
+                        </span>
+                        <span style={{ color: '#57695b', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                          {Number(r.quantity).toLocaleString('id-ID', { maximumFractionDigits: 3 })} {r.unit}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {popoverVariants.map((v) => (
+                  <div
+                    key={v.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '3px',
+                      paddingTop: '4px',
+                      borderTop: '1px dashed #eeece6',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '10.5px', gap: '8px' }}>
+                      <strong style={{ color: '#1c2826' }}>{v.name}</strong>
+                      <span style={{ color: '#57695b', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                        HPP Rp {(v.recipe_hpp || 0).toLocaleString('id-ID')} / Rp {Number(v.price).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                    {v.recipes && v.recipes.length > 0 ? (
+                      v.recipes.map((r, idx) => (
+                        <div
+                          key={idx}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            fontSize: '11.5px',
+                          }}
+                        >
+                          <span style={{ color: '#4b5563' }}>{r.name}</span>
+                          <span style={{ color: '#57695b', fontWeight: 600, whiteSpace: 'nowrap' }}>
+                            {Number(r.quantity).toLocaleString('id-ID', { maximumFractionDigits: 3 })} {r.unit}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <span style={{ fontSize: '10.5px', color: '#9ca3af', fontStyle: 'italic' }}>
+                        Ikut resep standar
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </>,
+            document.body
+          );
+        })()}
     </div>
   );
 }
