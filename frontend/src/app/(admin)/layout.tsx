@@ -27,7 +27,7 @@ export default function AdminGroupLayout({ children }: { children: React.ReactNo
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          minHeight: '100vh',
+          minHeight: '100dvh',
           background: '#f8f8f6',
           color: '#57695b',
           fontFamily: "'Plus Jakarta Sans', var(--font-jakarta), sans-serif",
@@ -35,6 +35,7 @@ export default function AdminGroupLayout({ children }: { children: React.ReactNo
       >
         <div style={{ textAlign: 'center' }}>
           <div
+            className="rt-spinner"
             style={{
               width: '36px',
               height: '36px',
@@ -47,13 +48,6 @@ export default function AdminGroupLayout({ children }: { children: React.ReactNo
           />
           <p style={{ fontSize: '13px', fontWeight: 600 }}>Memuat Modul Manajemen...</p>
         </div>
-        <style jsx>{`
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
       </div>
     );
   }

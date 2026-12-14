@@ -5,7 +5,7 @@ export default function PosLoading() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        minHeight: '100vh',
+        minHeight: '100dvh',
         background: '#1c2826',
         color: '#ffffff',
         fontFamily: "'Plus Jakarta Sans', sans-serif",
@@ -13,11 +13,12 @@ export default function PosLoading() {
     >
       <div style={{ textAlign: 'center' }}>
         <div
+          className="rt-spinner"
           style={{
             width: '36px',
             height: '36px',
             border: '3px solid rgba(255,255,255,0.2)',
-            borderTopColor: '#57695b',
+            borderTopColor: '#ffffff',
             borderRadius: '50%',
             animation: 'spin 0.8s linear infinite',
             margin: '0 auto 12px',
@@ -25,11 +26,6 @@ export default function PosLoading() {
         />
         <p style={{ fontSize: '13px', color: '#a0aec0' }}>Memuat Terminal Kasir...</p>
       </div>
-      <style>{`
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }

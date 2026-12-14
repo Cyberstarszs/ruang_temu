@@ -18408,7 +18408,7 @@ textarea:focus-visible {
   align-items: center !important;
 }
 
-/* Offline Sync Spin Helper */
+/* Offline Sync & Global Loading Spin Helpers */
 .spin {
   animation: pos-spin 0.9s linear infinite;
 }
@@ -21652,9 +21652,9 @@ body,
   align-items: center !important;
 }
 
-/* Offline Sync Spin Helper */
+/* Offline Sync & Global Loading Spin Helpers */
 .spin {
-  animation: pos-spin 0.9s linear infinite;
+  animation: pos-spin 0.9s linear infinite !important;
 }
 @keyframes pos-spin {
   from {
@@ -21663,6 +21663,17 @@ body,
   to {
     transform: rotate(360deg);
   }
+}
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rt-spinner {
+  animation: spin 0.8s linear infinite !important;
 }
 
 /* Secret masking without type="password" so browsers do not trigger Save Password popups */

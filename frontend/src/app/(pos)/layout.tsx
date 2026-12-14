@@ -32,6 +32,7 @@ export default function PosGroupLayout({ children }: { children: React.ReactNode
       >
         <div style={{ textAlign: 'center' }}>
           <div
+            className="rt-spinner"
             style={{
               width: '36px',
               height: '36px',
@@ -44,13 +45,6 @@ export default function PosGroupLayout({ children }: { children: React.ReactNode
           />
           <p style={{ fontSize: '13px', fontWeight: 600 }}>Memuat Layar Kasir POS...</p>
         </div>
-        <style jsx>{`
-          @keyframes spin {
-            to {
-              transform: rotate(360deg);
-            }
-          }
-        `}</style>
       </div>
     );
   }

@@ -36,7 +36,7 @@ export default function RootPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        minHeight: '100vh',
+        minHeight: '100dvh',
         background: '#f8f8f6',
         color: '#57695b',
         fontFamily: "'Plus Jakarta Sans', var(--font-jakarta), sans-serif",
@@ -44,6 +44,7 @@ export default function RootPage() {
     >
       <div style={{ textAlign: 'center' }}>
         <div
+          className="rt-spinner"
           style={{
             width: '40px',
             height: '40px',
@@ -56,13 +57,6 @@ export default function RootPage() {
         />
         <p style={{ fontSize: '13.5px', fontWeight: 600 }}>Memuat Ruang Temu...</p>
       </div>
-      <style jsx>{`
-        @keyframes spin {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-      `}</style>
     </div>
   );
 }

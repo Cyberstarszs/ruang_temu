@@ -27,6 +27,26 @@ interface PosScreenProps {
   onSwitchToAdmin?: () => void;
 }
 
+/** Maps POS product category labels (exact or keyword) to domain-specific icons. */
+function getCategoryIconName(category: string): string {
+  const key = category.trim().toLowerCase();
+  if (key === 'semua' || key === 'all') return 'grid';
+  if (key === 'favorit' || key === 'favorite') return 'star';
+  if (key.includes('non-kopi') || key.includes('non coffee') || key.includes('non-coffee')) return 'cupSoda';
+  if (key.includes('cold') || key.includes('ice') || key.startsWith('es ')) return 'snowflake';
+  if (key.includes('hot') || key.includes('kopi') || key.includes('coffee') || key.includes('espresso')) return 'coffee';
+  if (key.includes('matcha')) return 'sprout';
+  if (key.includes('tea') || key.includes('teh')) return 'leaf';
+  if (key.includes('milk') || key.includes('susu') || key.includes('choco') || key.includes('coklat')) return 'milk';
+  if (key.includes('refresh') || key.includes('mojito') || key.includes('mocktail') || key.includes('juice') || key.includes('jus')) return 'citrus';
+  if (key.includes('main') || key.includes('makan') || key.includes('food') || key.includes('rice') || key.includes('nasi')) return 'utensils';
+  if (key.includes('dessert') || key.includes('cake') || key.includes('pastry')) return 'cakeSlice';
+  if (key.includes('snack') || key.includes('camil')) return 'cookie';
+  if (key.includes('add-on') || key.includes('addon') || key.includes('extra') || key.includes('topping')) return 'circlePlus';
+  if (key.includes('drink') || key.includes('minum')) return 'cupSoda';
+  return 'grid';
+}
+
 export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const { shift, hasActiveShift, isLoading: shiftLoading, refreshShift } = useShift();
   const { isOnline, refreshPendingCount } = useOfflineSync();
@@ -870,22 +890,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                   className={activeCategory === cat ? 'active' : ''}
                   onClick={() => setActiveCategory(cat)}
                 >
-                  <Icon
-                    name={
-                      cat === 'Favorit'
-                        ? 'star'
-                        : cat === 'Kopi'
-                        ? 'coffee'
-                        : cat === 'Non-Kopi'
-                        ? 'cupSoda'
-                        : cat === 'Makanan'
-                        ? 'utensils'
-                        : cat === 'Camilan'
-                        ? 'cookie'
-                        : 'grid'
-                    }
-                    size={16}
-                  />
+                  <Icon name={getCategoryIconName(cat)} size={16} />
                   <span>{cat}</span>
                 </button>
               ))}
