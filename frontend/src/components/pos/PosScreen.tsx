@@ -107,6 +107,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any | null>(null);
   const [receiptCheckerOnly, setReceiptCheckerOnly] = useState(false);
+  const [receiptAutoPrint, setReceiptAutoPrint] = useState(false);
   const [activeShiftModal, setActiveShiftModal] = useState<'open' | 'recap' | 'cash' | 'close' | null>(null);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
   const [printerStatusOpen, setPrinterStatusOpen] = useState(false);
@@ -588,6 +589,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       await refreshPendingCount();
 
       setReceiptCheckerOnly(false);
+      setReceiptAutoPrint(true);
       setReceiptData(saved.receiptData);
       handleClearCart();
       setPaymentModalOpen(false);
@@ -606,7 +608,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       if (res.success && res.data) {
         const createdOrder = res.data.order;
         setReceiptCheckerOnly(false);
+        setReceiptAutoPrint(true);
         setReceiptData({
+          orderId: createdOrder.id,
           orderNumber: createdOrder.order_number,
           orderType: createdOrder.order_type,
           tableNumber: selectedTable?.number || null,
@@ -627,6 +631,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           })),
           subtotal: Number(createdOrder.subtotal ?? subtotal),
           discountAmount: Number(createdOrder.discount_amount ?? discountAmount),
+          referralCodeUsed: createdOrder.referral_code_used || referralCode || null,
           taxRate: Number(createdOrder.tax_rate ?? taxRate),
           taxAmount: Number(createdOrder.tax_amount ?? taxAmount),
           serviceChargeRate: Number(createdOrder.service_charge_rate ?? serviceChargeRate),
@@ -676,7 +681,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const handleReprintReceipt = (order: Order) => {
     const payment = order.payments?.[0];
     setReceiptCheckerOnly(false);
+    setReceiptAutoPrint(false);
     setReceiptData({
+      orderId: order.id,
       orderNumber: order.order_number,
       orderType: order.order_type,
       tableNumber: order.table_number || null,
@@ -693,6 +700,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       })),
       subtotal: Number(order.subtotal),
       discountAmount: Number(order.discount_amount),
+      referralCodeUsed: order.referral_code_used || null,
       taxRate: Number(order.tax_rate || 0),
       taxAmount: Number(order.tax_amount || 0),
       serviceChargeRate: Number(order.service_charge_rate || 0),
@@ -1086,10 +1094,12 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         <ReceiptModal
           orderData={receiptData}
           checkerOnly={receiptCheckerOnly}
+          autoPrintOnCheckout={receiptAutoPrint}
           zIndex={receiptCheckerOnly ? 1150 : undefined}
           onClose={() => {
             setReceiptData(null);
             setReceiptCheckerOnly(false);
+            setReceiptAutoPrint(false);
           }}
         />
       )}

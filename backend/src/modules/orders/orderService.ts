@@ -946,13 +946,15 @@ export class OrderService {
       }
 
       // 11. Customer Loyalty Points (+earned based on store_settings, -redeemedPoints, and auto tier upgrade)
+      let resolvedBuyerName: string | null = verifiedBuyerName || null;
       if (customerId) {
         const custRes = await client.query(
-          `SELECT id, tier, loyalty_points FROM customers WHERE id = $1 FOR UPDATE`,
+          `SELECT id, name, tier, loyalty_points FROM customers WHERE id = $1 FOR UPDATE`,
           [customerId]
         );
         if (custRes.rows.length > 0) {
           const cust = custRes.rows[0];
+          resolvedBuyerName = cust.name || resolvedBuyerName;
           const netPointChange = buyerPointsEarned - verifiedRedeemPoints;
 
           const spendRes = await client.query(
@@ -1076,6 +1078,18 @@ export class OrderService {
         totalAmount: order.total_amount,
         tableId: resolvedTableId,
         heldOrderId: settledHeldOrderId,
+        cashierName: user?.name || 'Kasir',
+        customerName: resolvedBuyerName,
+        createdAt: order.created_at instanceof Date ? order.created_at.toISOString() : order.created_at,
+        subtotal,
+        discountAmount: totalOrderDiscount,
+        referralCodeUsed: verifiedReferralCode,
+        claimedDownPayment: verifiedDownPayment,
+        taxRate: taxRateNum,
+        taxAmount,
+        serviceChargeRate: serviceChargeRateNum,
+        serviceChargeAmount,
+        roundingAmount,
         items: preparedItems,
         payments: paymentsList,
         notes,

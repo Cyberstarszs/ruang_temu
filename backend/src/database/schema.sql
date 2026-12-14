@@ -299,7 +299,7 @@ CREATE TABLE IF NOT EXISTS order_payments (
 -- 12. ANTREAN CETAK TAHAN GAGAL (PRINT QUEUE)
 DO $$ BEGIN
     CREATE TYPE print_job_status AS ENUM ('PENDING', 'SENT', 'FAILED');
-    CREATE TYPE print_doc_type AS ENUM ('CHECKER_BAR', 'CHECKER_KITCHEN', 'VOID_BAR', 'VOID_KITCHEN');
+    CREATE TYPE print_doc_type AS ENUM ('CHECKER_BAR', 'CHECKER_KITCHEN', 'VOID_BAR', 'VOID_KITCHEN', 'RECEIPT_CASHIER', 'CASH_DRAWER');
 EXCEPTION
     WHEN duplicate_object THEN null;
 END $$;
@@ -433,13 +433,13 @@ CREATE TABLE IF NOT EXISTS store_settings (
     wifi_password VARCHAR(100) DEFAULT '',
     receipt_footer TEXT DEFAULT 'Terima kasih telah berkunjung ke Ruang Temu! Follow IG: @ruangtemu.cafe',
     rounding_rule INT NOT NULL DEFAULT 100,
-    paper_size VARCHAR(10) NOT NULL DEFAULT '58mm',
+    paper_size VARCHAR(10) NOT NULL DEFAULT '80mm',
     tax_rate NUMERIC(5, 2) NOT NULL DEFAULT 0,
     service_charge_rate NUMERIC(5, 2) NOT NULL DEFAULT 0,
     auto_print_receipt BOOLEAN NOT NULL DEFAULT TRUE,
     auto_print_bar BOOLEAN NOT NULL DEFAULT TRUE,
     auto_print_kitchen BOOLEAN NOT NULL DEFAULT TRUE,
-    cashier_printer_name VARCHAR(100) DEFAULT 'Printer Kasir',
+    cashier_printer_name VARCHAR(100) DEFAULT 'VSC TM-80UW 80mm',
     bar_printer_name VARCHAR(100) DEFAULT 'Printer Bar Checker',
     kitchen_printer_name VARCHAR(100) DEFAULT 'Printer Dapur Checker',
     attendance_lat NUMERIC(10, 7) NULL DEFAULT -7.160500,

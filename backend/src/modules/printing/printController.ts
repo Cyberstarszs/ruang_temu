@@ -3,12 +3,15 @@ import { pool } from '../../config/database';
 import {
   acknowledgePrintJob,
   dispatchJobByActiveMode,
+  dispatchOpenCashDrawerJob,
   dispatchTestPrintJob,
+  formatEscPosCustomerReceipt,
   getActivePrinterConfig,
   getPrintBridgeStatus,
   PrintDocType,
   PrintStationFilter,
   pullNextPrintJob,
+  queueAndSendCashierBuffer,
   recordHttpAgentHeartbeat,
   resolveStationFromDocType,
 } from '../../services/printService';
@@ -30,6 +33,12 @@ export async function getPrintStatus(req: Request, res: Response, next: NextFunc
       success: true,
       data: {
         mode: cfg.mode,
+        paperSize: cfg.paperSize,
+        cashierConnectionMode: cfg.cashierConnectionMode,
+        cashierPrinterIp: cfg.cashierPrinterIp,
+        cashierPrinterPort: cfg.cashierPrinterPort,
+        autoPrintReceipt: cfg.autoPrintReceipt,
+        openCashDrawerOnCash: cfg.openCashDrawerOnCash,
         autoPrintBar: cfg.autoPrintBar,
         autoPrintKitchen: cfg.autoPrintKitchen,
         barPrinterIp: cfg.barPrinterIp,
@@ -93,8 +102,18 @@ export async function retryPrintJob(req: Request, res: Response, next: NextFunct
     }
 
     const station = resolveStationFromDocType(job.doc_type);
-    const targetIp = station === 'KITCHEN' ? cfg.kitchenPrinterIp : cfg.barPrinterIp;
-    const targetPort = station === 'KITCHEN' ? cfg.kitchenPrinterPort : cfg.barPrinterPort;
+    const targetIp =
+      station === 'CASHIER'
+        ? cfg.cashierPrinterIp
+        : station === 'KITCHEN'
+        ? cfg.kitchenPrinterIp
+        : cfg.barPrinterIp;
+    const targetPort =
+      station === 'CASHIER'
+        ? cfg.cashierPrinterPort
+        : station === 'KITCHEN'
+        ? cfg.kitchenPrinterPort
+        : cfg.barPrinterPort;
 
     await pool.query(
       `UPDATE print_queue
@@ -157,8 +176,8 @@ export async function fallbackPrintJob(req: Request, res: Response, next: NextFu
 export async function testPrinterStation(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const rawStation = String(req.body?.station || '').toUpperCase();
-    if (rawStation !== 'BAR' && rawStation !== 'KITCHEN') {
-      res.status(400).json({ success: false, message: 'Parameter station harus BAR atau KITCHEN.' });
+    if (rawStation !== 'BAR' && rawStation !== 'KITCHEN' && rawStation !== 'CASHIER' && rawStation !== 'DRAWER') {
+      res.status(400).json({ success: false, message: 'Parameter station harus BAR, KITCHEN, CASHIER, atau DRAWER.' });
       return;
     }
 
@@ -166,6 +185,58 @@ export async function testPrinterStation(req: Request, res: Response, next: Next
     res.status(result.success ? 200 : 400).json({
       success: result.success,
       message: result.message,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function openCashDrawerEndpoint(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await dispatchOpenCashDrawerJob();
+    res.status(result.success ? 200 : 400).json({
+      success: result.success,
+      message: result.message,
+      data: {
+        rawEscPosBase64: result.rawEscPosBase64,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function printCashierReceiptEndpoint(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const cfg = await getActivePrinterConfig();
+    if (cfg.mode === 'CASHIER_ONLY' || cfg.cashierConnectionMode !== 'WIFI_BRIDGE') {
+      res.status(400).json({
+        success: false,
+        message: 'Cetak WiFi server hanya aktif jika Mode Koneksi Kasir disetel ke WiFi Bridge dan arsitektur bukan Cashier Only.',
+      });
+      return;
+    }
+
+    const body = req.body || {};
+    if (!body.orderNumber || !Array.isArray(body.items) || body.items.length === 0) {
+      res.status(400).json({ success: false, message: 'Data struk tidak lengkap untuk dicetak.' });
+      return;
+    }
+
+    const openDrawer = Boolean(body.openCashDrawer);
+    const formatted = formatEscPosCustomerReceipt(body, cfg, openDrawer);
+    await queueAndSendCashierBuffer(
+      body.orderId || null,
+      String(body.orderNumber),
+      'RECEIPT_CASHIER',
+      formatted.buffer,
+      formatted.plainText,
+      cfg
+    );
+
+    res.json({
+      success: true,
+      message: `Struk #${body.orderNumber} dikirim ke Printer Kasir (${cfg.cashierPrinterIp}:${cfg.cashierPrinterPort}).`,
     });
   } catch (err) {
     next(err);
@@ -184,7 +255,7 @@ export async function agentPullJob(req: Request, res: Response, next: NextFuncti
 
     const rawStation = String(req.query.station || 'ALL').toUpperCase();
     const station: PrintStationFilter =
-      rawStation === 'BAR' || rawStation === 'KITCHEN' ? rawStation : 'ALL';
+      rawStation === 'BAR' || rawStation === 'KITCHEN' || rawStation === 'CASHIER' ? rawStation : 'ALL';
     const rawWait = parseInt(String(req.query.waitMs ?? '15000'), 10);
     const waitMs = Number.isFinite(rawWait) ? Math.min(Math.max(rawWait, 0), 18000) : 15000;
     const agentName = String(
@@ -230,7 +301,7 @@ export async function agentAckJob(req: Request, res: Response, next: NextFunctio
     const agentName = String(req.header('x-agent-name') || req.body?.agentName || 'ESP32-Bridge').slice(0, 60);
     const rawStation = String(req.body?.station || req.query.station || 'ALL').toUpperCase();
     const station: PrintStationFilter =
-      rawStation === 'BAR' || rawStation === 'KITCHEN' ? rawStation : 'ALL';
+      rawStation === 'BAR' || rawStation === 'KITCHEN' || rawStation === 'CASHIER' ? rawStation : 'ALL';
 
     await acknowledgePrintJob({
       jobId: jobId.trim(),

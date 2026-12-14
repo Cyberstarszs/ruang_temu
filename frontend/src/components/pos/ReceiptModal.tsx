@@ -1,18 +1,20 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 import { api } from '@/lib/api';
 import {
   buildCheckerEscPos,
   buildCustomerReceiptEscPos,
+  openCashDrawerViaRawBt,
   sendToRawBt,
 } from '@/lib/rawbt';
 import { StoreSettings } from '@/types';
 
 interface ReceiptModalProps {
   orderData: {
+    orderId?: string;
     orderNumber: string;
     orderType: string;
     tableNumber?: string | null;
@@ -30,6 +32,7 @@ interface ReceiptModalProps {
     }>;
     subtotal: number;
     discountAmount: number;
+    referralCodeUsed?: string | null;
     claimedDownPayment: number;
     taxRate?: number;
     taxAmount?: number;
@@ -53,11 +56,18 @@ interface ReceiptModalProps {
     ticketSubtitle?: string;
   };
   checkerOnly?: boolean;
+  autoPrintOnCheckout?: boolean;
   zIndex?: number;
   onClose: () => void;
 }
 
-export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }: ReceiptModalProps) {
+export function ReceiptModal({
+  orderData,
+  checkerOnly = false,
+  autoPrintOnCheckout = false,
+  zIndex,
+  onClose,
+}: ReceiptModalProps) {
   const [activeTab, setActiveTab] = useState<'CUSTOMER' | 'BAR' | 'KITCHEN'>(() => {
     if (checkerOnly) {
       return orderData.items.some((i) => i.printTarget === 'BAR_PRINTER') ? 'BAR' : 'KITCHEN';
@@ -73,6 +83,10 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
       return null;
     }
   });
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [printFeedback, setPrintFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [sendingWifi, setSendingWifi] = useState(false);
+  const autoPrintedRef = useRef(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -86,11 +100,24 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
           } catch {}
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (isMounted) setSettingsLoaded(true);
+      });
     return () => {
       isMounted = false;
     };
   }, []);
+
+  const activePaperSize: '58mm' | '80mm' = storeSettings?.paper_size === '58mm' ? '58mm' : '80mm';
+  const cashierConnMode = storeSettings?.cashier_connection_mode || 'RAWBT';
+  const hasCashPayment =
+    Array.isArray(orderData.payments) && orderData.payments.length > 0
+      ? orderData.payments.some((p) => String(p.method || '').toUpperCase() === 'CASH')
+      : String(orderData.paymentMethod || '').toUpperCase() === 'CASH';
+  const shouldKickDrawerOnPrint = Boolean(
+    storeSettings?.open_cash_drawer_on_cash !== false && hasCashPayment
+  );
 
   const barItems = orderData.items.filter((i) => i.printTarget === 'BAR_PRINTER');
   const kitchenItems = orderData.items.filter((i) => i.printTarget === 'KITCHEN_PRINTER');
@@ -101,15 +128,102 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
 
   const handleRawBtPrint = () => {
     if (activeTab === 'BAR') {
-      sendToRawBt(buildCheckerEscPos(orderData, 'BAR', storeSettings?.paper_size));
+      sendToRawBt(buildCheckerEscPos(orderData, 'BAR', activePaperSize));
       return;
     }
     if (activeTab === 'KITCHEN') {
-      sendToRawBt(buildCheckerEscPos(orderData, 'KITCHEN', storeSettings?.paper_size));
+      sendToRawBt(buildCheckerEscPos(orderData, 'KITCHEN', activePaperSize));
       return;
     }
-    sendToRawBt(buildCustomerReceiptEscPos(orderData, storeSettings));
+    sendToRawBt(
+      buildCustomerReceiptEscPos(orderData, { ...storeSettings, paper_size: activePaperSize }, {
+        openCashDrawer: shouldKickDrawerOnPrint,
+      })
+    );
   };
+
+  const handleWifiPrint = async () => {
+    if (sendingWifi) return;
+    setSendingWifi(true);
+    setPrintFeedback(null);
+    try {
+      const res = await api.print.printCashierReceipt({
+        ...orderData,
+        openCashDrawer: shouldKickDrawerOnPrint,
+      });
+      setPrintFeedback({ text: res.message || 'Struk dikirim ke VSC TM-80UW WiFi.' });
+    } catch (err: any) {
+      setPrintFeedback({
+        text: err?.message || 'Gagal mengirim struk ke Printer WiFi Kasir.',
+        isError: true,
+      });
+    } finally {
+      setSendingWifi(false);
+    }
+  };
+
+  const handleOpenCashDrawer = async () => {
+    setPrintFeedback(null);
+    if (cashierConnMode === 'WIFI_BRIDGE') {
+      try {
+        setSendingWifi(true);
+        const res = await api.print.openDrawer();
+        setPrintFeedback({ text: res.message || 'Perintah buka laci RJ11 dikirim.' });
+      } catch (err: any) {
+        setPrintFeedback({ text: err?.message || 'Gagal membuka laci kasir.', isError: true });
+      } finally {
+        setSendingWifi(false);
+      }
+      return;
+    }
+    openCashDrawerViaRawBt();
+    setPrintFeedback({
+      text:
+        cashierConnMode === 'USB_BROWSER'
+          ? 'Perintah buka laci dikirim (RawBT). Untuk USB Windows, pastikan opsi Open Cash Drawer aktif di driver VSC TM-80UW.'
+          : 'Perintah buka laci RJ11 dikirim via RawBT.',
+    });
+  };
+
+  useEffect(() => {
+    if (!autoPrintOnCheckout || checkerOnly || autoPrintedRef.current || !settingsLoaded) return;
+    if (storeSettings?.auto_print_receipt === false) return;
+    autoPrintedRef.current = true;
+
+    if (cashierConnMode === 'WIFI_BRIDGE' && !orderData.isOffline) {
+      setPrintFeedback({
+        text: `Auto-Cetak WiFi aktif: Struk ${activePaperSize} dikirim ke ${
+          storeSettings?.cashier_printer_name || 'VSC TM-80UW'
+        }${shouldKickDrawerOnPrint ? ' (+ Buka Laci RJ11)' : ''}.`,
+      });
+      return;
+    }
+
+    if (cashierConnMode === 'RAWBT') {
+      sendToRawBt(
+        buildCustomerReceiptEscPos(orderData, { ...storeSettings, paper_size: activePaperSize }, {
+          openCashDrawer: shouldKickDrawerOnPrint,
+        })
+      );
+      return;
+    }
+
+    if (cashierConnMode === 'USB_BROWSER') {
+      const timer = setTimeout(() => {
+        window.print();
+      }, 250);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    autoPrintOnCheckout,
+    checkerOnly,
+    settingsLoaded,
+    storeSettings,
+    cashierConnMode,
+    activePaperSize,
+    shouldKickDrawerOnPrint,
+    orderData,
+  ]);
 
   return (
     <div className="bo-modal-layer" style={zIndex ? { zIndex } : undefined} onClick={onClose}>
@@ -204,22 +318,45 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
           )}
         </div>
 
-        {/* Printable Paper Preview */}
-        <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '16px 20px' }}>
+        {/* Print feedback banner */}
+        {printFeedback && (
           <div
-            id="printable-receipt"
             style={{
-              width: '320px',
-              margin: '0 auto',
-              backgroundColor: '#fff',
-              border: '1px solid #d1d1d1',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-              padding: '20px 16px',
-              fontFamily: 'monospace',
+              margin: '12px 18px 0',
+              padding: '8px 12px',
+              backgroundColor: printFeedback.isError ? '#fef2f2' : '#f0fdf4',
+              border: `1px solid ${printFeedback.isError ? '#fecaca' : '#bbf7d0'}`,
+              borderRadius: '8px',
+              color: printFeedback.isError ? '#b91c1c' : '#15803d',
               fontSize: '12px',
-              color: '#111',
+              fontWeight: 600,
               lineHeight: 1.4,
             }}
+          >
+            {printFeedback.text}
+          </div>
+        )}
+
+        {/* Printable Paper Preview */}
+        <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '16px 20px' }}>
+          <style type="text/css">{`@media print { @page { size: ${activePaperSize} auto; margin: 0; } }`}</style>
+          <div
+            id="printable-receipt"
+            style={
+              {
+                '--receipt-paper-width': activePaperSize,
+                width: activePaperSize === '80mm' ? '360px' : '270px',
+                margin: '0 auto',
+                backgroundColor: '#fff',
+                border: '1px solid #d1d1d1',
+                boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+                padding: '20px 16px',
+                fontFamily: 'monospace',
+                fontSize: activePaperSize === '80mm' ? '12.5px' : '11.5px',
+                color: '#111',
+                lineHeight: 1.4,
+              } as React.CSSProperties
+            }
           >
             {activeTab === 'CUSTOMER' && (
               <>
@@ -315,7 +452,11 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
                   </div>
                   {orderData.discountAmount > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', color: '#2d6a4f' }}>
-                      <span>Diskon:</span>
+                      <span>
+                        {orderData.referralCodeUsed
+                          ? `Diskon Referal (${orderData.referralCodeUsed}):`
+                          : 'Diskon:'}
+                      </span>
                       <span>− {rupiah(orderData.discountAmount)}</span>
                     </div>
                   )}
@@ -527,14 +668,30 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
         </div>
 
         <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee', flexWrap: 'wrap', gap: '8px' }}>
-          <button type="button" onClick={handlePrint}>
+          <button type="button" onClick={handlePrint} title="Cetak lewat Browser / Driver USB Windows VSC TM-80UW">
             <Icon name="printer" size={16} />
-            Cetak ke Printer
+            Cetak USB / Browser
           </button>
+          {cashierConnMode === 'WIFI_BRIDGE' && !checkerOnly && !orderData.isOffline && (
+            <button
+              type="button"
+              disabled={sendingWifi}
+              onClick={handleWifiPrint}
+              title="Kirim struk 80mm ke VSC TM-80UW via WiFi Bridge"
+              style={{
+                backgroundColor: '#edf3ee',
+                color: '#2d4334',
+                borderColor: '#b7c7b9',
+              }}
+            >
+              <Icon name="printer" size={16} />
+              {sendingWifi ? 'Mengirim...' : 'Cetak WiFi (VSC)'}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleRawBtPrint}
-            title="Kirim ESC/POS langsung ke aplikasi RawBT (Android Bluetooth)"
+            title="Kirim ESC/POS 80mm langsung ke VSC TM-80UW via RawBT (Bluetooth / WiFi)"
             style={{
               backgroundColor: '#edf3ee',
               color: '#2d4334',
@@ -542,8 +699,23 @@ export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }
             }}
           >
             <Icon name="printer" size={16} />
-            Cetak Bluetooth (RawBT)
+            Cetak BT / WiFi (RawBT)
           </button>
+          {!checkerOnly && (
+            <button
+              type="button"
+              disabled={sendingWifi}
+              onClick={handleOpenCashDrawer}
+              title="Buka laci uang yang terhubung ke port RJ11 VSC TM-80UW"
+              style={{
+                backgroundColor: '#fffbeb',
+                color: '#92400e',
+                borderColor: '#fde68a',
+              }}
+            >
+              Buka Laci (RJ11)
+            </button>
+          )}
           <button type="button" className="bo-primary" onClick={onClose}>
             <Icon name="check" size={16} />
             {checkerOnly ? 'Selesai' : 'Pesanan Baru Selesai'}

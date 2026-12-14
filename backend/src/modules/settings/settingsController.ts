@@ -11,6 +11,17 @@ export const VALID_PRINTER_DISPATCH_MODES = [
 ] as const;
 export type PrinterDispatchMode = (typeof VALID_PRINTER_DISPATCH_MODES)[number];
 
+export const VALID_CASHIER_CONNECTION_MODES = [
+  'RAWBT',
+  'WIFI_BRIDGE',
+  'USB_BROWSER',
+] as const;
+export type CashierConnectionMode = (typeof VALID_CASHIER_CONNECTION_MODES)[number];
+
+function isValidCashierConnectionMode(val: unknown): val is CashierConnectionMode {
+  return typeof val === 'string' && (VALID_CASHIER_CONNECTION_MODES as readonly string[]).includes(val);
+}
+
 function isValidPrinterMode(val: unknown): val is PrinterDispatchMode {
   return typeof val === 'string' && (VALID_PRINTER_DISPATCH_MODES as readonly string[]).includes(val);
 }
@@ -99,6 +110,10 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
       receipt_footer: row.receipt_footer,
       wifi_ssid: row.wifi_ssid,
       cashier_printer_name: row.cashier_printer_name,
+      cashier_connection_mode: row.cashier_connection_mode || 'RAWBT',
+      cashier_printer_ip: row.cashier_printer_ip || '192.168.1.199',
+      cashier_printer_port: Number(row.cashier_printer_port || 9100),
+      open_cash_drawer_on_cash: row.open_cash_drawer_on_cash !== false,
       bar_printer_name: row.bar_printer_name,
       kitchen_printer_name: row.kitchen_printer_name,
       printer_dispatch_mode: row.printer_dispatch_mode,
@@ -132,6 +147,10 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
         auto_print_bar: row.auto_print_bar,
         auto_print_kitchen: row.auto_print_kitchen,
         cashier_printer_name: row.cashier_printer_name,
+        cashier_connection_mode: row.cashier_connection_mode || 'RAWBT',
+        cashier_printer_ip: row.cashier_printer_ip || '192.168.1.199',
+        cashier_printer_port: Number(row.cashier_printer_port || 9100),
+        open_cash_drawer_on_cash: row.open_cash_drawer_on_cash !== false,
         bar_printer_name: row.bar_printer_name,
         kitchen_printer_name: row.kitchen_printer_name,
         printer_dispatch_mode: row.printer_dispatch_mode,
@@ -180,6 +199,10 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       attendance_min_face_match_pct,
       attendance_max_gps_accuracy_meters,
       printer_dispatch_mode,
+      cashier_connection_mode,
+      cashier_printer_ip,
+      cashier_printer_port,
+      open_cash_drawer_on_cash,
       bar_printer_ip,
       bar_printer_port,
       kitchen_printer_ip,
@@ -206,12 +229,24 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       return;
     }
 
+    if (cashier_connection_mode !== undefined && !isValidCashierConnectionMode(cashier_connection_mode)) {
+      res.status(400).json({
+        success: false,
+        message: `Mode koneksi printer kasir harus salah satu dari: ${VALID_CASHIER_CONNECTION_MODES.join(', ')}.`,
+      });
+      return;
+    }
+
+    let parsedCashierIp: string | undefined;
+    let parsedCashierPort: number | undefined;
     let parsedBarIp: string | undefined;
     let parsedBarPort: number | undefined;
     let parsedKitchenIp: string | undefined;
     let parsedKitchenPort: number | undefined;
     let parsedWebhookUrl: string | null | undefined;
     try {
+      parsedCashierIp = parsePrinterIp(cashier_printer_ip, 'Printer Kasir');
+      parsedCashierPort = parsePrinterPort(cashier_printer_port);
       parsedBarIp = parsePrinterIp(bar_printer_ip, 'Printer Bar');
       parsedBarPort = parsePrinterPort(bar_printer_port);
       parsedKitchenIp = parsePrinterIp(kitchen_printer_ip, 'Printer Dapur');
@@ -373,9 +408,10 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
           referral_enabled, referral_discount_type, referral_discount_value,
           referral_max_discount, referral_min_spend, referral_points_per_10k,
           referral_max_points_per_order, loyalty_earn_spend_unit, loyalty_point_value_idr,
+          cashier_connection_mode, cashier_printer_ip, cashier_printer_port, open_cash_drawer_on_cash,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, CURRENT_TIMESTAMP)
         RETURNING *
       `, [
         store_name || 'RUANG TEMU',
@@ -384,13 +420,13 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         phone || '',
         receipt_footer || '',
         Number(rounding_rule) || 100,
-        paper_size || '58mm',
+        paper_size || '80mm',
         tax_rate !== undefined ? Number(tax_rate) : 0,
         service_charge_rate !== undefined ? Number(service_charge_rate) : 0,
         auto_print_receipt !== undefined ? Boolean(auto_print_receipt) : true,
         auto_print_bar !== undefined ? Boolean(auto_print_bar) : true,
         auto_print_kitchen !== undefined ? Boolean(auto_print_kitchen) : true,
-        cashier_printer_name || 'Printer Kasir',
+        cashier_printer_name || 'VSC TM-80UW 80mm',
         bar_printer_name || 'Printer Bar Checker',
         kitchen_printer_name || 'Printer Dapur Checker',
         wifi_ssid || 'Ruang Temu Cafe',
@@ -424,6 +460,10 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         parsedRefMaxPoints !== undefined ? parsedRefMaxPoints : null,
         parsedLoyaltyEarnSpendUnit ?? 10000,
         parsedLoyaltyPointValueIdr ?? 100,
+        isValidCashierConnectionMode(cashier_connection_mode) ? cashier_connection_mode : 'RAWBT',
+        parsedCashierIp ?? '192.168.1.199',
+        parsedCashierPort ?? 9100,
+        open_cash_drawer_on_cash !== undefined ? Boolean(open_cash_drawer_on_cash) : true,
       ]);
     } else {
       const effectiveWebhookUrl =
@@ -489,8 +529,12 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
             referral_max_points_per_order = $42,
             loyalty_earn_spend_unit = COALESCE($43, loyalty_earn_spend_unit),
             loyalty_point_value_idr = COALESCE($44, loyalty_point_value_idr),
+            cashier_connection_mode = COALESCE($45, cashier_connection_mode),
+            cashier_printer_ip = COALESCE($46, cashier_printer_ip),
+            cashier_printer_port = COALESCE($47, cashier_printer_port),
+            open_cash_drawer_on_cash = COALESCE($48, open_cash_drawer_on_cash),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $45
+        WHERE id = $49
         RETURNING *
       `, [
         store_name,
@@ -537,6 +581,10 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         effectiveRefMaxPoints,
         parsedLoyaltyEarnSpendUnit,
         parsedLoyaltyPointValueIdr,
+        isValidCashierConnectionMode(cashier_connection_mode) ? cashier_connection_mode : undefined,
+        parsedCashierIp,
+        parsedCashierPort,
+        open_cash_drawer_on_cash !== undefined ? Boolean(open_cash_drawer_on_cash) : undefined,
         existing.rows[0].id,
       ]);
     }

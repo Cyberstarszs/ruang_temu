@@ -11,8 +11,50 @@ import {
 } from './websocketService';
 
 export type PrinterDispatchMode = 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY';
-export type PrintStationFilter = 'ALL' | 'BAR' | 'KITCHEN';
-export type PrintDocType = 'CHECKER_BAR' | 'CHECKER_KITCHEN' | 'VOID_BAR' | 'VOID_KITCHEN';
+export type CashierConnectionMode = 'RAWBT' | 'WIFI_BRIDGE' | 'USB_BROWSER';
+export type PrintStationFilter = 'ALL' | 'BAR' | 'KITCHEN' | 'CASHIER';
+export type PrintDocType =
+  | 'CHECKER_BAR'
+  | 'CHECKER_KITCHEN'
+  | 'VOID_BAR'
+  | 'VOID_KITCHEN'
+  | 'RECEIPT_CASHIER'
+  | 'CASH_DRAWER';
+
+export interface CustomerReceiptPrintData {
+  orderNumber: string;
+  orderType: string;
+  tableNumber?: string | null;
+  cashierName?: string;
+  customerName?: string | null;
+  createdAt?: string;
+  items: Array<{
+    productName: string;
+    quantity: number;
+    subtotal: number;
+    notes?: string | null;
+  }>;
+  subtotal: number;
+  discountAmount: number;
+  referralCodeUsed?: string | null;
+  claimedDownPayment: number;
+  taxRate?: number;
+  taxAmount?: number;
+  serviceChargeRate?: number;
+  serviceChargeAmount?: number;
+  roundingAmount?: number;
+  totalAmount: number;
+  paymentMethod: string;
+  cashReceived?: number | null;
+  cashChange?: number | null;
+  payments?: Array<{
+    method: string;
+    amountPaid?: number;
+    amount?: number;
+    cashChange?: number | null;
+  }>;
+  notes?: string | null;
+}
 
 export interface PrintJobData {
   orderId: string | null;
@@ -34,9 +76,22 @@ export interface PrintJobData {
 
 export interface ActivePrinterConfig {
   storeName: string;
+  tagline: string;
+  address: string;
+  phone: string;
+  receiptFooter: string;
+  wifiSsid: string;
+  wifiPassword: string;
+  instagram: string;
+  paperSize: '58mm' | '80mm';
   mode: PrinterDispatchMode;
+  cashierConnectionMode: CashierConnectionMode;
+  autoPrintReceipt: boolean;
   autoPrintBar: boolean;
   autoPrintKitchen: boolean;
+  openCashDrawerOnCash: boolean;
+  cashierPrinterIp: string;
+  cashierPrinterPort: number;
   barPrinterIp: string;
   barPrinterPort: number;
   kitchenPrinterIp: string;
@@ -48,7 +103,7 @@ export interface ActivePrinterConfig {
 export interface DispatchedPrintPayload {
   jobId: string;
   docType: PrintDocType;
-  station: 'BAR' | 'KITCHEN';
+  station: 'BAR' | 'KITCHEN' | 'CASHIER';
   targetIp: string;
   targetPort: number;
   payloadBase64: string;
@@ -89,11 +144,37 @@ function sanitizeEscPosText(input: string): string {
     .replace(/[^\x20-\x7E\n\r\t]/g, '');
 }
 
-export function resolveStationFromDocType(docType: string): 'BAR' | 'KITCHEN' {
+export function resolveStationFromDocType(docType: string): 'BAR' | 'KITCHEN' | 'CASHIER' {
+  if (docType === 'RECEIPT_CASHIER' || docType === 'CASH_DRAWER') return 'CASHIER';
   return docType.includes('KITCHEN') ? 'KITCHEN' : 'BAR';
 }
 
+function getThermalWidth(paperSize?: '58mm' | '80mm'): number {
+  return paperSize === '58mm' ? 32 : 48;
+}
+
+function formatRupiahThermal(val: number): string {
+  return `Rp ${Math.round(Number(val) || 0).toLocaleString('id-ID')}`;
+}
+
+function formatThermalRow(left: string, right: string, width: number): string {
+  const l = sanitizeEscPosText(left);
+  const r = sanitizeEscPosText(right);
+  if (l.length + r.length + 1 <= width) {
+    return `${l}${' '.repeat(width - l.length - r.length)}${r}\n`;
+  }
+  const truncatedLeft = l.slice(0, Math.max(1, width - r.length - 1));
+  return `${truncatedLeft} ${r}\n`;
+}
+
+export function buildOpenCashDrawerBuffer(): Buffer {
+  // ESC @ (init) + ESC p 0 25 250 (RJ11 Pin 2 solenoid kick for VSC TM-80UW)
+  return Buffer.from('\x1B@\x1Bp\x00\x19\xFA', 'binary');
+}
+
 export async function getActivePrinterConfig(): Promise<ActivePrinterConfig> {
+  const envCashierIp = (process.env.PRINTER_CASHIER_IP || '192.168.1.199').trim();
+  const envCashierPort = parseInt(process.env.PRINTER_CASHIER_PORT || '9100', 10) || 9100;
   const envBarIp = (process.env.PRINTER_BAR_IP || '192.168.1.200').trim();
   const envBarPort = parseInt(process.env.PRINTER_BAR_PORT || '9100', 10) || 9100;
   const envKitchenIp = (process.env.PRINTER_KITCHEN_IP || '192.168.1.201').trim();
@@ -102,7 +183,10 @@ export async function getActivePrinterConfig(): Promise<ActivePrinterConfig> {
 
   try {
     const res = await pool.query(`
-      SELECT store_name, printer_dispatch_mode, auto_print_bar, auto_print_kitchen,
+      SELECT store_name, tagline, address, phone, receipt_footer, wifi_ssid, wifi_password, instagram,
+             paper_size, printer_dispatch_mode, cashier_connection_mode,
+             auto_print_receipt, auto_print_bar, auto_print_kitchen, open_cash_drawer_on_cash,
+             cashier_printer_ip, cashier_printer_port,
              bar_printer_ip, bar_printer_port, kitchen_printer_ip, kitchen_printer_port,
              print_webhook_url, print_agent_token
       FROM store_settings
@@ -112,9 +196,22 @@ export async function getActivePrinterConfig(): Promise<ActivePrinterConfig> {
     if (res.rows.length === 0) {
       return {
         storeName: 'RUANG TEMU',
+        tagline: 'Coffee, Eatery, Community',
+        address: '',
+        phone: '',
+        receiptFooter: 'Terima kasih atas kunjungan Anda!',
+        wifiSsid: '',
+        wifiPassword: '',
+        instagram: '',
+        paperSize: '80mm',
         mode: 'RELAY_AGENT',
+        cashierConnectionMode: 'RAWBT',
+        autoPrintReceipt: true,
         autoPrintBar: true,
         autoPrintKitchen: true,
+        openCashDrawerOnCash: true,
+        cashierPrinterIp: envCashierIp,
+        cashierPrinterPort: envCashierPort,
         barPrinterIp: envBarIp,
         barPrinterPort: envBarPort,
         kitchenPrinterIp: envKitchenIp,
@@ -128,12 +225,28 @@ export async function getActivePrinterConfig(): Promise<ActivePrinterConfig> {
     const mode = (['RELAY_AGENT', 'WEBHOOK', 'DIRECT_TCP', 'CASHIER_ONLY'].includes(r.printer_dispatch_mode)
       ? r.printer_dispatch_mode
       : 'RELAY_AGENT') as PrinterDispatchMode;
+    const cashierMode = (['RAWBT', 'WIFI_BRIDGE', 'USB_BROWSER'].includes(r.cashier_connection_mode)
+      ? r.cashier_connection_mode
+      : 'RAWBT') as CashierConnectionMode;
 
     return {
       storeName: r.store_name || 'RUANG TEMU',
+      tagline: r.tagline || '',
+      address: r.address || '',
+      phone: r.phone || '',
+      receiptFooter: r.receipt_footer || 'Terima kasih atas kunjungan Anda!',
+      wifiSsid: r.wifi_ssid || '',
+      wifiPassword: r.wifi_password || '',
+      instagram: r.instagram || '',
+      paperSize: r.paper_size === '58mm' ? '58mm' : '80mm',
       mode,
+      cashierConnectionMode: cashierMode,
+      autoPrintReceipt: r.auto_print_receipt !== false,
       autoPrintBar: r.auto_print_bar !== false,
       autoPrintKitchen: r.auto_print_kitchen !== false,
+      openCashDrawerOnCash: r.open_cash_drawer_on_cash !== false,
+      cashierPrinterIp: (r.cashier_printer_ip || envCashierIp).trim(),
+      cashierPrinterPort: Number(r.cashier_printer_port) || envCashierPort,
       barPrinterIp: (r.bar_printer_ip || envBarIp).trim(),
       barPrinterPort: Number(r.bar_printer_port) || envBarPort,
       kitchenPrinterIp: (r.kitchen_printer_ip || envKitchenIp).trim(),
@@ -144,9 +257,22 @@ export async function getActivePrinterConfig(): Promise<ActivePrinterConfig> {
   } catch {
     return {
       storeName: 'RUANG TEMU',
+      tagline: 'Coffee, Eatery, Community',
+      address: '',
+      phone: '',
+      receiptFooter: 'Terima kasih atas kunjungan Anda!',
+      wifiSsid: '',
+      wifiPassword: '',
+      instagram: '',
+      paperSize: '80mm',
       mode: 'RELAY_AGENT',
+      cashierConnectionMode: 'RAWBT',
+      autoPrintReceipt: true,
       autoPrintBar: true,
       autoPrintKitchen: true,
+      openCashDrawerOnCash: true,
+      cashierPrinterIp: envCashierIp,
+      cashierPrinterPort: envCashierPort,
       barPrinterIp: envBarIp,
       barPrinterPort: envBarPort,
       kitchenPrinterIp: envKitchenIp,
@@ -157,7 +283,14 @@ export async function getActivePrinterConfig(): Promise<ActivePrinterConfig> {
   }
 }
 
-export function formatPlainTextChecker(job: PrintJobData, storeName = 'RUANG TEMU'): string {
+export function formatPlainTextChecker(
+  job: PrintJobData,
+  storeName = 'RUANG TEMU',
+  paperSize: '58mm' | '80mm' = '80mm'
+): string {
+  const width = getThermalWidth(paperSize);
+  const dash = '-'.repeat(width);
+  const eq = '='.repeat(width);
   const lines: string[] = [];
   if (job.docType.startsWith('VOID')) {
     lines.push('!!! BATAL / VOID !!!');
@@ -169,14 +302,14 @@ export function formatPlainTextChecker(job: PrintJobData, storeName = 'RUANG TEM
       lines.push(`[ ${job.ticketLabel} ]`);
     }
   }
-  lines.push('--------------------------------');
+  lines.push(dash);
   lines.push(`No. Pesanan : ${job.orderNumber}`);
   lines.push(`Waktu       : ${new Date().toLocaleTimeString('id-ID')}`);
   lines.push(`Tipe / Meja : ${job.orderType} / ${job.tableNumber}`);
   if (job.customerName) {
     lines.push(`Pelanggan   : ${job.customerName}`);
   }
-  lines.push('--------------------------------');
+  lines.push(dash);
 
   for (const item of job.items) {
     lines.push(`[ ] ${item.quantity} x ${item.name}`);
@@ -191,16 +324,23 @@ export function formatPlainTextChecker(job: PrintJobData, storeName = 'RUANG TEM
   }
 
   if (job.specialNotes) {
-    lines.push('--------------------------------');
+    lines.push(dash);
     lines.push(`Catatan Pesanan: ${job.specialNotes}`);
   }
-  lines.push('================================');
+  lines.push(eq);
   return sanitizeEscPosText(lines.join('\n'));
 }
 
-export function formatEscPosChecker(job: PrintJobData, storeName = 'RUANG TEMU'): Buffer {
+export function formatEscPosChecker(
+  job: PrintJobData,
+  storeName = 'RUANG TEMU',
+  paperSize: '58mm' | '80mm' = '80mm'
+): Buffer {
   const ESC = '\x1B';
   const GS = '\x1D';
+  const width = getThermalWidth(paperSize);
+  const dash = '-'.repeat(width);
+  const eq = '='.repeat(width);
 
   let text = '';
   text += `${ESC}@`;
@@ -221,7 +361,7 @@ export function formatEscPosChecker(job: PrintJobData, storeName = 'RUANG TEMU')
     }
   }
 
-  text += `--------------------------------\n`;
+  text += `${dash}\n`;
   text += `${ESC}a\x00`;
   text += `${ESC}!\x00`;
   text += `No. Pesanan : ${sanitizeEscPosText(job.orderNumber)}\n`;
@@ -230,7 +370,7 @@ export function formatEscPosChecker(job: PrintJobData, storeName = 'RUANG TEMU')
   if (job.customerName) {
     text += `Pelanggan   : ${sanitizeEscPosText(job.customerName)}\n`;
   }
-  text += `--------------------------------\n`;
+  text += `${dash}\n`;
 
   for (const item of job.items) {
     text += `${ESC}!\x10`;
@@ -249,14 +389,139 @@ export function formatEscPosChecker(job: PrintJobData, storeName = 'RUANG TEMU')
   }
 
   if (job.specialNotes) {
-    text += `--------------------------------\n`;
+    text += `${dash}\n`;
     text += `Catatan Pesanan: ${sanitizeEscPosText(job.specialNotes)}\n`;
   }
 
-  text += `================================\n\n\n\n`;
-  text += `${GS}V\x00`;
+  text += `${eq}\n\n\n\n`;
+  text += `${GS}V\x42\x00`;
 
   return Buffer.from(text, 'binary');
+}
+
+export function formatEscPosCustomerReceipt(
+  data: CustomerReceiptPrintData,
+  cfg: ActivePrinterConfig,
+  openCashDrawer = false
+): { buffer: Buffer; plainText: string } {
+  const ESC = '\x1B';
+  const GS = '\x1D';
+  const width = getThermalWidth(cfg.paperSize);
+  const dash = '-'.repeat(width) + '\n';
+  const eq = '='.repeat(width) + '\n';
+
+  let out = `${ESC}@${ESC}a\x01`;
+  out += `${ESC}!\x18${sanitizeEscPosText((cfg.storeName || 'RUANG TEMU').toUpperCase())}\n`;
+  out += `${ESC}!\x00`;
+  if (cfg.tagline) out += `${sanitizeEscPosText(cfg.tagline)}\n`;
+  if (cfg.address) out += `${sanitizeEscPosText(cfg.address)}\n`;
+  if (cfg.phone) out += `Telp: ${sanitizeEscPosText(cfg.phone)}\n`;
+  out += dash;
+
+  out += `${ESC}a\x00`;
+  const tgl = new Date(data.createdAt || Date.now()).toLocaleString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  out += `No   : ${sanitizeEscPosText(data.orderNumber)}\n`;
+  out += `Tgl  : ${sanitizeEscPosText(tgl)}\n`;
+  out += `Kasir: ${sanitizeEscPosText(data.cashierName || 'Kasir')}\n`;
+  out += `Tipe : ${data.orderType === 'DINE_IN' ? 'Dine In' : 'Takeaway'}${
+    data.tableNumber ? ` | Meja: ${sanitizeEscPosText(data.tableNumber)}` : ''
+  }\n`;
+  if (data.customerName) {
+    out += `Tamu : ${sanitizeEscPosText(data.customerName)}\n`;
+  }
+  out += dash;
+
+  for (const item of data.items) {
+    out += formatThermalRow(`${item.quantity}x ${item.productName}`, formatRupiahThermal(item.subtotal), width);
+    if (item.notes) {
+      out += `  * ${sanitizeEscPosText(item.notes)}\n`;
+    }
+  }
+  out += dash;
+
+  out += formatThermalRow('Subtotal', formatRupiahThermal(data.subtotal), width);
+  if (Number(data.discountAmount || 0) > 0) {
+    const discLabel = data.referralCodeUsed ? `Diskon Referal (${data.referralCodeUsed})` : 'Diskon';
+    out += formatThermalRow(discLabel, `-${formatRupiahThermal(data.discountAmount)}`, width);
+  }
+  if (Number(data.serviceChargeAmount || 0) > 0) {
+    out += formatThermalRow(
+      `Servis (${Number(data.serviceChargeRate || 0)}%)`,
+      formatRupiahThermal(Number(data.serviceChargeAmount)),
+      width
+    );
+  }
+  if (Number(data.taxAmount || 0) > 0) {
+    out += formatThermalRow(
+      `PB1 (${Number(data.taxRate || 0)}%)`,
+      formatRupiahThermal(Number(data.taxAmount)),
+      width
+    );
+  }
+  if (Number(data.claimedDownPayment || 0) > 0) {
+    out += formatThermalRow('Potongan DP', `-${formatRupiahThermal(data.claimedDownPayment)}`, width);
+  }
+  if (Number(data.roundingAmount || 0) !== 0) {
+    const rAmt = Number(data.roundingAmount);
+    out += formatThermalRow('Pembulatan', `${rAmt > 0 ? '+' : '-'}${formatRupiahThermal(Math.abs(rAmt))}`, width);
+  }
+
+  out += eq;
+  out += `${ESC}E\x01`;
+  out += formatThermalRow('TOTAL', formatRupiahThermal(data.totalAmount), width);
+  out += `${ESC}E\x00`;
+
+  if (data.payments && data.payments.length > 0) {
+    for (const p of data.payments) {
+      const leg = Number(p.amountPaid ?? p.amount ?? 0);
+      out += formatThermalRow(`Bayar (${p.method})`, formatRupiahThermal(leg), width);
+      if (p.cashChange && Number(p.cashChange) > 0) {
+        out += formatThermalRow('Kembalian', formatRupiahThermal(Number(p.cashChange)), width);
+      }
+    }
+  } else {
+    out += formatThermalRow(
+      `Bayar (${data.paymentMethod})`,
+      formatRupiahThermal(data.cashReceived || data.totalAmount),
+      width
+    );
+    if (data.cashChange !== undefined && data.cashChange !== null) {
+      out += formatThermalRow('Kembalian', formatRupiahThermal(data.cashChange), width);
+    }
+  }
+
+  out += dash;
+  if (data.notes) {
+    out += `Catatan: ${sanitizeEscPosText(data.notes)}\n`;
+    out += dash;
+  }
+
+  out += `${ESC}a\x01`;
+  out += `${sanitizeEscPosText(cfg.receiptFooter || 'Terima kasih atas kunjungan Anda!')}\n`;
+  if (cfg.wifiSsid) {
+    out += `WiFi: ${sanitizeEscPosText(cfg.wifiSsid)}${
+      cfg.wifiPassword ? ` / ${sanitizeEscPosText(cfg.wifiPassword)}` : ''
+    }\n`;
+  }
+  if (cfg.instagram) {
+    out += `IG: ${sanitizeEscPosText(cfg.instagram)}\n`;
+  }
+
+  out += `\n\n\n\n${GS}V\x42\x00`;
+  if (openCashDrawer) {
+    out += `${ESC}p\x00\x19\xFA`;
+  }
+
+  const buffer = Buffer.from(out, 'binary');
+  const plainText = sanitizeEscPosText(out);
+  return { buffer, plainText };
 }
 
 function pruneStaleHttpAgentsAndTests(nowMs = Date.now()) {
@@ -300,7 +565,7 @@ export function getPrintBridgeStatus() {
   };
 }
 
-function hasAgentForStation(station: 'BAR' | 'KITCHEN'): { anyOnline: boolean; socketOnline: boolean; httpOnline: boolean } {
+function hasAgentForStation(station: 'BAR' | 'KITCHEN' | 'CASHIER'): { anyOnline: boolean; socketOnline: boolean; httpOnline: boolean } {
   const status = getPrintBridgeStatus();
   const matching = status.agents.filter((a) => a.station === 'ALL' || a.station === station);
   const socketOnline = matching.some((a) => a.transport === 'SOCKET_IO');
@@ -579,8 +844,8 @@ export async function queueAndSendPrintJob(
     return;
   }
 
-  const payload = formatEscPosChecker(jobData, config.storeName);
-  const plainText = formatPlainTextChecker(jobData, config.storeName);
+  const payload = formatEscPosChecker(jobData, config.storeName, config.paperSize);
+  const plainText = formatPlainTextChecker(jobData, config.storeName, config.paperSize);
 
   const insertRes = await pool.query(
     `INSERT INTO print_queue (order_id, held_order_id, reference_number, doc_type, target_ip, target_port, payload_escpos, status)
@@ -599,6 +864,45 @@ export async function queueAndSendPrintJob(
 
   const jobId = insertRes.rows[0].id;
   await dispatchJobByActiveMode(jobId, docType, targetIp, targetPort, payload, plainText, config);
+}
+
+export async function queueAndSendCashierBuffer(
+  orderId: string | null,
+  orderNumber: string | null,
+  docType: 'RECEIPT_CASHIER' | 'CASH_DRAWER',
+  payloadBuffer: Buffer,
+  plainText: string,
+  cfg?: ActivePrinterConfig
+): Promise<void> {
+  const config = cfg || (await getActivePrinterConfig());
+  if (config.mode === 'CASHIER_ONLY') {
+    return;
+  }
+
+  const insertRes = await pool.query(
+    `INSERT INTO print_queue (order_id, held_order_id, reference_number, doc_type, target_ip, target_port, payload_escpos, status)
+     VALUES ($1, NULL, $2, $3, $4, $5, $6, 'PENDING')
+     RETURNING id`,
+    [
+      orderId || null,
+      orderNumber || null,
+      docType,
+      config.cashierPrinterIp,
+      config.cashierPrinterPort,
+      payloadBuffer,
+    ]
+  );
+
+  const jobId = insertRes.rows[0].id;
+  await dispatchJobByActiveMode(
+    jobId,
+    docType,
+    config.cashierPrinterIp,
+    config.cashierPrinterPort,
+    payloadBuffer,
+    plainText,
+    config
+  );
 }
 
 /**
@@ -640,6 +944,7 @@ async function tryClaimNextJob(
           $1 = 'ALL'
           OR ($1 = 'BAR' AND doc_type IN ('CHECKER_BAR', 'VOID_BAR'))
           OR ($1 = 'KITCHEN' AND doc_type IN ('CHECKER_KITCHEN', 'VOID_KITCHEN'))
+          OR ($1 = 'CASHIER' AND doc_type IN ('RECEIPT_CASHIER', 'CASH_DRAWER'))
         )
       ORDER BY created_at ASC
       LIMIT 1
@@ -738,39 +1043,15 @@ export async function pullNextPrintJob(
   });
 }
 
-export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN'): Promise<TestAckResult> {
-  const cfg = await getActivePrinterConfig();
-
-  if (cfg.mode === 'CASHIER_ONLY') {
-    return {
-      success: false,
-      message: 'Mode printer saat ini CASHIER_ONLY. Pilih mode RELAY_AGENT, WEBHOOK, atau DIRECT_TCP terlebih dahulu.',
-    };
-  }
-
-  const targetIp = station === 'BAR' ? cfg.barPrinterIp : cfg.kitchenPrinterIp;
-  const targetPort = station === 'BAR' ? cfg.barPrinterPort : cfg.kitchenPrinterPort;
-  const docType: PrintDocType = station === 'BAR' ? 'CHECKER_BAR' : 'CHECKER_KITCHEN';
-
-  const testJobData: PrintJobData = {
-    orderId: 'TEST',
-    orderNumber: `TEST-${station}-${new Date().toTimeString().slice(0, 5).replace(':', '')}`,
-    tableNumber: 'UJI KONEKSI',
-    orderType: cfg.mode,
-    docType,
-    items: [
-      {
-        name: station === 'BAR' ? 'Tes Printer WiFi/BT Bar' : 'Tes Printer WiFi/BT Dapur',
-        quantity: 1,
-        notes: `Target ${targetIp}:${targetPort}`,
-      },
-    ],
-    specialNotes: 'Jika struk ini tercetak, koneksi VPS <-> Printer berhasil!',
-  };
-
-  const payloadBuf = formatEscPosChecker(testJobData, cfg.storeName);
-  const plainText = formatPlainTextChecker(testJobData, cfg.storeName);
-
+async function sendEscPosViaActiveDispatch(
+  station: 'BAR' | 'KITCHEN' | 'CASHIER',
+  docType: PrintDocType,
+  targetIp: string,
+  targetPort: number,
+  payloadBuf: Buffer,
+  plainText: string,
+  cfg: ActivePrinterConfig
+): Promise<TestAckResult> {
   if (cfg.mode === 'DIRECT_TCP') {
     return sendTransientTcpTest(targetIp, targetPort, payloadBuf);
   }
@@ -792,12 +1073,11 @@ export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN'): Promise<
     return dispatchWebhookPrint(cfg.webhookUrl, cfg.agentToken, dispatchPayload, false);
   }
 
-  // RELAY_AGENT
   const availability = hasAgentForStation(station);
   if (!availability.anyOnline) {
     return {
       success: false,
-      message: `Print Bridge (ESP32 / Termux Agent) untuk stasion ${station} belum terhubung. Jalankan bridge lalu tunggu status Online.`,
+      message: `Print Bridge (ESP32 / Agent) untuk stasion ${station} belum terhubung. Jalankan bridge lalu tunggu status Online.`,
     };
   }
 
@@ -807,7 +1087,7 @@ export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN'): Promise<
       testAckWaiters.delete(testJobId);
       resolve({
         success: false,
-        message: `Tiket tes dikirim ke Print Bridge, tetapi tidak ada konfirmasi balik dalam 7 detik.`,
+        message: `Perintah dikirim ke Print Bridge, tetapi tidak ada konfirmasi balik dalam 7 detik.`,
       });
     }, 7000);
 
@@ -827,6 +1107,111 @@ export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN'): Promise<
       dispatchToSocketAgents(dispatchPayload);
     }
   });
+}
+
+export async function dispatchOpenCashDrawerJob(): Promise<TestAckResult & { rawEscPosBase64?: string }> {
+  const cfg = await getActivePrinterConfig();
+  const drawerBuf = buildOpenCashDrawerBuffer();
+  const rawEscPosBase64 = drawerBuf.toString('base64');
+
+  if (cfg.mode === 'CASHIER_ONLY' || cfg.cashierConnectionMode !== 'WIFI_BRIDGE') {
+    return {
+      success: true,
+      message: 'Perintah buka laci RJ11 (ESC/POS) siap dikirim via RawBT.',
+      rawEscPosBase64,
+    };
+  }
+
+  const res = await sendEscPosViaActiveDispatch(
+    'CASHIER',
+    'CASH_DRAWER',
+    cfg.cashierPrinterIp,
+    cfg.cashierPrinterPort,
+    drawerBuf,
+    '[OPEN CASH DRAWER RJ11]',
+    cfg
+  );
+  return { ...res, rawEscPosBase64 };
+}
+
+export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER'): Promise<TestAckResult> {
+  const cfg = await getActivePrinterConfig();
+
+  if (cfg.mode === 'CASHIER_ONLY') {
+    return {
+      success: false,
+      message: 'Mode printer saat ini CASHIER_ONLY. Pilih mode RELAY_AGENT, WEBHOOK, atau DIRECT_TCP terlebih dahulu.',
+    };
+  }
+
+  if (station === 'DRAWER') {
+    return sendEscPosViaActiveDispatch(
+      'CASHIER',
+      'CASH_DRAWER',
+      cfg.cashierPrinterIp,
+      cfg.cashierPrinterPort,
+      buildOpenCashDrawerBuffer(),
+      '[TES BUKA LACI KASIR RJ11]',
+      cfg
+    );
+  }
+
+  if (station === 'CASHIER') {
+    const sampleReceipt = formatEscPosCustomerReceipt(
+      {
+        orderNumber: `TEST-KASIR-${new Date().toTimeString().slice(0, 5).replace(':', '')}`,
+        orderType: 'DINE_IN',
+        tableNumber: 'UJI VSC TM-80UW',
+        cashierName: 'Owner / Kasir',
+        items: [{ productName: 'Es Kopi Susu Gula Aren', quantity: 1, subtotal: 22000 }],
+        subtotal: 22000,
+        discountAmount: 0,
+        claimedDownPayment: 0,
+        totalAmount: 22000,
+        paymentMethod: 'CASH',
+        cashReceived: 50000,
+        cashChange: 28000,
+        notes: `Kertas ${cfg.paperSize} | RJ11 & Auto Cutter Siap`,
+      },
+      cfg,
+      false
+    );
+
+    return sendEscPosViaActiveDispatch(
+      'CASHIER',
+      'RECEIPT_CASHIER',
+      cfg.cashierPrinterIp,
+      cfg.cashierPrinterPort,
+      sampleReceipt.buffer,
+      sampleReceipt.plainText,
+      cfg
+    );
+  }
+
+  const targetIp = station === 'BAR' ? cfg.barPrinterIp : cfg.kitchenPrinterIp;
+  const targetPort = station === 'BAR' ? cfg.barPrinterPort : cfg.kitchenPrinterPort;
+  const docType: PrintDocType = station === 'BAR' ? 'CHECKER_BAR' : 'CHECKER_KITCHEN';
+
+  const testJobData: PrintJobData = {
+    orderId: 'TEST',
+    orderNumber: `TEST-${station}-${new Date().toTimeString().slice(0, 5).replace(':', '')}`,
+    tableNumber: 'UJI KONEKSI',
+    orderType: cfg.mode,
+    docType,
+    items: [
+      {
+        name: station === 'BAR' ? 'Tes Printer Bar (VSC TM-80UW)' : 'Tes Printer Dapur (VSC TM-80UW)',
+        quantity: 1,
+        notes: `Target ${targetIp}:${targetPort} (${cfg.paperSize})`,
+      },
+    ],
+    specialNotes: 'Jika struk ini tercetak dan terpotong rapi, koneksi berhasil!',
+  };
+
+  const payloadBuf = formatEscPosChecker(testJobData, cfg.storeName, cfg.paperSize);
+  const plainText = formatPlainTextChecker(testJobData, cfg.storeName, cfg.paperSize);
+
+  return sendEscPosViaActiveDispatch(station, docType, targetIp, targetPort, payloadBuf, plainText, cfg);
 }
 
 export function initializePrintAckSubscription() {

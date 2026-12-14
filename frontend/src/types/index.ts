@@ -691,9 +691,16 @@ export interface PurchaseOrder {
 }
 
 export type PrinterDispatchMode = 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY';
+export type CashierConnectionMode = 'RAWBT' | 'WIFI_BRIDGE' | 'USB_BROWSER';
 
 export interface PrintBridgeStatus {
   mode: PrinterDispatchMode;
+  paperSize?: '58mm' | '80mm';
+  cashierConnectionMode?: CashierConnectionMode;
+  cashierPrinterIp?: string;
+  cashierPrinterPort?: number;
+  autoPrintReceipt?: boolean;
+  openCashDrawerOnCash?: boolean;
   autoPrintBar: boolean;
   autoPrintKitchen: boolean;
   barPrinterIp: string;
@@ -706,7 +713,7 @@ export interface PrintBridgeStatus {
   agents: Array<{
     id: string;
     agentName: string;
-    station: 'ALL' | 'BAR' | 'KITCHEN';
+    station: 'ALL' | 'BAR' | 'KITCHEN' | 'CASHIER';
     transport: 'SOCKET_IO' | 'HTTP_LONG_POLL';
     lastSeenAt: string;
   }>;
@@ -728,6 +735,10 @@ export interface StoreSettings {
   auto_print_bar?: boolean;
   auto_print_kitchen?: boolean;
   cashier_printer_name?: string;
+  cashier_connection_mode?: CashierConnectionMode;
+  cashier_printer_ip?: string;
+  cashier_printer_port?: number;
+  open_cash_drawer_on_cash?: boolean;
   bar_printer_name?: string;
   kitchen_printer_name?: string;
   printer_dispatch_mode?: PrinterDispatchMode;

@@ -14,6 +14,7 @@ export interface PrintableOrderItem {
 }
 
 export interface PrintableOrderData {
+  orderId?: string;
   orderNumber: string;
   orderType: string;
   tableNumber?: string | null;
@@ -23,6 +24,7 @@ export interface PrintableOrderData {
   items: PrintableOrderItem[];
   subtotal: number;
   discountAmount: number;
+  referralCodeUsed?: string | null;
   claimedDownPayment: number;
   taxRate?: number;
   taxAmount?: number;
@@ -54,7 +56,7 @@ function cleanThermalText(input: string | null | undefined): string {
 }
 
 function lineWidth(paperSize?: '58mm' | '80mm'): number {
-  return paperSize === '80mm' ? 48 : 32;
+  return paperSize === '58mm' ? 32 : 48;
 }
 
 function dashLine(width: number, ch = '-'): string {
@@ -99,9 +101,25 @@ export function sendToRawBt(rawEscPosString: string): void {
   }, 300);
 }
 
+/**
+ * ESC/POS command to kick an RJ11 cash drawer connected to VSC TM-80UW.
+ * ESC p 0 25 250 (Pin 2 pulse: 50ms ON, 500ms OFF)
+ */
+export function buildOpenCashDrawerEscPos(): string {
+  return `${ESC}@${ESC}p\x00\x19\xFA`;
+}
+
+/**
+ * Triggers RJ11 cash drawer kick via RawBT Android app.
+ */
+export function openCashDrawerViaRawBt(): void {
+  sendToRawBt(buildOpenCashDrawerEscPos());
+}
+
 export function buildCustomerReceiptEscPos(
   orderData: PrintableOrderData,
-  storeSettings?: Partial<StoreSettings> | null
+  storeSettings?: Partial<StoreSettings> | null,
+  options?: { openCashDrawer?: boolean }
 ): string {
   const width = lineWidth(storeSettings?.paper_size);
   let out = `${ESC}@${ESC}a\x01`;
@@ -144,7 +162,10 @@ export function buildCustomerReceiptEscPos(
 
   out += formatRow('Subtotal', rupiah(orderData.subtotal), width);
   if (orderData.discountAmount > 0) {
-    out += formatRow('Diskon', `-${rupiah(orderData.discountAmount)}`, width);
+    const discLabel = orderData.referralCodeUsed
+      ? `Diskon Referal (${orderData.referralCodeUsed})`
+      : 'Diskon';
+    out += formatRow(discLabel, `-${rupiah(orderData.discountAmount)}`, width);
   }
   if (Number(orderData.serviceChargeAmount || 0) > 0) {
     out += formatRow(
@@ -204,7 +225,10 @@ export function buildCustomerReceiptEscPos(
   if (storeSettings?.instagram) {
     out += `IG: ${cleanThermalText(storeSettings.instagram)}\n`;
   }
-  out += `\n\n\n\n${GS}V\x00`;
+  out += `\n\n\n\n${GS}V\x42\x00`;
+  if (options?.openCashDrawer) {
+    out += `${ESC}p\x00\x19\xFA`;
+  }
   return out;
 }
 
@@ -247,7 +271,7 @@ export function buildCheckerEscPos(
     out += dashLine(width);
     out += `CATATAN: ${cleanThermalText(orderData.notes)}\n`;
   }
-  out += `${dashLine(width, '=')}\n\n\n\n${GS}V\x00`;
+  out += `${dashLine(width, '=')}\n\n\n\n${GS}V\x42\x00`;
   return out;
 }
 
@@ -255,17 +279,19 @@ export function buildTestTicketEscPos(
   station: 'CASHIER' | 'BAR' | 'KITCHEN',
   storeSettings?: Partial<StoreSettings> | null
 ): string {
-  const width = lineWidth(storeSettings?.paper_size);
+  const paper = storeSettings?.paper_size || '80mm';
+  const width = lineWidth(paper);
   let out = `${ESC}@${ESC}a\x01`;
   out += `${ESC}!\x18${cleanThermalText((storeSettings?.store_name || 'RUANG TEMU').toUpperCase())}\n`;
   out += `${ESC}!\x00`;
-  out += `TES CETAK RAWBT (${station})\n`;
+  out += `TES CETAK VSC TM-80UW (${station})\n`;
   out += dashLine(width);
   out += `${ESC}a\x00`;
   out += `Waktu  : ${cleanThermalText(formatDateTime(new Date().toISOString()))}\n`;
-  out += `Kertas : ${storeSettings?.paper_size || '58mm'}\n`;
-  out += formatRow('1x Es Kopi Susu', rupiah(22000), width);
+  out += `Kertas : ${paper} (${width} kolom/baris)\n`;
+  out += formatRow('1x Es Kopi Susu Gula Aren', rupiah(22000), width);
+  out += formatRow('1x Croissant Butter', rupiah(25000), width);
   out += dashLine(width, '=');
-  out += `${ESC}a\x01Printer Bluetooth Kasir Siap!\n\n\n\n${GS}V\x00`;
+  out += `${ESC}a\x01Printer ${paper} Auto-Cutter Siap!\n\n\n\n${GS}V\x42\x00`;
   return out;
 }

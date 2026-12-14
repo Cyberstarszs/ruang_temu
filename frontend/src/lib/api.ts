@@ -759,10 +759,19 @@ export const api = {
       request<{ success: boolean; data: any; message: string }>(`/print/fallback/${id}`, {
         method: 'POST',
       }),
-    testStation: (station: 'BAR' | 'KITCHEN') =>
+    testStation: (station: 'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER') =>
       request<{ success: boolean; message: string }>('/print/test', {
         method: 'POST',
         body: JSON.stringify({ station }),
+      }),
+    openDrawer: () =>
+      request<{ success: boolean; message: string; data?: { rawEscPosBase64?: string } }>('/print/open-drawer', {
+        method: 'POST',
+      }),
+    printCashierReceipt: (payload: any) =>
+      request<{ success: boolean; message: string }>('/print/cashier-receipt', {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }),
   },
 };

@@ -6,6 +6,15 @@ import { pool } from '../config/database';
  * and atomic claim lease columns on `print_queue` exist safely.
  */
 export async function ensurePrinterSchema(): Promise<void> {
+  // Extend enum outside explicit transaction block for broad PostgreSQL compatibility
+  for (const val of ['RECEIPT_CASHIER', 'CASH_DRAWER']) {
+    try {
+      await pool.query(`ALTER TYPE print_doc_type ADD VALUE IF NOT EXISTS '${val}'`);
+    } catch {
+      // Ignore if already exists or enum missing during bootstrap
+    }
+  }
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -13,12 +22,30 @@ export async function ensurePrinterSchema(): Promise<void> {
     await client.query(`
       ALTER TABLE store_settings
         ADD COLUMN IF NOT EXISTS printer_dispatch_mode VARCHAR(20) NOT NULL DEFAULT 'RELAY_AGENT',
+        ADD COLUMN IF NOT EXISTS cashier_connection_mode VARCHAR(20) NOT NULL DEFAULT 'RAWBT',
+        ADD COLUMN IF NOT EXISTS cashier_printer_ip VARCHAR(64) NOT NULL DEFAULT '192.168.1.199',
+        ADD COLUMN IF NOT EXISTS cashier_printer_port INT NOT NULL DEFAULT 9100,
+        ADD COLUMN IF NOT EXISTS open_cash_drawer_on_cash BOOLEAN NOT NULL DEFAULT TRUE,
+        ADD COLUMN IF NOT EXISTS vsc_tm80uw_default_applied BOOLEAN NOT NULL DEFAULT FALSE,
         ADD COLUMN IF NOT EXISTS bar_printer_ip VARCHAR(64) NOT NULL DEFAULT '192.168.1.200',
         ADD COLUMN IF NOT EXISTS bar_printer_port INT NOT NULL DEFAULT 9100,
         ADD COLUMN IF NOT EXISTS kitchen_printer_ip VARCHAR(64) NOT NULL DEFAULT '192.168.1.201',
         ADD COLUMN IF NOT EXISTS kitchen_printer_port INT NOT NULL DEFAULT 9100,
         ADD COLUMN IF NOT EXISTS print_webhook_url TEXT NULL,
         ADD COLUMN IF NOT EXISTS print_agent_token VARCHAR(64) NULL;
+    `);
+
+    // Apply VSC TM-80UW 80mm defaults once for existing factory setups
+    await client.query(`
+      UPDATE store_settings
+      SET paper_size = CASE WHEN paper_size = '58mm' THEN '80mm' ELSE paper_size END,
+          cashier_printer_name = CASE
+            WHEN cashier_printer_name IS NULL OR cashier_printer_name = '' OR cashier_printer_name = 'Printer Kasir'
+              THEN 'VSC TM-80UW 80mm'
+            ELSE cashier_printer_name
+          END,
+          vsc_tm80uw_default_applied = TRUE
+      WHERE COALESCE(vsc_tm80uw_default_applied, FALSE) = FALSE;
     `);
 
     // Ensure existing settings rows receive a secret agent token if still empty

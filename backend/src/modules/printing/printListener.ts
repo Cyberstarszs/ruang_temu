@@ -1,19 +1,86 @@
 import { eventBus } from '../../core/eventBus';
 import { ORDER_EVENTS, OrderPaidEvent, OrderVoidedEvent } from '../orders/orderEvents';
 import {
+  buildOpenCashDrawerBuffer,
+  formatEscPosCustomerReceipt,
   getActivePrinterConfig,
   initializePrintAckSubscription,
+  queueAndSendCashierBuffer,
   queueAndSendPrintJob,
 } from '../../services/printService';
 
 export function initializePrintListener() {
   initializePrintAckSubscription();
 
-  // 1. ORDER PAID -> PRINT PRODUCTION CHECKERS
+  // 1. ORDER PAID -> PRINT PRODUCTION CHECKERS + OPTIONAL WIFI CASHIER RECEIPT & RJ11 DRAWER
   eventBus.on(ORDER_EVENTS.ORDER_PAID, async (event: OrderPaidEvent) => {
     try {
       const cfg = await getActivePrinterConfig();
       if (cfg.mode === 'CASHIER_ONLY') return;
+
+      const hasCashPayment = Array.isArray(event.payments)
+        ? event.payments.some((p: any) => String(p?.method || '').toUpperCase() === 'CASH')
+        : true;
+      const shouldKickDrawer = cfg.openCashDrawerOnCash && hasCashPayment;
+
+      if (cfg.cashierConnectionMode === 'WIFI_BRIDGE') {
+        if (cfg.autoPrintReceipt) {
+          const cashLeg = Array.isArray(event.payments)
+            ? event.payments.find((p: any) => String(p?.method || '').toUpperCase() === 'CASH')
+            : null;
+          const formatted = formatEscPosCustomerReceipt(
+            {
+              orderNumber: event.orderNumber,
+              orderType: event.orderType,
+              tableNumber: event.displayTableNumber,
+              cashierName: event.cashierName || 'Kasir',
+              customerName: event.customerName || undefined,
+              createdAt: event.createdAt,
+              items: event.items.map((i) => ({
+                productName: i.productName,
+                quantity: i.quantity,
+                subtotal: i.subtotal,
+                notes: i.notes || undefined,
+              })),
+              subtotal: Number(event.subtotal ?? event.totalAmount),
+              discountAmount: Number(event.discountAmount || 0),
+              referralCodeUsed: event.referralCodeUsed || null,
+              claimedDownPayment: Number(event.claimedDownPayment || 0),
+              taxRate: Number(event.taxRate || 0),
+              taxAmount: Number(event.taxAmount || 0),
+              serviceChargeRate: Number(event.serviceChargeRate || 0),
+              serviceChargeAmount: Number(event.serviceChargeAmount || 0),
+              roundingAmount: Number(event.roundingAmount || 0),
+              totalAmount: Number(event.totalAmount || 0),
+              paymentMethod: event.payments?.[0]?.method || 'CASH',
+              cashReceived: cashLeg?.cashReceived ?? null,
+              cashChange: cashLeg?.cashChange ?? null,
+              payments: event.payments,
+              notes: event.notes || undefined,
+            },
+            cfg,
+            shouldKickDrawer
+          );
+
+          queueAndSendCashierBuffer(
+            event.orderId,
+            event.orderNumber,
+            'RECEIPT_CASHIER',
+            formatted.buffer,
+            formatted.plainText,
+            cfg
+          ).catch((err) => console.error('[Print Listener Cashier Error]', err.message));
+        } else if (shouldKickDrawer) {
+          queueAndSendCashierBuffer(
+            event.orderId,
+            event.orderNumber,
+            'CASH_DRAWER',
+            buildOpenCashDrawerBuffer(),
+            '[OPEN CASH DRAWER RJ11]',
+            cfg
+          ).catch((err) => console.error('[Print Listener Drawer Error]', err.message));
+        }
+      }
 
       const barItems = cfg.autoPrintBar
         ? event.items

@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { buildTestTicketEscPos, sendToRawBt } from '@/lib/rawbt';
-import { PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
+import { CashierConnectionMode, PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
 import {
   Select,
   SelectContent,
@@ -51,11 +51,15 @@ export function AdminSettingsView() {
   const [serviceChargeRate, setServiceChargeRate] = useState('0');
 
   // Form Fields: Printer Stasion
-  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('58mm');
+  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('80mm');
   const [autoPrintReceipt, setAutoPrintReceipt] = useState(true);
   const [autoPrintBar, setAutoPrintBar] = useState(true);
   const [autoPrintKitchen, setAutoPrintKitchen] = useState(true);
-  const [cashierPrinterName, setCashierPrinterName] = useState('Printer Kasir');
+  const [cashierPrinterName, setCashierPrinterName] = useState('VSC TM-80UW 80mm');
+  const [cashierConnectionMode, setCashierConnectionMode] = useState<CashierConnectionMode>('RAWBT');
+  const [cashierPrinterIp, setCashierPrinterIp] = useState('192.168.1.199');
+  const [cashierPrinterPort, setCashierPrinterPort] = useState('9100');
+  const [openCashDrawerOnCash, setOpenCashDrawerOnCash] = useState(true);
   const [barPrinterName, setBarPrinterName] = useState('Printer Bar Checker');
   const [kitchenPrinterName, setKitchenPrinterName] = useState('Printer Dapur Checker');
   const [printerDispatchMode, setPrinterDispatchMode] = useState<PrinterDispatchMode>('RELAY_AGENT');
@@ -66,7 +70,7 @@ export function AdminSettingsView() {
   const [printWebhookUrl, setPrintWebhookUrl] = useState('');
   const [printAgentToken, setPrintAgentToken] = useState('');
   const [bridgeStatus, setBridgeStatus] = useState<PrintBridgeStatus | null>(null);
-  const [testingRemoteStation, setTestingRemoteStation] = useState<'BAR' | 'KITCHEN' | null>(null);
+  const [testingRemoteStation, setTestingRemoteStation] = useState<'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER' | null>(null);
 
   // Form Fields: Absensi & GPS
   const [attendanceLat, setAttendanceLat] = useState('-7.160500');
@@ -121,11 +125,15 @@ export function AdminSettingsView() {
         setRoundingRule(d.rounding_rule?.toString() || '100');
         setTaxRate(d.tax_rate?.toString() || '0');
         setServiceChargeRate(d.service_charge_rate?.toString() || '0');
-        setPaperSize(d.paper_size || '58mm');
+        setPaperSize(d.paper_size || '80mm');
         setAutoPrintReceipt(d.auto_print_receipt !== false);
         setAutoPrintBar(d.auto_print_bar !== false);
         setAutoPrintKitchen(d.auto_print_kitchen !== false);
-        setCashierPrinterName(d.cashier_printer_name || 'Printer Kasir');
+        setCashierPrinterName(d.cashier_printer_name || 'VSC TM-80UW 80mm');
+        setCashierConnectionMode((d.cashier_connection_mode as CashierConnectionMode) || 'RAWBT');
+        setCashierPrinterIp(d.cashier_printer_ip || '192.168.1.199');
+        setCashierPrinterPort(String(d.cashier_printer_port || 9100));
+        setOpenCashDrawerOnCash(d.open_cash_drawer_on_cash !== false);
         setBarPrinterName(d.bar_printer_name || 'Printer Bar Checker');
         setKitchenPrinterName(d.kitchen_printer_name || 'Printer Dapur Checker');
         setPrinterDispatchMode((d.printer_dispatch_mode as PrinterDispatchMode) || 'RELAY_AGENT');
@@ -246,6 +254,10 @@ export function AdminSettingsView() {
         auto_print_bar: autoPrintBar,
         auto_print_kitchen: autoPrintKitchen,
         cashier_printer_name: cashierPrinterName.trim(),
+        cashier_connection_mode: cashierConnectionMode,
+        cashier_printer_ip: cashierPrinterIp.trim() || '192.168.1.199',
+        cashier_printer_port: Number(cashierPrinterPort) || 9100,
+        open_cash_drawer_on_cash: openCashDrawerOnCash,
         bar_printer_name: barPrinterName.trim(),
         kitchen_printer_name: kitchenPrinterName.trim(),
         printer_dispatch_mode: printerDispatchMode,
@@ -353,9 +365,15 @@ export function AdminSettingsView() {
     }
   };
 
-  const handleRemoteStationTest = async (station: 'BAR' | 'KITCHEN') => {
+  const handleRemoteStationTest = async (station: 'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER') => {
     setTestingRemoteStation(station);
     try {
+      if (station === 'DRAWER' && cashierConnectionMode !== 'WIFI_BRIDGE') {
+        const { openCashDrawerViaRawBt } = await import('@/lib/rawbt');
+        openCashDrawerViaRawBt();
+        showToast('Perintah buka laci kasir RJ11 dikirim via RawBT.');
+        return;
+      }
       const res = await api.print.testStation(station);
       showToast(res.message, res.success ? 'success' : 'error');
     } catch (err: any) {
@@ -1070,40 +1088,158 @@ export function AdminSettingsView() {
                             cursor: 'pointer',
                           }}
                         >
-                          {sz === '58mm' ? '58 mm (Struk Kecil POS)' : '80 mm (Struk Lebar / Meja)'}
+                          {sz === '58mm' ? '58 mm (32 Kolom POS)' : '80 mm (VSC TM-80UW · 48 Kolom)'}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Stasion 1: Kasir */}
-                <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Kasir (Customer Bill)</strong>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={autoPrintReceipt}
-                        onChange={(e) => setAutoPrintReceipt(e.target.checked)}
-                      />
-                      Auto-Cetak
-                    </label>
+                {/* Stasion 1: Kasir (VSC TM-80UW 80mm + RJ11 Cash Drawer) */}
+                <div style={{ background: '#fbfbf9', padding: '12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Kasir (VSC TM-80UW 80mm)</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {cashierConnectionMode === 'WIFI_BRIDGE' && printerDispatchMode !== 'CASHIER_ONLY' && (
+                        <button
+                          type="button"
+                          disabled={testingRemoteStation !== null}
+                          onClick={() => handleRemoteStationTest('CASHIER')}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '5px',
+                            border: '1px solid #cbd5e1',
+                            background: '#fff',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: testingRemoteStation ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {testingRemoteStation === 'CASHIER' ? 'Menguji...' : 'Tes Kasir WiFi'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={testingRemoteStation !== null}
+                        onClick={() => handleRemoteStationTest('DRAWER')}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '5px',
+                          border: '1px solid #fde68a',
+                          background: '#fffbeb',
+                          color: '#92400e',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: testingRemoteStation ? 'wait' : 'pointer',
+                        }}
+                        title="Uji pulsa RJ11 pembuka laci uang"
+                      >
+                        {testingRemoteStation === 'DRAWER' ? 'Menguji...' : 'Tes Buka Laci'}
+                      </button>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={autoPrintReceipt}
+                          onChange={(e) => setAutoPrintReceipt(e.target.checked)}
+                        />
+                        Auto-Cetak
+                      </label>
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    value={cashierPrinterName}
-                    onChange={(e) => setCashierPrinterName(e.target.value)}
-                    placeholder="Printer"
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #d1d5db',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
-                  />
+
+                  <div style={{ display: 'grid', gridTemplateColumns: cashierConnectionMode === 'WIFI_BRIDGE' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
+                    <input
+                      type="text"
+                      value={cashierPrinterName}
+                      onChange={(e) => setCashierPrinterName(e.target.value)}
+                      placeholder="Nama Printer Kasir (VSC TM-80UW)"
+                      style={{
+                        width: '100%',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12px',
+                        outline: 'none',
+                      }}
+                    />
+                    {cashierConnectionMode === 'WIFI_BRIDGE' && (
+                      <>
+                        <input
+                          type="text"
+                          value={cashierPrinterIp}
+                          onChange={(e) => setCashierPrinterIp(e.target.value)}
+                          placeholder="IP: 192.168.1.199"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                        <input
+                          type="number"
+                          value={cashierPrinterPort}
+                          onChange={(e) => setCashierPrinterPort(e.target.value)}
+                          placeholder="9100"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#4b5563', marginBottom: '4px' }}>
+                      Koneksi Printer Kasir (VSC TM-80UW mendukung Bluetooth, WiFi &amp; USB)
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                      {(
+                        [
+                          { id: 'RAWBT', label: 'RawBT (Android BT/WiFi)', hint: 'Tablet Android via BT / IP' },
+                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'Otomatis lewat Print Bridge' },
+                          { id: 'USB_BROWSER', label: 'USB Windows (Browser)', hint: 'Via driver Windows 80mm' },
+                        ] as const
+                      ).map((cm) => {
+                        const active = cashierConnectionMode === cm.id;
+                        return (
+                          <button
+                            key={cm.id}
+                            type="button"
+                            onClick={() => setCashierConnectionMode(cm.id)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '7px 8px',
+                              borderRadius: '7px',
+                              border: `1px solid ${active ? '#57695b' : '#d1d5db'}`,
+                              background: active ? '#f2f5f1' : '#ffffff',
+                              color: active ? '#1c2826' : '#4b5563',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ fontSize: '11px', fontWeight: active ? 700 : 600 }}>{cm.label}</div>
+                            <div style={{ fontSize: '9.5px', color: '#6b7280', marginTop: '2px' }}>{cm.hint}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: '#374151', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={openCashDrawerOnCash}
+                      onChange={(e) => setOpenCashDrawerOnCash(e.target.checked)}
+                    />
+                    <span>Otomatis buka laci uang (RJ11) saat transaksi <b>Tunai</b></span>
+                  </label>
                 </div>
 
                 {/* Mode Pengiriman Checker Bar & Dapur */}
@@ -2047,7 +2183,7 @@ export function AdminSettingsView() {
             <div
               id="thermal-ticket-preview"
               style={{
-                width: paperSize === '80mm' ? '320px' : '260px',
+                width: paperSize === '80mm' ? '340px' : '260px',
                 background: '#ffffff',
                 border: '1px solid #e2e4dc',
                 borderRadius: '4px',
