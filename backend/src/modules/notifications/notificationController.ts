@@ -14,9 +14,11 @@ export async function getNotifications(req: Request, res: Response, next: NextFu
 
     // 2. Failed print jobs
     const failedPrintsRes = await pool.query(`
-      SELECT pq.id, pq.doc_type, pq.target_ip, pq.retry_count, pq.error_message, pq.created_at, o.order_number
+      SELECT pq.id, pq.doc_type, pq.target_ip, pq.retry_count, pq.error_message, pq.created_at,
+             COALESCE(o.order_number, ho.hold_code, pq.reference_number) AS order_number
       FROM print_queue pq
-      JOIN orders o ON pq.order_id = o.id
+      LEFT JOIN orders o ON pq.order_id = o.id
+      LEFT JOIN held_orders ho ON pq.held_order_id = ho.id
       WHERE pq.status = 'FAILED'
       ORDER BY pq.created_at DESC
       LIMIT 10

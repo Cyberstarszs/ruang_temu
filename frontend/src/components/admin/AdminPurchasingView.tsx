@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Supplier, PurchaseOrder, Ingredient } from '@/types';
 import {
   Select,
@@ -90,6 +91,7 @@ export function AdminPurchasingView() {
   const [supTerms, setSupTerms] = useState('CASH');
   const [supError, setSupError] = useState('');
   const [isSubmittingSup, setIsSubmittingSup] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Toast Notification
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -1105,6 +1107,9 @@ export function AdminPurchasingView() {
       {/* MODAL 1: RINCIAN PURCHASE ORDER */}
       {selectedPo && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedPo(null);
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1374,6 +1379,9 @@ export function AdminPurchasingView() {
       {/* MODAL 2: BUAT PURCHASE ORDER BARU */}
       {isCreatePoOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingPo) triggerNudge('createPo');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1412,6 +1420,8 @@ export function AdminPurchasingView() {
               </h3>
               <button
                 type="button"
+                className={isNudged('createPo') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingPo}
                 onClick={() => setIsCreatePoOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1739,6 +1749,9 @@ export function AdminPurchasingView() {
       {/* MODAL 3: TAMBAH / EDIT SUPPLIER */}
       {isSupplierModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingSup) triggerNudge('supplier');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1776,6 +1789,8 @@ export function AdminPurchasingView() {
               </h3>
               <button
                 type="button"
+                className={isNudged('supplier') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingSup}
                 onClick={() => setIsSupplierModalOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1946,6 +1961,9 @@ export function AdminPurchasingView() {
       {/* MODAL 4: PELUNASAN HUTANG / PEMBAYARAN PO */}
       {payPoTarget && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingPay) triggerNudge('payPo');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1988,6 +2006,8 @@ export function AdminPurchasingView() {
               </div>
               <button
                 type="button"
+                className={isNudged('payPo') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingPay}
                 onClick={() => setPayPoTarget(null)}
                 style={{
                   background: 'transparent',

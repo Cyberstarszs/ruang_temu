@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Product, DiningTable, Customer, CartItem, CartCustomization, Order, HeldOrder } from '@/types';
+import { Product, DiningTable, Customer, CartItem, CartCustomization, Order, HeldOrder, HeldOrderPrintResult } from '@/types';
 import { api } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import { useShift } from '@/context/ShiftContext';
@@ -91,6 +91,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     handleRemoveItem: cartRemoveItem,
     handleClearCart: cartClearCart,
     handleHoldOrder: cartHoldOrder,
+    handlePrintHeldOrder: cartPrintHeldOrder,
     handleRecallHeldOrder: cartRecallHeldOrder,
     handleDeleteHeldOrder: cartDeleteHeldOrder,
     handleSetManualTable: cartSetManualTable,
@@ -101,6 +102,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any | null>(null);
+  const [receiptCheckerOnly, setReceiptCheckerOnly] = useState(false);
   const [activeShiftModal, setActiveShiftModal] = useState<'open' | 'recap' | 'cash' | 'close' | null>(null);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
   const [printerStatusOpen, setPrinterStatusOpen] = useState(false);
@@ -343,11 +345,33 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     showToast('Keranjang belanja dikosongkan.');
   };
 
-  // Tahan Pesanan (Park Order to Database)
-  const handleHoldOrder = async (holdMeta?: { customerName?: string; orderNote?: string }) => {
+  const handleHeldPrintFeedback = (res?: HeldOrderPrintResult) => {
+    if (res?.success && !res.alreadyPrinted && res.data?.mode === 'CASHIER_ONLY' && res.data?.printableTicket) {
+      setReceiptCheckerOnly(true);
+      setReceiptData(res.data.printableTicket);
+    }
+  };
+
+  // Tahan Pesanan (Park Order to Database) + opsional langsung cetak ke Bar & Dapur
+  const handleHoldOrder = async (holdMeta?: {
+    customerName?: string;
+    orderNote?: string;
+    printToStations?: boolean;
+  }) => {
     const res = await cartHoldOrder(holdMeta);
     showToast(res.message);
+    if (res.printResult) {
+      handleHeldPrintFeedback(res.printResult);
+    }
     return { success: res.success, message: res.message };
+  };
+
+  // Cetak Checker Bar & Dapur untuk Pesanan Ditahan (Hanya item tambahan / belum tercetak)
+  const handlePrintHeldOrderCheckers = async (id: string) => {
+    const res = await cartPrintHeldOrder(id);
+    showToast(res.message);
+    handleHeldPrintFeedback(res);
+    return res;
   };
 
   // Muat Pesanan Tahanan (Recall Held Order)
@@ -360,13 +384,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     }
   };
 
-  // Hapus Pesanan Tahanan
-  const handleDeleteHeldOrder = async (id: string) => {
-    const res = await cartDeleteHeldOrder(id);
+  // Hapus Pesanan Tahanan (Memerlukan PIN Otorisasi Owner)
+  const handleDeleteHeldOrder = async (id: string, managerPin: string) => {
+    const res = await cartDeleteHeldOrder(id, managerPin);
     if (res?.success) {
       showToast(res.message || 'Pesanan ditahan dihapus.');
-    } else if (res?.message) {
-      showToast(res.message);
     }
     return res;
   };
@@ -490,6 +512,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       const saved = await saveOfflineOrder(payload, offlineReceipt);
       await refreshPendingCount();
 
+      setReceiptCheckerOnly(false);
       setReceiptData(saved.receiptData);
       handleClearCart();
       setPaymentModalOpen(false);
@@ -507,6 +530,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
       if (res.success && res.data) {
         const createdOrder = res.data.order;
+        setReceiptCheckerOnly(false);
         setReceiptData({
           orderNumber: createdOrder.order_number,
           orderType: createdOrder.order_type,
@@ -576,6 +600,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   // Reprint Receipt from Order History
   const handleReprintReceipt = (order: Order) => {
     const payment = order.payments?.[0];
+    setReceiptCheckerOnly(false);
     setReceiptData({
       orderNumber: order.order_number,
       orderType: order.order_type,
@@ -979,11 +1004,16 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         />
       )}
 
-      {/* Thermal Receipt Preview Modal */}
+      {/* Thermal Receipt / Checker Preview Modal */}
       {receiptData && (
         <ReceiptModal
           orderData={receiptData}
-          onClose={() => setReceiptData(null)}
+          checkerOnly={receiptCheckerOnly}
+          zIndex={receiptCheckerOnly ? 1150 : undefined}
+          onClose={() => {
+            setReceiptData(null);
+            setReceiptCheckerOnly(false);
+          }}
         />
       )}
 
@@ -1013,6 +1043,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           isLoading={isLoadingHeldOrders}
           onRefresh={refreshHeldOrders}
           onRecall={handleRecallHeldOrder}
+          onPrintCheckers={handlePrintHeldOrderCheckers}
           onDelete={handleDeleteHeldOrder}
           onClose={() => setHeldOrdersModalOpen(false)}
         />

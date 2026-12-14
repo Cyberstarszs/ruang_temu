@@ -704,9 +704,26 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(payload),
       }),
-    delete: (id: string) =>
+    printCheckers: (id: string) =>
+      request<{
+        success: boolean;
+        alreadyPrinted?: boolean;
+        message: string;
+        data?: {
+          heldOrder: any;
+          mode: string;
+          barCount: number;
+          kitchenCount: number;
+          isAddition: boolean;
+          printableTicket: any | null;
+        };
+      }>(`/held-orders/${id}/print-checkers`, {
+        method: 'POST',
+      }),
+    delete: (id: string, managerPin: string) =>
       request<{ success: boolean; message: string; data?: { id: string } }>(`/held-orders/${id}`, {
         method: 'DELETE',
+        body: JSON.stringify({ managerPin }),
       }),
   },
 

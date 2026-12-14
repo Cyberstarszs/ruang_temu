@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { CartItem, Customer } from '@/types';
 import { useCart } from '@/context/CartContext';
 import { rupiah } from '@/lib/utils';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import {
   Pause,
   Trash2,
@@ -20,6 +21,7 @@ import {
   StickyNote,
   Split,
   CreditCard,
+  Printer,
 } from 'lucide-react';
 
 interface CartSidebarProps {
@@ -35,7 +37,7 @@ interface CartSidebarProps {
   onUpdateQuantity: (index: number, newQty: number) => void;
   onRemoveItem: (index: number) => void;
   onClearCart: () => void;
-  onHoldOrder: (meta?: { customerName?: string; orderNote?: string }) => Promise<{ success: boolean; message?: string } | void> | void;
+  onHoldOrder: (meta?: { customerName?: string; orderNote?: string; printToStations?: boolean }) => Promise<{ success: boolean; message?: string } | void> | void;
   onSetOrderType: (type: 'DINE_IN' | 'TAKEAWAY') => void;
   onSetManualTable: (tableNumber: string) => void;
   onOpenCustomerModal: () => void;
@@ -97,6 +99,7 @@ export function CartSidebar({
   const [holdNameInput, setHoldNameInput] = useState('');
   const [holdNoteInput, setHoldNoteInput] = useState('');
   const [holdError, setHoldError] = useState<string | null>(null);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const isTableMissing = orderType === 'DINE_IN' && !selectedTable?.number?.trim();
   const showTableWarning = isTableMissing && tableAttentionActive;
@@ -151,8 +154,7 @@ export function CartSidebar({
     setHoldModalOpen(true);
   };
 
-  const handleConfirmHoldOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitHoldOrder = async (printToStations: boolean) => {
     if (isHoldingOrder) return;
     const trimmedName = holdNameInput.trim();
     if (!trimmedName) {
@@ -165,6 +167,7 @@ export function CartSidebar({
       const result = await onHoldOrder({
         customerName: trimmedName,
         orderNote: holdNoteInput.trim(),
+        printToStations,
       });
       if (result && typeof result === 'object' && result.success === false) {
         setHoldError(result.message || 'Gagal menahan pesanan ke database.');
@@ -175,6 +178,26 @@ export function CartSidebar({
       setIsHoldingOrder(false);
     }
   };
+
+  const handleConfirmHoldOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitHoldOrder(false);
+  };
+
+  const holdPrintSummary = cart.reduce(
+    (acc, item) => {
+      const target = item.product.print_target || 'BAR_PRINTER';
+      if (target === 'NONE') return acc;
+      const printed = Math.min(item.quantity, Math.max(0, Number(item.printedQuantity || 0)));
+      const unprinted = Math.max(0, item.quantity - printed);
+      acc.alreadyPrinted += printed;
+      if (target === 'BAR_PRINTER') acc.unprintedBar += unprinted;
+      if (target === 'KITCHEN_PRINTER') acc.unprintedKitchen += unprinted;
+      return acc;
+    },
+    { alreadyPrinted: 0, unprintedBar: 0, unprintedKitchen: 0 }
+  );
+  const totalUnprintedStations = holdPrintSummary.unprintedBar + holdPrintSummary.unprintedKitchen;
 
   const subtotal = cart.reduce((sum, item) => sum + item.itemSubtotal, 0);
   const grandTotal = calculatedGrandTotal;
@@ -675,17 +698,46 @@ export function CartSidebar({
                     <div style={{ flex: '1 1 0%', minWidth: 0 }}>
                       <div
                         style={{
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          color: '#1f2937',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          lineHeight: '16px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          minWidth: 0,
                         }}
-                        title={item.product.name}
                       >
-                        {item.product.name}
+                        <div
+                          style={{
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            color: '#1f2937',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            lineHeight: '16px',
+                          }}
+                          title={item.product.name}
+                        >
+                          {item.product.name}
+                        </div>
+                        {item.product.print_target !== 'NONE' && Number(item.printedQuantity || 0) > 0 && (
+                          <span
+                            style={{
+                              fontSize: '9.5px',
+                              fontWeight: 700,
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              flexShrink: 0,
+                              backgroundColor:
+                                Number(item.printedQuantity || 0) >= item.quantity ? '#dcfce7' : '#fef3c7',
+                              color:
+                                Number(item.printedQuantity || 0) >= item.quantity ? '#166534' : '#92400e',
+                            }}
+                            title="Status cetak ke Bar/Dapur"
+                          >
+                            {Number(item.printedQuantity || 0) >= item.quantity
+                              ? '✓ Tercetak'
+                              : `${item.printedQuantity} tercetak · +${item.quantity - Number(item.printedQuantity || 0)} baru`}
+                          </span>
+                        )}
                       </div>
 
                       <div
@@ -1329,12 +1381,21 @@ export function CartSidebar({
 
       {/* Clear Cart Confirmation Dialog */}
       {clearConfirm && (
-        <div className="bo-modal-layer">
-          <div className="bo-confirm" role="alertdialog">
+        <div
+          className="bo-modal-layer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) triggerNudge('clear');
+          }}
+        >
+          <div className="bo-confirm" role="alertdialog" onClick={(e) => e.stopPropagation()}>
             <h2>Kosongkan Keranjang?</h2>
             <p>Semua item dalam keranjang saat ini akan dihapus.</p>
             <div>
-              <button type="button" onClick={() => setClearConfirm(false)}>
+              <button
+                type="button"
+                className={isNudged('clear') ? 'close-attention-ring' : undefined}
+                onClick={() => setClearConfirm(false)}
+              >
                 Batal
               </button>
               <button
@@ -1357,8 +1418,8 @@ export function CartSidebar({
         <div
           className="bo-modal-layer"
           style={{ zIndex: 1050 }}
-          onClick={() => {
-            if (!isHoldingOrder) setHoldModalOpen(false);
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isHoldingOrder) triggerNudge('hold');
           }}
         >
           <div
@@ -1380,6 +1441,7 @@ export function CartSidebar({
               </div>
               <button
                 type="button"
+                className={isNudged('hold') ? 'close-attention-ring' : undefined}
                 disabled={isHoldingOrder}
                 onClick={() => setHoldModalOpen(false)}
                 aria-label="Tutup"
@@ -1501,6 +1563,52 @@ export function CartSidebar({
                 />
               </div>
 
+              {(holdPrintSummary.alreadyPrinted > 0 || totalUnprintedStations > 0) && (
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: totalUnprintedStations > 0 ? '#f0fdf4' : '#f8fafc',
+                    border: `1px solid ${totalUnprintedStations > 0 ? '#bbf7d0' : '#e2e8f0'}`,
+                    color: totalUnprintedStations > 0 ? '#166534' : '#475569',
+                    fontSize: '11.5px',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {holdPrintSummary.alreadyPrinted > 0 && totalUnprintedStations > 0 ? (
+                    <>
+                      <strong>{holdPrintSummary.alreadyPrinted} item</strong> sudah tercetak sebelumnya. Klik{' '}
+                      <strong>Simpan &amp; Cetak</strong> untuk mencetak{' '}
+                      <strong>{totalUnprintedStations} item tambahan</strong> ke{' '}
+                      {[
+                        holdPrintSummary.unprintedBar > 0 ? `Bar (${holdPrintSummary.unprintedBar})` : '',
+                        holdPrintSummary.unprintedKitchen > 0 ? `Dapur (${holdPrintSummary.unprintedKitchen})` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' & ')}
+                      .
+                    </>
+                  ) : holdPrintSummary.alreadyPrinted > 0 ? (
+                    <>Semua item Bar &amp; Dapur ({holdPrintSummary.alreadyPrinted} item) sudah pernah dicetak.</>
+                  ) : (
+                    <>
+                      Siap cetak ke{' '}
+                      <strong>
+                        {[
+                          holdPrintSummary.unprintedBar > 0 ? `Bar (${holdPrintSummary.unprintedBar} item)` : '',
+                          holdPrintSummary.unprintedKitchen > 0
+                            ? `Dapur (${holdPrintSummary.unprintedKitchen} item)`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' & ')}
+                      </strong>{' '}
+                      bila ingin langsung diproses sebelum dibayar.
+                    </>
+                  )}
+                </div>
+              )}
+
               {holdError && (
                 <div
                   role="alert"
@@ -1518,13 +1626,13 @@ export function CartSidebar({
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }}>
                 <button
                   type="button"
                   disabled={isHoldingOrder}
                   onClick={() => setHoldModalOpen(false)}
                   style={{
-                    padding: '9px 14px',
+                    padding: '9px 12px',
                     borderRadius: '8px',
                     border: '1px solid #dcdfd5',
                     backgroundColor: '#ffffff',
@@ -1540,11 +1648,11 @@ export function CartSidebar({
                   type="submit"
                   disabled={isHoldingOrder}
                   style={{
-                    padding: '9px 16px',
+                    padding: '9px 14px',
                     borderRadius: '8px',
-                    border: 'none',
-                    backgroundColor: '#57695b',
-                    color: '#ffffff',
+                    border: '1px solid #57695b',
+                    backgroundColor: totalUnprintedStations > 0 ? '#ffffff' : '#57695b',
+                    color: totalUnprintedStations > 0 ? '#57695b' : '#ffffff',
                     fontSize: '12.5px',
                     fontWeight: 700,
                     cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
@@ -1560,9 +1668,38 @@ export function CartSidebar({
                       ? 'Menyimpan...'
                       : activeHeldOrderId
                       ? 'Simpan Perubahan'
-                      : 'Simpan ke Daftar Tahan'}
+                      : 'Simpan Saja'}
                   </span>
                 </button>
+                {totalUnprintedStations > 0 && (
+                  <button
+                    type="button"
+                    disabled={isHoldingOrder}
+                    onClick={() => submitHoldOrder(true)}
+                    style={{
+                      padding: '9px 14px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#57695b',
+                      color: '#ffffff',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
+                      opacity: isHoldingOrder ? 0.7 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                    title="Simpan pesanan ditahan lalu cetak item yang belum tercetak ke Bar & Dapur"
+                  >
+                    <Printer size={13} />
+                    <span>
+                      {isHoldingOrder
+                        ? 'Memproses...'
+                        : `Simpan & Cetak Bar/Dapur (${totalUnprintedStations})`}
+                    </span>
+                  </button>
+                )}
               </div>
             </form>
           </div>

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Customer } from '@/types';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Icon } from '@/components/common/Icons';
 
 interface CustomerModalProps {
@@ -19,6 +20,7 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
   const [newPhone, setNewPhone] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const fetchCustomers = async (search = '') => {
     try {
@@ -69,7 +71,17 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
   };
 
   return (
-    <div className="bo-modal-layer" onClick={onClose}>
+    <div
+      className="bo-modal-layer"
+      onClick={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (!showAddForm && !creating) {
+          onClose();
+        } else if (!creating) {
+          triggerNudge();
+        }
+      }}
+    >
       <div
         className="bo-modal"
         role="dialog"
@@ -79,7 +91,13 @@ export function CustomerModal({ onSelectCustomer, onClose }: CustomerModalProps)
       >
         <header className="bo-modal-head">
           <h2>Pilih Pelanggan</h2>
-          <button onClick={onClose} aria-label="Tutup">
+          <button
+            type="button"
+            className={isNudged() ? 'close-attention-ring' : undefined}
+            onClick={onClose}
+            disabled={creating}
+            aria-label="Tutup"
+          >
             <Icon name="close" size={18} />
           </button>
         </header>

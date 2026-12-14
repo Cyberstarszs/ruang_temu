@@ -103,10 +103,17 @@ export class OrderService {
       const isOfflineSyncOrder = Boolean(notes && notes.includes('[OFFLINE SYNC]'));
       let offlineReroutedFromShiftId: string | null = null;
       let settledHeldOrderId: string | null = null;
+      const heldPrintPool: Array<{
+        productId: string;
+        variantId: string;
+        notes: string;
+        modifiersKey: string;
+        remainingPrinted: number;
+      }> = [];
 
       if (heldOrderId) {
         const heldCheck = await client.query(
-          `SELECT id, status FROM held_orders WHERE id = $1 FOR UPDATE`,
+          `SELECT id, status, items FROM held_orders WHERE id = $1 FOR UPDATE`,
           [heldOrderId]
         );
         if (heldCheck.rows.length > 0) {
@@ -123,6 +130,22 @@ export class OrderService {
             }
           } else if (heldRow.status === 'HELD') {
             settledHeldOrderId = heldRow.id;
+            const heldItems = Array.isArray(heldRow.items) ? heldRow.items : [];
+            for (const hItem of heldItems) {
+              const printedQty = Math.max(0, Math.floor(Number(hItem?.printedQuantity || 0)));
+              if (printedQty > 0 && hItem?.product?.id) {
+                const modArr = Array.isArray(hItem?.customization?.selectedOptions)
+                  ? [...hItem.customization.selectedOptions].map((s: any) => String(s)).sort()
+                  : [];
+                heldPrintPool.push({
+                  productId: String(hItem.product.id),
+                  variantId: hItem?.customization?.variantId ? String(hItem.customization.variantId) : '',
+                  notes: String(hItem?.customization?.notes || '').trim(),
+                  modifiersKey: modArr.join('|'),
+                  remainingPrinted: printedQty,
+                });
+              }
+            }
           }
         }
       }
@@ -331,12 +354,55 @@ export class OrderService {
 
         totalHpp += itemBaseHpp * item.quantity;
 
+        let pendingPrintQuantity = item.quantity;
+        if (heldPrintPool.length > 0) {
+          const targetVarId = resolvedVariantId || '';
+          const targetNotes = String(item.notes || '').trim();
+          const targetModKey = Array.isArray(item.modifiers)
+            ? [...item.modifiers].map((m: any) => String(m)).sort().join('|')
+            : '';
+
+          let remainingToSubtract = item.quantity;
+          // Prefer exact match (product + variant + notes + modifiers)
+          for (const poolItem of heldPrintPool) {
+            if (remainingToSubtract <= 0) break;
+            if (
+              poolItem.remainingPrinted > 0 &&
+              poolItem.productId === product.id &&
+              poolItem.variantId === targetVarId &&
+              poolItem.notes === targetNotes &&
+              poolItem.modifiersKey === targetModKey
+            ) {
+              const used = Math.min(poolItem.remainingPrinted, remainingToSubtract);
+              poolItem.remainingPrinted -= used;
+              remainingToSubtract -= used;
+            }
+          }
+          // Fallback match by product + variant if notes/modifiers changed subtly
+          if (remainingToSubtract > 0) {
+            for (const poolItem of heldPrintPool) {
+              if (remainingToSubtract <= 0) break;
+              if (
+                poolItem.remainingPrinted > 0 &&
+                poolItem.productId === product.id &&
+                poolItem.variantId === targetVarId
+              ) {
+                const used = Math.min(poolItem.remainingPrinted, remainingToSubtract);
+                poolItem.remainingPrinted -= used;
+                remainingToSubtract -= used;
+              }
+            }
+          }
+          pendingPrintQuantity = remainingToSubtract;
+        }
+
         preparedItems.push({
           productId: product.id,
           variantId: resolvedVariantId,
           variantName: resolvedVariantName,
           productName: product.name,
           quantity: item.quantity,
+          pendingPrintQuantity,
           unitPrice: itemFinalUnitPrice,
           unitHpp: itemBaseHpp,
           subtotal: itemSubtotal,

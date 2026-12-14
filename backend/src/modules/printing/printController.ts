@@ -51,10 +51,14 @@ export async function getPrintStatus(req: Request, res: Response, next: NextFunc
 export async function getPrintQueue(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await pool.query(`
-      SELECT pq.*, o.order_number, o.order_type, t.table_number
+      SELECT pq.*,
+             COALESCE(o.order_number, ho.hold_code, pq.reference_number) AS order_number,
+             COALESCE(o.order_type::text, ho.order_type::text, 'DINE_IN') AS order_type,
+             COALESCE(t.table_number, ho.selected_table->>'number') AS table_number
       FROM print_queue pq
-      JOIN orders o ON pq.order_id = o.id
+      LEFT JOIN orders o ON pq.order_id = o.id
       LEFT JOIN dining_tables t ON o.table_id = t.id
+      LEFT JOIN held_orders ho ON pq.held_order_id = ho.id
       WHERE pq.status IN ('PENDING', 'FAILED')
       ORDER BY pq.created_at DESC
     `);

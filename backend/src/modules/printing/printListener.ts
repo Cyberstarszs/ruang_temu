@@ -17,10 +17,11 @@ export function initializePrintListener() {
 
       const barItems = cfg.autoPrintBar
         ? event.items
-            .filter((i) => i.printTarget === 'BAR_PRINTER')
+            .map((i) => ({ ...i, printQuantity: i.pendingPrintQuantity ?? i.quantity }))
+            .filter((i) => i.printTarget === 'BAR_PRINTER' && i.printQuantity > 0)
             .map((i) => ({
               name: i.productName,
-              quantity: i.quantity,
+              quantity: i.printQuantity,
               notes: i.notes || undefined,
               modifiers: i.modifiers?.map((m: any) => m.name || m),
             }))
@@ -28,10 +29,11 @@ export function initializePrintListener() {
 
       const kitchenItems = cfg.autoPrintKitchen
         ? event.items
-            .filter((i) => i.printTarget === 'KITCHEN_PRINTER')
+            .map((i) => ({ ...i, printQuantity: i.pendingPrintQuantity ?? i.quantity }))
+            .filter((i) => i.printTarget === 'KITCHEN_PRINTER' && i.printQuantity > 0)
             .map((i) => ({
               name: i.productName,
-              quantity: i.quantity,
+              quantity: i.printQuantity,
               notes: i.notes || undefined,
               modifiers: i.modifiers?.map((m: any) => m.name || m),
             }))

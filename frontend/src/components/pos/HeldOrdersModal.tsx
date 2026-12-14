@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { HeldOrder } from '@/types';
+import { HeldOrder, HeldOrderPrintResult } from '@/types';
 import { rupiah, formatDateTime } from '@/lib/utils';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Icon } from '@/components/common/Icons';
 
 interface HeldOrdersModalProps {
@@ -12,7 +14,8 @@ interface HeldOrdersModalProps {
   isLoading?: boolean;
   onRefresh?: () => Promise<void> | void;
   onRecall: (order: HeldOrder) => void;
-  onDelete: (id: string) => Promise<{ success: boolean; message?: string } | void> | void;
+  onPrintCheckers?: (id: string) => Promise<HeldOrderPrintResult | void> | void;
+  onDelete: (id: string, managerPin: string) => Promise<{ success: boolean; message?: string } | void> | void;
   onClose: () => void;
 }
 
@@ -37,18 +40,43 @@ export function HeldOrdersModal({
   isLoading = false,
   onRefresh,
   onRecall,
+  onPrintCheckers,
   onDelete,
   onClose,
 }: HeldOrdersModalProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [orderToDelete, setOrderToDelete] = useState<HeldOrder | null>(null);
+  const [deletePin, setDeletePin] = useState('');
+  const [deleteError, setDeleteError] = useState('');
   const [orderToReplaceConfirm, setOrderToReplaceConfirm] = useState<HeldOrder | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   useEffect(() => {
     onRefresh?.();
   }, [onRefresh]);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (orderToDelete) {
+        if (!isDeleting) {
+          setOrderToDelete(null);
+          setDeletePin('');
+          setDeleteError('');
+        }
+      } else if (orderToReplaceConfirm) {
+        setOrderToReplaceConfirm(null);
+      } else {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [orderToDelete, orderToReplaceConfirm, isDeleting, onClose]);
 
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -82,17 +110,58 @@ export function HeldOrdersModal({
     onRecall(order);
   };
 
+  const openDeleteDialog = (order: HeldOrder) => {
+    setOrderToDelete(order);
+    setDeletePin('');
+    setDeleteError('');
+    setActionError('');
+  };
+
+  const closeDeleteDialog = () => {
+    if (isDeleting) return;
+    setOrderToDelete(null);
+    setDeletePin('');
+    setDeleteError('');
+  };
+
+  const handlePrintClick = async (order: HeldOrder) => {
+    if (!onPrintCheckers || printingOrderId) return;
+    setActionError('');
+    setActionSuccess('');
+    setPrintingOrderId(order.id);
+    try {
+      const res = await onPrintCheckers(order.id);
+      if (res) {
+        if (res.success) {
+          setActionSuccess(res.message);
+        } else {
+          setActionError(res.message || 'Gagal mencetak ke Bar & Dapur.');
+        }
+      }
+    } finally {
+      setPrintingOrderId(null);
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (!orderToDelete || isDeleting) return;
+    const cleanPin = deletePin.trim();
+    if (cleanPin.length < 4) {
+      setDeleteError('Masukkan minimal 4 digit PIN Owner untuk menghapus pesanan ditahan.');
+      return;
+    }
     setActionError('');
+    setDeleteError('');
     setIsDeleting(true);
     try {
-      const res = await onDelete(orderToDelete.id);
+      const res = await onDelete(orderToDelete.id, cleanPin);
       if (res && res.success === false) {
-        setActionError(res.message || 'Gagal menghapus pesanan ditahan.');
+        setDeleteError(res.message || 'PIN Owner tidak valid atau gagal menghapus pesanan ditahan.');
         return;
       }
       setOrderToDelete(null);
+      setDeletePin('');
+      setDeleteError('');
     } finally {
       setIsDeleting(false);
     }
@@ -205,6 +274,23 @@ export function HeldOrdersModal({
           </div>
         )}
 
+        {actionSuccess && (
+          <div
+            style={{
+              margin: '10px 20px 0',
+              padding: '8px 12px',
+              borderRadius: '8px',
+              backgroundColor: '#f0fdf4',
+              border: '1px solid #bbf7d0',
+              color: '#166534',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            {actionSuccess}
+          </div>
+        )}
+
         {/* Content Body */}
         <div style={{ padding: '14px 20px', overflowY: 'auto', flex: 1 }}>
           {isLoading && heldOrders.length === 0 ? (
@@ -223,6 +309,19 @@ export function HeldOrdersModal({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {filteredOrders.map((order) => {
                 const totalQty = (order.items || []).reduce((s, i) => s + i.quantity, 0);
+                const printableSummary = (order.items || []).reduce(
+                  (acc, i) => {
+                    if (i.product?.print_target === 'NONE') return acc;
+                    const printed = Math.min(i.quantity, Math.max(0, Number(i.printedQuantity || 0)));
+                    const delta = Math.max(0, i.quantity - printed);
+                    acc.hasPrintable = true;
+                    acc.printedTotal += printed;
+                    acc.unprintedTotal += delta;
+                    return acc;
+                  },
+                  { hasPrintable: false, printedTotal: 0, unprintedTotal: 0 }
+                );
+                const hasAnyPrintedItem = printableSummary.printedTotal > 0;
                 const isCurrentlyLoaded = activeHeldOrderId === order.id;
                 const displayCustomerName =
                   order.customerName?.trim() ||
@@ -364,27 +463,79 @@ export function HeldOrdersModal({
                           overflowY: 'auto',
                         }}
                       >
-                        {(order.items || []).map((item, idx) => (
-                          <div
-                            key={idx}
-                            style={{
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              padding: '2px 0',
-                            }}
-                          >
-                            <span>
-                              <b>{item.quantity}x</b> {item.product?.name}
-                              {item.customization && (item.customization.variantName || item.customization.size) && (
-                                <span style={{ color: '#888', fontSize: '11px', marginLeft: '4px' }}>
-                                  ({item.customization.variantName || item.customization.size}
-                                  {item.customization.iceLevel ? `, ${item.customization.iceLevel}` : ''})
-                                </span>
-                              )}
-                            </span>
-                            <span style={{ fontWeight: 600 }}>{rupiah(item.itemSubtotal)}</span>
-                          </div>
-                        ))}
+                        {(order.items || []).map((item, idx) => {
+                          const isPrintable = item.product?.print_target !== 'NONE';
+                          const printedQty = Math.min(item.quantity, Math.max(0, Number(item.printedQuantity || 0)));
+                          const deltaQty = Math.max(0, item.quantity - printedQty);
+                          return (
+                            <div
+                              key={idx}
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'center',
+                                gap: '8px',
+                                padding: '2px 0',
+                              }}
+                            >
+                              <span>
+                                <b>{item.quantity}x</b> {item.product?.name}
+                                {item.customization && (item.customization.variantName || item.customization.size) && (
+                                  <span style={{ color: '#888', fontSize: '11px', marginLeft: '4px' }}>
+                                    ({item.customization.variantName || item.customization.size}
+                                    {item.customization.iceLevel ? `, ${item.customization.iceLevel}` : ''})
+                                  </span>
+                                )}
+                                {isPrintable && printedQty >= item.quantity && (
+                                  <span
+                                    style={{
+                                      marginLeft: '6px',
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      fontSize: '9.5px',
+                                      fontWeight: 700,
+                                      backgroundColor: '#dcfce7',
+                                      color: '#166534',
+                                    }}
+                                  >
+                                    ✓ Tercetak
+                                  </span>
+                                )}
+                                {isPrintable && printedQty > 0 && deltaQty > 0 && (
+                                  <span
+                                    style={{
+                                      marginLeft: '6px',
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      fontSize: '9.5px',
+                                      fontWeight: 700,
+                                      backgroundColor: '#fef3c7',
+                                      color: '#92400e',
+                                    }}
+                                  >
+                                    {printedQty} tercetak · +{deltaQty} baru
+                                  </span>
+                                )}
+                                {isPrintable && printedQty === 0 && hasAnyPrintedItem && (
+                                  <span
+                                    style={{
+                                      marginLeft: '6px',
+                                      padding: '1px 5px',
+                                      borderRadius: '4px',
+                                      fontSize: '9.5px',
+                                      fontWeight: 700,
+                                      backgroundColor: '#fef3c7',
+                                      color: '#92400e',
+                                    }}
+                                  >
+                                    Belum cetak
+                                  </span>
+                                )}
+                              </span>
+                              <span style={{ fontWeight: 600, flexShrink: 0 }}>{rupiah(item.itemSubtotal)}</span>
+                            </div>
+                          );
+                        })}
                       </div>
 
                       {order.orderNote && (
@@ -423,10 +574,10 @@ export function HeldOrdersModal({
                         </b>
                       </div>
 
-                      <div style={{ display: 'flex', gap: '8px' }}>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                         <button
                           type="button"
-                          onClick={() => setOrderToDelete(order)}
+                          onClick={() => openDeleteDialog(order)}
                           style={{
                             padding: '7px 12px',
                             borderRadius: '6px',
@@ -444,6 +595,44 @@ export function HeldOrdersModal({
                           <Icon name="trash" size={14} />
                           <span>Hapus</span>
                         </button>
+
+                        {onPrintCheckers && printableSummary.hasPrintable && (
+                          <button
+                            type="button"
+                            disabled={printableSummary.unprintedTotal === 0 || printingOrderId === order.id}
+                            onClick={() => handlePrintClick(order)}
+                            title={
+                              printableSummary.unprintedTotal === 0
+                                ? 'Semua item Bar & Dapur pada pesanan ini sudah dicetak'
+                                : 'Cetak item yang belum dicetak ke Bar & Dapur'
+                            }
+                            style={{
+                              padding: '7px 12px',
+                              borderRadius: '6px',
+                              border: `1px solid ${printableSummary.unprintedTotal === 0 ? '#bbf7d0' : '#b7c7b9'}`,
+                              backgroundColor: printableSummary.unprintedTotal === 0 ? '#f0fdf4' : '#edf3ee',
+                              color: printableSummary.unprintedTotal === 0 ? '#166534' : '#2d4334',
+                              fontSize: '12px',
+                              fontWeight: 600,
+                              cursor:
+                                printableSummary.unprintedTotal === 0 || printingOrderId === order.id
+                                  ? 'default'
+                                  : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                            }}
+                          >
+                            <Icon name="printer" size={14} />
+                            <span>
+                              {printingOrderId === order.id
+                                ? 'Mencetak...'
+                                : printableSummary.unprintedTotal === 0
+                                ? '✓ Sudah Cetak'
+                                : `Cetak Bar/Dapur (${printableSummary.unprintedTotal})`}
+                            </span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -508,7 +697,10 @@ export function HeldOrdersModal({
         <div
           className="bo-modal-layer"
           style={{ zIndex: 1100 }}
-          onClick={() => setOrderToReplaceConfirm(null)}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) triggerNudge('replace');
+          }}
         >
           <div
             className="bo-confirm"
@@ -523,6 +715,7 @@ export function HeldOrdersModal({
             <div>
               <button
                 type="button"
+                className={isNudged('replace') ? 'close-attention-ring' : undefined}
                 onClick={() => setOrderToReplaceConfirm(null)}
               >
                 Batal
@@ -543,52 +736,168 @@ export function HeldOrdersModal({
         </div>
       )}
 
-      {/* Dialog Konfirmasi Hapus Pesanan Tahanan Kustom */}
+      {/* Dialog Konfirmasi Hapus Pesanan Tahanan + Otorisasi PIN Owner */}
       {orderToDelete && (
         <div
           className="bo-modal-layer"
           style={{ zIndex: 1100 }}
-          onClick={() => {
-            if (!isDeleting) setOrderToDelete(null);
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget && !isDeleting) triggerNudge('delete');
           }}
         >
           <div
-            className="bo-confirm"
-            role="alertdialog"
+            className="bo-modal"
+            role="dialog"
+            aria-modal="true"
+            style={{ maxWidth: '430px', width: '92%' }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h2>Hapus Pesanan Ditahan?</h2>
-            <p>
-              <strong>
-                {orderToDelete.customerName || orderToDelete.customer?.name
-                  ? `${orderToDelete.customerName || orderToDelete.customer?.name}`
-                  : orderToDelete.orderType === 'DINE_IN'
-                  ? orderToDelete.selectedTable?.number
-                    ? `Meja ${orderToDelete.selectedTable.number}`
-                    : 'Dine-In'
-                  : orderToDelete.takeawayName
-                  ? `Takeaway (${orderToDelete.takeawayName})`
-                  : 'Takeaway'}
-              </strong>{' '}
-              ({rupiah(orderToDelete.grandTotal)}) akan dihapus dari daftar pesanan ditahan.
-            </p>
-            <div>
+            <header className="bo-modal-head">
+              <div>
+                <h2 style={{ color: '#b91c1c' }}>Hapus Pesanan Ditahan?</h2>
+                <p>Masukkan PIN Owner (4–6 digit) untuk otorisasi penghapusan.</p>
+              </div>
               <button
                 type="button"
+                className={isNudged('delete') ? 'close-attention-ring' : undefined}
+                onClick={closeDeleteDialog}
+                aria-label="Tutup"
                 disabled={isDeleting}
-                onClick={() => setOrderToDelete(null)}
               >
-                Batal
+                <Icon name="close" size={18} />
               </button>
-              <button
-                type="button"
-                className="danger"
-                disabled={isDeleting}
-                onClick={handleConfirmDelete}
+            </header>
+
+            <form
+              autoComplete="off"
+              onSubmit={(e) => {
+                e.preventDefault();
+                handleConfirmDelete();
+              }}
+              style={{ padding: '16px 18px' }}
+            >
+              <div
+                style={{
+                  backgroundColor: '#fafaf8',
+                  border: '1px solid #e7e5dc',
+                  borderRadius: '8px',
+                  padding: '10px 12px',
+                  marginBottom: '14px',
+                  fontSize: '12.5px',
+                  color: '#374151',
+                }}
               >
-                {isDeleting ? 'Menghapus...' : 'Ya, Hapus'}
-              </button>
-            </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong style={{ color: '#1c2826' }}>
+                    {orderToDelete.customerName || orderToDelete.customer?.name
+                      ? `${orderToDelete.customerName || orderToDelete.customer?.name}`
+                      : orderToDelete.orderType === 'DINE_IN'
+                      ? orderToDelete.selectedTable?.number
+                        ? `Meja ${orderToDelete.selectedTable.number}`
+                        : 'Dine-In'
+                      : orderToDelete.takeawayName
+                      ? `Takeaway (${orderToDelete.takeawayName})`
+                      : 'Takeaway'}
+                  </strong>
+                  {orderToDelete.holdCode && (
+                    <span
+                      style={{
+                        fontFamily: 'monospace',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        backgroundColor: '#f3f4f6',
+                        padding: '2px 6px',
+                        borderRadius: '4px',
+                      }}
+                    >
+                      {orderToDelete.holdCode}
+                    </span>
+                  )}
+                </div>
+                <div style={{ marginTop: '4px', fontSize: '12px', color: '#64746b' }}>
+                  Total nilai pesanan: <strong style={{ color: '#1c2826' }}>{rupiah(orderToDelete.grandTotal)}</strong>
+                </div>
+              </div>
+
+              {deleteError && (
+                <div
+                  style={{
+                    padding: '8px 12px',
+                    backgroundColor: '#fde8e8',
+                    color: '#a32424',
+                    borderRadius: '6px',
+                    fontSize: '12px',
+                    marginBottom: '12px',
+                  }}
+                >
+                  {deleteError}
+                </div>
+              )}
+
+              <label style={{ display: 'block', marginBottom: '16px' }}>
+                <span style={{ fontSize: '13px', fontWeight: 700, color: '#a32424', display: 'block', marginBottom: '5px' }}>
+                  PIN Otorisasi Owner (4–6 Digit)
+                </span>
+                <input
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={deletePin}
+                  onChange={(e) => {
+                    setDeletePin(e.target.value.replace(/\D/g, '').slice(0, 6));
+                    if (deleteError) setDeleteError('');
+                  }}
+                  placeholder="PIN"
+                  autoFocus
+                  style={{
+                    width: '100%',
+                    padding: '10px 14px',
+                    border: '2px solid #a32424',
+                    borderRadius: '6px',
+                    fontSize: '16px',
+                    fontWeight: 700,
+                    letterSpacing: '3px',
+                    boxSizing: 'border-box',
+                    backgroundColor: '#ffffff',
+                  }}
+                />
+              </label>
+
+              <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={closeDeleteDialog}
+                  style={{
+                    padding: '8px 14px',
+                    borderRadius: '6px',
+                    border: '1px solid #d1d1d1',
+                    backgroundColor: '#ffffff',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isDeleting || deletePin.trim().length < 4}
+                  className="bo-primary danger"
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '6px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: isDeleting || deletePin.trim().length < 4 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {isDeleting ? 'Memverifikasi...' : 'Ya, Hapus'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

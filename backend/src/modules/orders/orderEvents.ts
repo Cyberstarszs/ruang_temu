@@ -11,6 +11,7 @@ export interface PreparedOrderItem {
   variantName?: string | null;
   productName: string;
   quantity: number;
+  pendingPrintQuantity?: number;
   unitPrice: number;
   unitHpp: number;
   subtotal: number;

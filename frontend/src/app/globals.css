@@ -21669,3 +21669,31 @@ body,
 .masked-secret-input {
   -webkit-text-security: disc;
 }
+
+@keyframes rt-close-nudge {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.24);
+  }
+  25%,
+  75% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.36);
+  }
+  50% {
+    transform: scale(1);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.24);
+  }
+}
+
+.bo-modal-head button.close-attention-ring,
+.bo-modal > header button.close-attention-ring,
+.bo-confirm button.close-attention-ring,
+button.close-attention-ring {
+  border: 2px solid #dc2626 !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.24) !important;
+  animation: rt-close-nudge 520ms ease-in-out 2 !important;
+}

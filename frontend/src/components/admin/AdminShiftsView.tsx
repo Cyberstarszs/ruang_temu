@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { ShiftAuditItem, CashMovement, CashJournalData } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
@@ -65,6 +66,7 @@ export function AdminShiftsView() {
   const [forceCloseNotes, setForceCloseNotes] = useState<string>('Kasir lupa tutup shift');
   const [isSubmittingForceClose, setIsSubmittingForceClose] = useState<boolean>(false);
   const [forceCloseError, setForceCloseError] = useState<string | null>(null);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const setQuickRange = (type: 'today' | '7days' | '30days') => {
     const today = new Date();
@@ -1973,6 +1975,9 @@ export function AdminShiftsView() {
       {/* 6. FORCE CLOSE MODAL (OWNER ONLY) */}
       {forceCloseTarget && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingForceClose) triggerNudge('forceClose');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1984,7 +1989,6 @@ export function AdminShiftsView() {
             zIndex: 9999,
             padding: '16px',
           }}
-          onClick={() => setForceCloseTarget(null)}
         >
           <div
             style={{
@@ -2018,6 +2022,8 @@ export function AdminShiftsView() {
                 </div>
               </div>
               <button
+                type="button"
+                className={isNudged('forceClose') ? 'close-attention-ring' : undefined}
                 onClick={() => setForceCloseTarget(null)}
                 disabled={isSubmittingForceClose}
                 style={{

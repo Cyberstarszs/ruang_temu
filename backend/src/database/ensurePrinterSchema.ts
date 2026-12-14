@@ -33,9 +33,12 @@ export async function ensurePrinterSchema(): Promise<void> {
       );
     }
 
-    // Atomic lease columns for print_queue (allows FOR UPDATE SKIP LOCKED without altering enum)
+    // Atomic lease columns & nullable held_order_id for print_queue
     await client.query(`
       ALTER TABLE print_queue
+        ALTER COLUMN order_id DROP NOT NULL,
+        ADD COLUMN IF NOT EXISTS held_order_id UUID NULL REFERENCES held_orders(id) ON DELETE CASCADE,
+        ADD COLUMN IF NOT EXISTS reference_number VARCHAR(50) NULL,
         ADD COLUMN IF NOT EXISTS claimed_at TIMESTAMP WITH TIME ZONE NULL,
         ADD COLUMN IF NOT EXISTS claimed_by VARCHAR(64) NULL;
     `);

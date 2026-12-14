@@ -6,6 +6,7 @@ import { useShift } from '@/context/ShiftContext';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
 import { OfflineOrdersModal } from '@/components/pos/OfflineOrdersModal';
 import { Icon } from '@/components/common/Icons';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { rupiah, formatTime } from '@/lib/utils';
 
 interface PosHeaderProps {
@@ -44,6 +45,7 @@ export function PosHeader({
   const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
   const [shiftMinutes, setShiftMinutes] = useState(0);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const shiftRef = useRef<HTMLDivElement>(null);
 
@@ -817,12 +819,23 @@ export function PosHeader({
 
       {/* Logout Confirmation Dialog */}
       {logoutConfirmOpen && (
-        <div className="bo-modal-layer">
-          <div className="bo-confirm pos-logout-confirm" role="alertdialog">
+        <div
+          className="bo-modal-layer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) triggerNudge();
+          }}
+        >
+          <div className="bo-confirm pos-logout-confirm" role="alertdialog" onClick={(e) => e.stopPropagation()}>
             <h2>Keluar dari Akun Kasir?</h2>
             <p>Pastikan transaksi aktif sudah selesai.</p>
             <div>
-              <button onClick={() => setLogoutConfirmOpen(false)}>Batal</button>
+              <button
+                type="button"
+                className={isNudged() ? 'close-attention-ring' : undefined}
+                onClick={() => setLogoutConfirmOpen(false)}
+              >
+                Batal
+              </button>
               <button
                 className="bo-primary"
                 onClick={() => {

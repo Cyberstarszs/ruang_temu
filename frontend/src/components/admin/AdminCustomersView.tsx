@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { useAuth } from '@/context/AuthContext';
 import { Customer, CustomerStats, CustomerDetail, CustomerTier } from '@/types';
 import {
@@ -53,6 +54,7 @@ export function AdminCustomersView() {
   // Delete Confirmation state
   const [deletingCustomer, setDeletingCustomer] = useState<Customer | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Toast notification
   const [toastMessage, setToastMessage] = useState('');
@@ -1144,6 +1146,9 @@ export function AdminCustomersView() {
       {/* Modal Tambah / Edit Pelanggan */}
       {(isAddModalOpen || editingCustomer) && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) triggerNudge('form');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1154,12 +1159,6 @@ export function AdminCustomersView() {
             zIndex: 1000,
             padding: '16px',
             backdropFilter: 'blur(2px)',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isSubmitting) {
-              setIsAddModalOpen(false);
-              setEditingCustomer(null);
-            }
           }}
         >
           <div
@@ -1189,6 +1188,7 @@ export function AdminCustomersView() {
               </h2>
               <button
                 type="button"
+                className={isNudged('form') ? 'close-attention-ring' : undefined}
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setEditingCustomer(null);
@@ -1371,6 +1371,9 @@ export function AdminCustomersView() {
       {/* Modal Konfirmasi Hapus Pelanggan */}
       {deletingCustomer && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) triggerNudge('delete');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1381,9 +1384,6 @@ export function AdminCustomersView() {
             zIndex: 1000,
             padding: '16px',
             backdropFilter: 'blur(2px)',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isDeleting) setDeletingCustomer(null);
           }}
         >
           <div
@@ -1413,6 +1413,7 @@ export function AdminCustomersView() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
               <button
                 type="button"
+                className={isNudged('delete') ? 'close-attention-ring' : undefined}
                 onClick={() => setDeletingCustomer(null)}
                 disabled={isDeleting}
                 style={{

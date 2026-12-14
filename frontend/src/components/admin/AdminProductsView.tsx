@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { resolveProductVariantOptions } from '@/lib/utils';
 import { Product, Ingredient, ProductRecipeItem, ProductVariant } from '@/types';
 import {
@@ -90,6 +91,7 @@ export function AdminProductsView() {
   // Delete Confirmation Modal
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Auto-detect printer station from category
   const getAutoStation = (category: string): 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' => {
@@ -3265,7 +3267,7 @@ export function AdminProductsView() {
         <div
           onClick={(e) => {
             if (e.target === e.currentTarget && !isDeleting) {
-              setDeletingProduct(null);
+              triggerNudge('deleteProduct');
             }
           }}
           style={{
@@ -3320,6 +3322,8 @@ export function AdminProductsView() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
+                type="button"
+                className={isNudged('deleteProduct') ? 'close-attention-ring' : undefined}
                 disabled={isDeleting}
                 onClick={() => setDeletingProduct(null)}
                 style={{

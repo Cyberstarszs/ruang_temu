@@ -59,6 +59,21 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
       return `${num} dibatalkan${rsn}`;
     },
   },
+  DELETE_HELD_ORDER: {
+    title: 'Hapus Pesanan Ditahan',
+    category: 'Kasir & Penjualan',
+    categoryKey: 'SALES',
+    color: '#b91c1c',
+    bg: '#fee2e2',
+    icon: Trash2,
+    formatSummary: (d) => {
+      const code = d?.holdCode || 'Pesanan Ditahan';
+      const cust = d?.customerName || d?.takeawayName ? ` (${d.customerName || d.takeawayName})` : '';
+      const amt = d?.grandTotal ? ` senilai Rp ${Number(d.grandTotal).toLocaleString('id-ID')}` : '';
+      const auth = d?.approvedByOwnerName ? ` • Otorisasi: ${d.approvedByOwnerName}` : '';
+      return `${code}${cust} dihapus${amt}${auth}`;
+    },
+  },
   RECORD_WASTAGE: {
     title: 'Bahan Rusak / Terbuang (Limbah)',
     category: 'Stok & Gudang',
@@ -319,6 +334,15 @@ export function AdminAuditView() {
   useEffect(() => {
     loadLogs();
   }, []);
+
+  useEffect(() => {
+    if (!selectedLog) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedLog(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedLog]);
 
   // Metrik Ringkasan Cepat
   const metrics = useMemo(() => {
@@ -743,6 +767,7 @@ export function AdminAuditView() {
 
         return (
           <div
+            onClick={() => setSelectedLog(null)}
             style={{
               position: 'fixed',
               inset: 0,
@@ -756,6 +781,7 @@ export function AdminAuditView() {
             }}
           >
             <div
+              onClick={(e) => e.stopPropagation()}
               style={{
                 background: '#ffffff',
                 borderRadius: '12px',

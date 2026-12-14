@@ -297,6 +297,7 @@ export interface CartCustomization {
 export interface CartItem {
   product: Product;
   quantity: number;
+  printedQuantity?: number;
   customization?: CartCustomization;
   itemSubtotal: number;
 }
@@ -431,6 +432,20 @@ export interface DirectCheckoutPayload {
   claimedDownPayment?: number;
   heldOrderId?: string | null;
   notes?: string;
+}
+
+export interface HeldOrderPrintResult {
+  success: boolean;
+  alreadyPrinted?: boolean;
+  message: string;
+  data?: {
+    heldOrder: HeldOrder | null;
+    mode: 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY' | string;
+    barCount: number;
+    kitchenCount: number;
+    isAddition: boolean;
+    printableTicket: any | null;
+  };
 }
 
 export interface HeldOrder {

@@ -15,10 +15,13 @@ export type PrintStationFilter = 'ALL' | 'BAR' | 'KITCHEN';
 export type PrintDocType = 'CHECKER_BAR' | 'CHECKER_KITCHEN' | 'VOID_BAR' | 'VOID_KITCHEN';
 
 export interface PrintJobData {
-  orderId: string;
+  orderId: string | null;
+  heldOrderId?: string | null;
   orderNumber: string;
   tableNumber: string;
   orderType: string;
+  customerName?: string | null;
+  ticketLabel?: string | null;
   items: Array<{
     name: string;
     quantity: number;
@@ -162,11 +165,17 @@ export function formatPlainTextChecker(job: PrintJobData, storeName = 'RUANG TEM
   } else {
     lines.push(storeName.toUpperCase());
     lines.push(`TIKET ${job.docType === 'CHECKER_BAR' ? 'BAR KOPI & MINUMAN' : 'DAPUR MAKANAN'}`);
+    if (job.ticketLabel) {
+      lines.push(`[ ${job.ticketLabel} ]`);
+    }
   }
   lines.push('--------------------------------');
   lines.push(`No. Pesanan : ${job.orderNumber}`);
   lines.push(`Waktu       : ${new Date().toLocaleTimeString('id-ID')}`);
   lines.push(`Tipe / Meja : ${job.orderType} / ${job.tableNumber}`);
+  if (job.customerName) {
+    lines.push(`Pelanggan   : ${job.customerName}`);
+  }
   lines.push('--------------------------------');
 
   for (const item of job.items) {
@@ -207,6 +216,9 @@ export function formatEscPosChecker(job: PrintJobData, storeName = 'RUANG TEMU')
     text += `${sanitizeEscPosText(storeName.toUpperCase())}\n`;
     text += `${ESC}!\x08`;
     text += `TIKET ${job.docType === 'CHECKER_BAR' ? 'BAR KOPI & MINUMAN' : 'DAPUR MAKANAN'}\n`;
+    if (job.ticketLabel) {
+      text += `[ ${sanitizeEscPosText(job.ticketLabel)} ]\n`;
+    }
   }
 
   text += `--------------------------------\n`;
@@ -215,6 +227,9 @@ export function formatEscPosChecker(job: PrintJobData, storeName = 'RUANG TEMU')
   text += `No. Pesanan : ${sanitizeEscPosText(job.orderNumber)}\n`;
   text += `Waktu       : ${sanitizeEscPosText(new Date().toLocaleTimeString('id-ID'))}\n`;
   text += `Tipe / Meja : ${sanitizeEscPosText(job.orderType)} / ${sanitizeEscPosText(job.tableNumber)}\n`;
+  if (job.customerName) {
+    text += `Pelanggan   : ${sanitizeEscPosText(job.customerName)}\n`;
+  }
   text += `--------------------------------\n`;
 
   for (const item of job.items) {
@@ -552,7 +567,7 @@ export async function dispatchJobByActiveMode(
 }
 
 export async function queueAndSendPrintJob(
-  orderId: string,
+  orderId: string | null,
   docType: PrintDocType,
   targetIp: string,
   targetPort: number,
@@ -568,10 +583,18 @@ export async function queueAndSendPrintJob(
   const plainText = formatPlainTextChecker(jobData, config.storeName);
 
   const insertRes = await pool.query(
-    `INSERT INTO print_queue (order_id, doc_type, target_ip, target_port, payload_escpos, status)
-     VALUES ($1, $2, $3, $4, $5, 'PENDING')
+    `INSERT INTO print_queue (order_id, held_order_id, reference_number, doc_type, target_ip, target_port, payload_escpos, status)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDING')
      RETURNING id`,
-    [orderId, docType, targetIp, targetPort, payload]
+    [
+      orderId || null,
+      jobData.heldOrderId || null,
+      jobData.orderNumber || null,
+      docType,
+      targetIp,
+      targetPort,
+      payload,
+    ]
   );
 
   const jobId = insertRes.rows[0].id;

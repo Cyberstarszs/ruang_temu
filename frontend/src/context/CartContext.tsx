@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { CartItem, CartCustomization, Customer, DiningTable, HeldOrder, Product } from '@/types';
+import { CartItem, CartCustomization, Customer, DiningTable, HeldOrder, HeldOrderPrintResult, Product } from '@/types';
 import { api } from '@/lib/api';
 import { useAuth } from './AuthContext';
 import { useSocket } from './SocketContext';
@@ -68,9 +68,15 @@ interface CartContextValue {
   // Held Orders Operations (Persisted in PostgreSQL DB)
   refreshHeldOrders: () => Promise<void>;
   updateHeldOrders: (newOrders: HeldOrder[]) => void;
-  handleHoldOrder: (meta?: { customerName?: string; orderNote?: string }) => Promise<{ success: boolean; message: string }>;
+  handleHoldOrder: (meta?: { customerName?: string; orderNote?: string; printToStations?: boolean }) => Promise<{
+    success: boolean;
+    message: string;
+    heldOrder?: HeldOrder;
+    printResult?: HeldOrderPrintResult;
+  }>;
+  handlePrintHeldOrder: (id: string) => Promise<HeldOrderPrintResult>;
   handleRecallHeldOrder: (heldOrder: HeldOrder, confirmReplace?: boolean, liveProducts?: Product[]) => boolean;
-  handleDeleteHeldOrder: (id: string) => Promise<{ success: boolean; message?: string }>;
+  handleDeleteHeldOrder: (id: string, managerPin: string) => Promise<{ success: boolean; message?: string }>;
 
   // Table Helpers
   handleSetManualTable: (tableNumber: string, tables?: DiningTable[]) => void;
@@ -449,6 +455,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       next[index] = {
         ...item,
         quantity: newQty,
+        printedQuantity: item.printedQuantity !== undefined ? Math.min(item.printedQuantity, newQty) : undefined,
         itemSubtotal: unitPrice * newQty,
       };
       return next;
@@ -480,97 +487,160 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     } catch {}
   }, []);
 
-  const handleHoldOrder = useCallback(async (meta?: { customerName?: string; orderNote?: string }): Promise<{ success: boolean; message: string }> => {
-    if (cart.length === 0) {
-      return { success: false, message: 'Keranjang masih kosong, tidak ada pesanan untuk ditahan.' };
-    }
+  const handleHoldOrder = useCallback(
+    async (meta?: {
+      customerName?: string;
+      orderNote?: string;
+      printToStations?: boolean;
+    }): Promise<{
+      success: boolean;
+      message: string;
+      heldOrder?: HeldOrder;
+      printResult?: HeldOrderPrintResult;
+    }> => {
+      if (cart.length === 0) {
+        return { success: false, message: 'Keranjang masih kosong, tidak ada pesanan untuk ditahan.' };
+      }
 
-    const resolvedCustomerName = (
-      meta?.customerName ??
-      heldCustomerName ??
-      customer?.name ??
-      takeawayName ??
-      ''
-    ).trim();
+      const resolvedCustomerName = (
+        meta?.customerName ??
+        heldCustomerName ??
+        customer?.name ??
+        takeawayName ??
+        ''
+      ).trim();
 
-    if (!resolvedCustomerName) {
-      return { success: false, message: 'Nama pelanggan wajib diisi saat menahan pesanan.' };
-    }
+      if (!resolvedCustomerName) {
+        return { success: false, message: 'Nama pelanggan wajib diisi saat menahan pesanan.' };
+      }
 
-    const resolvedOrderNote = meta?.orderNote !== undefined ? meta.orderNote.trim() : orderNote;
-    const resolvedTakeawayName =
-      takeawayName.trim() || (orderType === 'TAKEAWAY' ? resolvedCustomerName : '');
+      const resolvedOrderNote = meta?.orderNote !== undefined ? meta.orderNote.trim() : orderNote;
+      const resolvedTakeawayName =
+        takeawayName.trim() || (orderType === 'TAKEAWAY' ? resolvedCustomerName : '');
 
-    const payload = {
+      const payload = {
+        orderType,
+        selectedTable,
+        customerId: customer?.id || null,
+        customer,
+        customerName: resolvedCustomerName,
+        takeawayName: resolvedTakeawayName,
+        orderNote: resolvedOrderNote,
+        items: cart,
+        subtotal,
+        discountAmount,
+        promoId,
+        promoCode,
+        redeemPoints: activeRedeemPoints,
+        claimedDownPayment,
+        reservationId,
+        grandTotal,
+      };
+
+      try {
+        let res;
+        if (activeHeldOrderId) {
+          try {
+            res = await api.heldOrders.update(activeHeldOrderId, payload);
+          } catch (err: any) {
+            if (err?.statusCode === 404) {
+              res = await api.heldOrders.create(payload);
+            } else {
+              throw err;
+            }
+          }
+        } else {
+          res = await api.heldOrders.create(payload);
+        }
+
+        if (res.success) {
+          let printResult: HeldOrderPrintResult | undefined;
+          let finalHeldOrder: HeldOrder | undefined = res.data;
+          let finalMessage = res.message || `Pesanan atas nama ${resolvedCustomerName} berhasil ditahan.`;
+
+          if (meta?.printToStations && res.data?.id) {
+            try {
+              const pRes = await api.heldOrders.printCheckers(res.data.id);
+              printResult = {
+                success: Boolean(pRes.success),
+                alreadyPrinted: pRes.alreadyPrinted,
+                message: pRes.message,
+                data: pRes.data,
+              };
+              if (pRes.data?.heldOrder) {
+                finalHeldOrder = pRes.data.heldOrder;
+              }
+              if (pRes.message) {
+                finalMessage = `${finalMessage} ${pRes.message}`;
+              }
+            } catch (printErr: any) {
+              printResult = {
+                success: false,
+                message: printErr?.message || 'Gagal mengirim tiket ke printer Bar & Dapur.',
+              };
+              finalMessage = `${finalMessage} (Namun cetak Bar/Dapur gagal: ${printResult.message})`;
+            }
+          }
+
+          handleClearCart();
+          await refreshHeldOrders();
+          return {
+            success: true,
+            message: finalMessage,
+            heldOrder: finalHeldOrder,
+            printResult,
+          };
+        }
+        return { success: false, message: res.message || 'Gagal menahan pesanan.' };
+      } catch (err: any) {
+        return {
+          success: false,
+          message: err?.message || 'Gagal menyimpan pesanan ditahan ke server.',
+        };
+      }
+    },
+    [
+      cart,
       orderType,
       selectedTable,
-      customerId: customer?.id || null,
       customer,
-      customerName: resolvedCustomerName,
-      takeawayName: resolvedTakeawayName,
-      orderNote: resolvedOrderNote,
-      items: cart,
+      heldCustomerName,
+      takeawayName,
+      orderNote,
       subtotal,
       discountAmount,
       promoId,
       promoCode,
-      redeemPoints: activeRedeemPoints,
+      activeRedeemPoints,
       claimedDownPayment,
       reservationId,
       grandTotal,
-    };
+      activeHeldOrderId,
+      handleClearCart,
+      refreshHeldOrders,
+    ]
+  );
 
-    try {
-      let res;
-      if (activeHeldOrderId) {
-        try {
-          res = await api.heldOrders.update(activeHeldOrderId, payload);
-        } catch (err: any) {
-          if (err?.statusCode === 404) {
-            res = await api.heldOrders.create(payload);
-          } else {
-            throw err;
-          }
-        }
-      } else {
-        res = await api.heldOrders.create(payload);
-      }
-
-      if (res.success) {
-        handleClearCart();
+  const handlePrintHeldOrder = useCallback(
+    async (id: string): Promise<HeldOrderPrintResult> => {
+      try {
+        const res = await api.heldOrders.printCheckers(id);
         await refreshHeldOrders();
         return {
-          success: true,
-          message: res.message || `Pesanan atas nama ${resolvedCustomerName} berhasil ditahan.`,
+          success: Boolean(res.success),
+          alreadyPrinted: res.alreadyPrinted,
+          message: res.message,
+          data: res.data,
+        };
+      } catch (err: any) {
+        return {
+          success: false,
+          message: err?.message || 'Gagal mengirim tiket Bar & Dapur.',
         };
       }
-      return { success: false, message: res.message || 'Gagal menahan pesanan.' };
-    } catch (err: any) {
-      return {
-        success: false,
-        message: err?.message || 'Gagal menyimpan pesanan ditahan ke server.',
-      };
-    }
-  }, [
-    cart,
-    orderType,
-    selectedTable,
-    customer,
-    heldCustomerName,
-    takeawayName,
-    orderNote,
-    subtotal,
-    discountAmount,
-    promoId,
-    promoCode,
-    activeRedeemPoints,
-    claimedDownPayment,
-    reservationId,
-    grandTotal,
-    activeHeldOrderId,
-    handleClearCart,
-    refreshHeldOrders,
-  ]);
+    },
+    [refreshHeldOrders]
+  );
 
   const handleRecallHeldOrder = useCallback(
     (heldOrder: HeldOrder, confirmReplace = true, liveProducts?: Product[]): boolean => {
@@ -604,6 +674,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         return {
           ...item,
           product: liveProd,
+          printedQuantity: Number(item.printedQuantity || 0),
           customization: nextCustomization,
           itemSubtotal: unitPrice * item.quantity,
         };
@@ -635,9 +706,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   );
 
   const handleDeleteHeldOrder = useCallback(
-    async (id: string): Promise<{ success: boolean; message?: string }> => {
+    async (id: string, managerPin: string): Promise<{ success: boolean; message?: string }> => {
       try {
-        const res = await api.heldOrders.delete(id);
+        const res = await api.heldOrders.delete(id, managerPin);
         if (activeHeldOrderId === id) {
           setActiveHeldOrderId(null);
         }
@@ -737,6 +808,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         refreshHeldOrders,
         updateHeldOrders,
         handleHoldOrder,
+        handlePrintHeldOrder,
         handleRecallHeldOrder,
         handleDeleteHeldOrder,
         handleSetManualTable,

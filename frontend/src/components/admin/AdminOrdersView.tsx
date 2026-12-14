@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Order, StoreSettings } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
@@ -83,6 +84,7 @@ export function AdminOrdersView() {
   const [restockStock, setRestockStock] = useState(true);
   const [voidError, setVoidError] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
   const [storeSettings, setStoreSettings] = useState<Partial<StoreSettings> | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -2049,6 +2051,9 @@ export function AdminOrdersView() {
       {/* 7. VOID CONFIRMATION MODAL */}
       {voidingOrder && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isVoiding) triggerNudge('void');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -2060,7 +2065,6 @@ export function AdminOrdersView() {
             zIndex: 10000,
             padding: '16px',
           }}
-          onClick={() => setVoidingOrder(null)}
         >
           <div
             style={{
@@ -2093,6 +2097,9 @@ export function AdminOrdersView() {
                 </div>
               </div>
               <button
+                type="button"
+                className={isNudged('void') ? 'close-attention-ring' : undefined}
+                disabled={isVoiding}
                 onClick={() => setVoidingOrder(null)}
                 style={{
                   background: 'transparent',
@@ -2200,6 +2207,7 @@ export function AdminOrdersView() {
               >
                 <button
                   type="button"
+                  disabled={isVoiding}
                   onClick={() => setVoidingOrder(null)}
                   style={{
                     padding: '8px 16px',

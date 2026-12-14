@@ -43,6 +43,7 @@ export interface PrintableOrderData {
   }>;
   isOffline?: boolean;
   notes?: string | null;
+  ticketSubtitle?: string;
 }
 
 function cleanThermalText(input: string | null | undefined): string {
@@ -220,10 +221,16 @@ export function buildCheckerEscPos(
   let out = `${ESC}@${ESC}a\x01`;
   out += `${ESC}!\x18${station === 'BAR' ? 'CHECKER: BAR KOPI' : 'CHECKER: DAPUR MAKANAN'}\n`;
   out += `${ESC}!\x00`;
+  if (orderData.ticketSubtitle) {
+    out += `[ ${cleanThermalText(orderData.ticketSubtitle)} ]\n`;
+  }
   if (orderData.isOffline) {
     out += `[ OFFLINE - TERSIMPAN LOKAL ]\n`;
   }
   out += `${orderData.tableNumber ? `MEJA: ${cleanThermalText(orderData.tableNumber)}` : 'TAKEAWAY'}\n`;
+  if (orderData.customerName) {
+    out += `Pelanggan: ${cleanThermalText(orderData.customerName)}\n`;
+  }
   out += `${cleanThermalText(orderData.orderNumber)} * ${cleanThermalText(
     formatDateTime(orderData.createdAt || new Date().toISOString())
   )}\n`;

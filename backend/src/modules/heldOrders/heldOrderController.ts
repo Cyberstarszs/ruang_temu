@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
 import { emitToClients } from '../../services/websocketService';
+import { getActivePrinterConfig, queueAndSendPrintJob } from '../../services/printService';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -124,25 +125,33 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
   const verifiedReservationId = resvCheck.rows.length > 0 ? rawReservationId : null;
 
   // Compact product payload slightly while preserving all fields needed by CartSidebar & HeldOrdersModal
-  const sanitizedItems = items.map((item: any) => ({
-    product: item.product
-      ? {
-          id: item.product.id,
-          sku: item.product.sku,
-          name: item.product.name,
-          category: item.product.category,
-          price: Number(item.product.price || 0),
-          image_url: item.product.image_url || null,
-          print_target: item.product.print_target || 'BAR_PRINTER',
-          is_active: item.product.is_active !== false,
-          is_force_sold_out: Boolean(item.product.is_force_sold_out),
-          variants: Array.isArray(item.product.variants) ? item.product.variants : [],
-        }
-      : item.product,
-    quantity: Math.max(1, parseInt(String(item.quantity || 1), 10) || 1),
-    customization: item.customization || undefined,
-    itemSubtotal: Math.max(0, Number(item.itemSubtotal || 0)),
-  }));
+  const sanitizedItems = items.map((item: any) => {
+    const qty = Math.max(1, parseInt(String(item.quantity || 1), 10) || 1);
+    const rawPrinted = Number(item.printedQuantity || 0);
+    const printedQuantity = Number.isFinite(rawPrinted)
+      ? Math.min(qty, Math.max(0, Math.floor(rawPrinted)))
+      : 0;
+    return {
+      product: item.product
+        ? {
+            id: item.product.id,
+            sku: item.product.sku,
+            name: item.product.name,
+            category: item.product.category,
+            price: Number(item.product.price || 0),
+            image_url: item.product.image_url || null,
+            print_target: item.product.print_target || 'BAR_PRINTER',
+            is_active: item.product.is_active !== false,
+            is_force_sold_out: Boolean(item.product.is_force_sold_out),
+            variants: Array.isArray(item.product.variants) ? item.product.variants : [],
+          }
+        : item.product,
+      quantity: qty,
+      printedQuantity,
+      customization: item.customization || undefined,
+      itemSubtotal: Math.max(0, Number(item.itemSubtotal || 0)),
+    };
+  });
 
   const normalizedTable =
     selectedTable && typeof selectedTable === 'object' && selectedTable.number
@@ -365,6 +374,25 @@ export async function deleteHeldOrder(req: Request, res: Response, next: NextFun
       return;
     }
 
+    const managerPin = String(req.body?.managerPin || '').trim();
+    if (!managerPin) {
+      res.status(400).json({ success: false, message: 'PIN Otorisasi Owner wajib diisi untuk menghapus pesanan ditahan.' });
+      return;
+    }
+
+    const mgrRes = await pool.query(
+      `SELECT id, name FROM users WHERE role = 'OWNER' AND pin_code = $1 AND is_active = TRUE`,
+      [managerPin]
+    );
+    if (mgrRes.rows.length === 0) {
+      res.status(403).json({
+        success: false,
+        message: 'PIN Owner tidak valid untuk otorisasi penghapusan pesanan ditahan.',
+      });
+      return;
+    }
+    const authorizer = mgrRes.rows[0];
+
     await client.query('BEGIN');
 
     const updated = await client.query(
@@ -396,6 +424,8 @@ export async function deleteHeldOrder(req: Request, res: Response, next: NextFun
           selectedTable: row.selected_table || null,
           customerName: row.customer_name || row.customer_snapshot?.name || null,
           itemCount: Array.isArray(row.items) ? row.items.length : 0,
+          approvedByOwnerId: authorizer.id,
+          approvedByOwnerName: authorizer.name,
         }),
       ]
     );
@@ -408,6 +438,279 @@ export async function deleteHeldOrder(req: Request, res: Response, next: NextFun
       success: true,
       message: `Pesanan ditahan (${row.hold_code}) berhasil dihapus.`,
       data: { id },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
+  }
+}
+
+export async function printHeldOrderCheckers(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
+  try {
+    const id = toNullableUuid(req.params.id);
+    if (!id) {
+      res.status(400).json({ success: false, message: 'ID pesanan ditahan tidak valid.' });
+      return;
+    }
+
+    const cfg = await getActivePrinterConfig();
+
+    await client.query('BEGIN');
+
+    const heldRes = await client.query(
+      `SELECT * FROM held_orders WHERE id = $1 AND status = 'HELD' FOR UPDATE`,
+      [id]
+    );
+    if (heldRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, message: 'Pesanan ditahan tidak ditemukan atau sudah diproses.' });
+      return;
+    }
+
+    const row = heldRes.rows[0];
+    const rawItems: any[] = Array.isArray(row.items) ? row.items : [];
+    const productIds = Array.from(
+      new Set(rawItems.map((i) => toNullableUuid(i?.product?.id)).filter(Boolean) as string[])
+    );
+
+    const liveProductMap = new Map<string, { name: string; print_target: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' }>();
+    if (productIds.length > 0) {
+      const prodRes = await client.query(
+        `SELECT id, name, print_target FROM products WHERE id = ANY($1::uuid[])`,
+        [productIds]
+      );
+      for (const p of prodRes.rows) {
+        liveProductMap.set(p.id, {
+          name: p.name,
+          print_target: p.print_target || 'BAR_PRINTER',
+        });
+      }
+    }
+
+    const isAddition = rawItems.some((item) => Number(item?.printedQuantity || 0) > 0);
+
+    const barJobItems: Array<{ name: string; quantity: number; notes?: string; modifiers?: string[] }> = [];
+    const kitchenJobItems: Array<{ name: string; quantity: number; notes?: string; modifiers?: string[] }> = [];
+    const printableTicketItems: Array<{
+      productName: string;
+      quantity: number;
+      unitPrice: number;
+      subtotal: number;
+      printTarget: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE';
+      notes?: string | null;
+    }> = [];
+
+    const updatedItems = rawItems.map((item) => {
+      const qty = Math.max(1, parseInt(String(item?.quantity || 1), 10) || 1);
+      const rawPrinted = Number(item?.printedQuantity || 0);
+      const alreadyPrinted = Number.isFinite(rawPrinted)
+        ? Math.min(qty, Math.max(0, Math.floor(rawPrinted)))
+        : 0;
+      const delta = Math.max(0, qty - alreadyPrinted);
+
+      const liveProd = item?.product?.id ? liveProductMap.get(item.product.id) : undefined;
+      const printTarget = (liveProd?.print_target || item?.product?.print_target || 'BAR_PRINTER') as
+        | 'BAR_PRINTER'
+        | 'KITCHEN_PRINTER'
+        | 'NONE';
+      const baseName = liveProd?.name || item?.product?.name || 'Produk';
+      const variantName = item?.customization?.variantName ? String(item.customization.variantName) : '';
+      const selectedOptions = Array.isArray(item?.customization?.selectedOptions)
+        ? item.customization.selectedOptions.map((o: any) => String(o))
+        : [];
+      const modifiers: string[] = [];
+      if (variantName && !selectedOptions.includes(variantName)) {
+        modifiers.push(variantName);
+      }
+      for (const opt of selectedOptions) {
+        modifiers.push(opt);
+      }
+      const itemNotes = item?.customization?.notes ? String(item.customization.notes).trim() : '';
+
+      let willMarkPrinted = false;
+      if (delta > 0) {
+        if (printTarget === 'NONE') {
+          willMarkPrinted = true;
+        } else if (printTarget === 'BAR_PRINTER' && (cfg.mode === 'CASHIER_ONLY' || cfg.autoPrintBar)) {
+          barJobItems.push({
+            name: baseName,
+            quantity: delta,
+            notes: itemNotes || undefined,
+            modifiers: modifiers.length > 0 ? modifiers : undefined,
+          });
+          printableTicketItems.push({
+            productName: variantName ? `${baseName} (${variantName})` : baseName,
+            quantity: delta,
+            unitPrice: 0,
+            subtotal: 0,
+            printTarget,
+            notes: [itemNotes, modifiers.length > 0 ? modifiers.join(', ') : ''].filter(Boolean).join(' · ') || null,
+          });
+          willMarkPrinted = true;
+        } else if (printTarget === 'KITCHEN_PRINTER' && (cfg.mode === 'CASHIER_ONLY' || cfg.autoPrintKitchen)) {
+          kitchenJobItems.push({
+            name: baseName,
+            quantity: delta,
+            notes: itemNotes || undefined,
+            modifiers: modifiers.length > 0 ? modifiers : undefined,
+          });
+          printableTicketItems.push({
+            productName: variantName ? `${baseName} (${variantName})` : baseName,
+            quantity: delta,
+            unitPrice: 0,
+            subtotal: 0,
+            printTarget,
+            notes: [itemNotes, modifiers.length > 0 ? modifiers.join(', ') : ''].filter(Boolean).join(' · ') || null,
+          });
+          willMarkPrinted = true;
+        }
+      }
+
+      return {
+        ...item,
+        product: item?.product
+          ? {
+              ...item.product,
+              print_target: printTarget,
+            }
+          : item?.product,
+        quantity: qty,
+        printedQuantity: willMarkPrinted ? qty : alreadyPrinted,
+      };
+    });
+
+    const barTotalQty = barJobItems.reduce((sum, i) => sum + i.quantity, 0);
+    const kitchenTotalQty = kitchenJobItems.reduce((sum, i) => sum + i.quantity, 0);
+
+    if (barJobItems.length === 0 && kitchenJobItems.length === 0) {
+      await client.query('ROLLBACK');
+      const hydratedIdle = await pool.query(`${HELD_ORDER_SELECT} WHERE h.id = $1`, [id]);
+      res.json({
+        success: true,
+        alreadyPrinted: true,
+        message: 'Semua item Bar & Dapur pada pesanan ditahan ini sudah dicetak sebelumnya.',
+        data: {
+          heldOrder: hydratedIdle.rows.length > 0 ? serializeHeldOrderRow(hydratedIdle.rows[0]) : null,
+          mode: cfg.mode,
+          barCount: 0,
+          kitchenCount: 0,
+          isAddition,
+          printableTicket: null,
+        },
+      });
+      return;
+    }
+
+    await client.query(
+      `UPDATE held_orders
+       SET items = $1::jsonb,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2`,
+      [JSON.stringify(updatedItems), id]
+    );
+
+    await client.query('COMMIT');
+
+    const hydrated = await pool.query(`${HELD_ORDER_SELECT} WHERE h.id = $1`, [id]);
+    const serialized = serializeHeldOrderRow(hydrated.rows[0]);
+
+    const displayTableNumber =
+      row.order_type === 'DINE_IN'
+        ? row.selected_table?.number
+          ? `Meja ${row.selected_table.number}`
+          : 'Dine-In'
+        : `Takeaway${serialized.takeawayName ? ` (${serialized.takeawayName})` : ''}`;
+    const displayCustomerName =
+      serialized.customerName || serialized.customer?.name || serialized.takeawayName || null;
+    const ticketLabel = isAddition ? 'TAMBAHAN PESANAN (DITAHAN)' : 'PESANAN DITAHAN';
+
+    if (cfg.mode !== 'CASHIER_ONLY') {
+      if (barJobItems.length > 0 && cfg.autoPrintBar) {
+        queueAndSendPrintJob(
+          null,
+          'CHECKER_BAR',
+          cfg.barPrinterIp,
+          cfg.barPrinterPort,
+          {
+            orderId: null,
+            heldOrderId: row.id,
+            orderNumber: row.hold_code,
+            tableNumber: displayTableNumber,
+            orderType: row.order_type === 'DINE_IN' ? 'DINE-IN' : 'TAKEAWAY',
+            customerName: displayCustomerName,
+            ticketLabel,
+            items: barJobItems,
+            docType: 'CHECKER_BAR',
+            specialNotes: row.order_note || undefined,
+          },
+          cfg
+        ).catch((err) => console.error('[Held Print Bar Error]', err.message));
+      }
+
+      if (kitchenJobItems.length > 0 && cfg.autoPrintKitchen) {
+        queueAndSendPrintJob(
+          null,
+          'CHECKER_KITCHEN',
+          cfg.kitchenPrinterIp,
+          cfg.kitchenPrinterPort,
+          {
+            orderId: null,
+            heldOrderId: row.id,
+            orderNumber: row.hold_code,
+            tableNumber: displayTableNumber,
+            orderType: row.order_type === 'DINE_IN' ? 'DINE-IN' : 'TAKEAWAY',
+            customerName: displayCustomerName,
+            ticketLabel,
+            items: kitchenJobItems,
+            docType: 'CHECKER_KITCHEN',
+            specialNotes: row.order_note || undefined,
+          },
+          cfg
+        ).catch((err) => console.error('[Held Print Kitchen Error]', err.message));
+      }
+    }
+
+    emitToClients('held_orders:changed', { action: 'printed', id: row.id });
+
+    const parts: string[] = [];
+    if (barTotalQty > 0) parts.push(`Bar (${barTotalQty} item)`);
+    if (kitchenTotalQty > 0) parts.push(`Dapur (${kitchenTotalQty} item)`);
+    const summaryText =
+      cfg.mode === 'CASHIER_ONLY'
+        ? `Tiket ${isAddition ? 'tambahan ' : ''}siap dicetak ke ${parts.join(' & ')}.`
+        : `Tiket ${isAddition ? 'tambahan ' : ''}dikirim ke ${parts.join(' & ')}.`;
+
+    res.json({
+      success: true,
+      alreadyPrinted: false,
+      message: summaryText,
+      data: {
+        heldOrder: serialized,
+        mode: cfg.mode,
+        barCount: barTotalQty,
+        kitchenCount: kitchenTotalQty,
+        isAddition,
+        printableTicket: {
+          orderNumber: row.hold_code,
+          orderType: row.order_type,
+          tableNumber: row.selected_table?.number || null,
+          cashierName: req.user?.name || row.held_by_name || 'Kasir',
+          customerName: displayCustomerName || undefined,
+          createdAt: new Date().toISOString(),
+          ticketSubtitle: ticketLabel,
+          items: printableTicketItems,
+          subtotal: 0,
+          discountAmount: 0,
+          claimedDownPayment: 0,
+          totalAmount: 0,
+          paymentMethod: 'DITAHAN',
+          isOffline: false,
+          notes: row.order_note || null,
+        },
+      },
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});

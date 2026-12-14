@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import {
   Select,
   SelectContent,
@@ -47,6 +48,7 @@ export function OpenShiftModal({
   const [serverRequiresPin, setServerRequiresPin] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const quickFloats = [200000, 300000, 500000, 1000000];
 
@@ -127,8 +129,8 @@ export function OpenShiftModal({
     <div
       className="bo-modal-layer"
       style={{ zIndex: 1200 }}
-      onClick={() => {
-        if (!isMandatory) onClose();
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isMandatory && !loading) triggerNudge();
       }}
     >
       <div
@@ -167,7 +169,13 @@ export function OpenShiftModal({
             )}
           </div>
           {!isMandatory && (
-            <button onClick={onClose} aria-label="Tutup">
+            <button
+              type="button"
+              className={isNudged() ? 'close-attention-ring' : undefined}
+              disabled={loading}
+              onClick={onClose}
+              aria-label="Tutup"
+            >
               <Icon name="close" size={18} />
             </button>
           )}
@@ -968,6 +976,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const { isNudged: isCashNudged, triggerNudge: triggerCashNudge } = useCloseButtonNudge();
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [receiptFileName, setReceiptFileName] = useState<string>('');
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -1155,7 +1164,12 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="bo-modal-layer" onClick={onClose}>
+    <div
+      className="bo-modal-layer"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) triggerCashNudge();
+      }}
+    >
       <div
         className="bo-modal"
         role="dialog"
@@ -1171,7 +1185,13 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
       >
         <header className="bo-modal-head">
           <h2>{type === 'CASH_OUT' ? 'Catat Kas Keluar' : 'Catat Kas Masuk'}</h2>
-          <button onClick={onClose} aria-label="Tutup">
+          <button
+            type="button"
+            className={isCashNudged() ? 'close-attention-ring' : undefined}
+            onClick={onClose}
+            disabled={loading}
+            aria-label="Tutup"
+          >
             <Icon name="close" size={18} />
           </button>
         </header>
@@ -1845,6 +1865,7 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const { isNudged: isCloseNudged, triggerNudge: triggerCloseNudge } = useCloseButtonNudge();
 
   const physicalCash = manualPhysicalCash;
 
@@ -1916,7 +1937,12 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
     const isBalanced = closedReconciliation.difference === 0;
     const isOver = closedReconciliation.difference > 0;
     return (
-      <div className="bo-modal-layer" onClick={handleFinishAndLogout}>
+      <div
+        className="bo-modal-layer"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) triggerCloseNudge('recapLogout');
+        }}
+      >
         <div
           className="bo-modal"
           role="dialog"
@@ -1926,7 +1952,12 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
         >
           <header className="bo-modal-head">
             <h2>Rekap Akhir Sif</h2>
-            <button onClick={handleFinishAndLogout} aria-label="Tutup & Keluar">
+            <button
+              type="button"
+              className={isCloseNudged('recapLogout') ? 'close-attention-ring' : undefined}
+              onClick={handleFinishAndLogout}
+              aria-label="Tutup & Keluar"
+            >
               <Icon name="close" size={18} />
             </button>
           </header>
@@ -2054,7 +2085,12 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="bo-modal-layer" onClick={onClose}>
+    <div
+      className="bo-modal-layer"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) triggerCloseNudge('closeShift');
+      }}
+    >
       <div
         className="bo-modal"
         role="dialog"
@@ -2064,7 +2100,13 @@ export function CloseShiftModal({ onClose }: { onClose: () => void }) {
       >
         <header className="bo-modal-head">
           <h2>Tutup Sif Kasir</h2>
-          <button onClick={onClose} aria-label="Tutup">
+          <button
+            type="button"
+            className={isCloseNudged('closeShift') ? 'close-attention-ring' : undefined}
+            onClick={onClose}
+            disabled={loading}
+            aria-label="Tutup"
+          >
             <Icon name="close" size={18} />
           </button>
         </header>

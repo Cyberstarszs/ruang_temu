@@ -50,12 +50,20 @@ interface ReceiptModalProps {
     }>;
     isOffline?: boolean;
     notes?: string | null;
+    ticketSubtitle?: string;
   };
+  checkerOnly?: boolean;
+  zIndex?: number;
   onClose: () => void;
 }
 
-export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
-  const [activeTab, setActiveTab] = useState<'CUSTOMER' | 'BAR' | 'KITCHEN'>('CUSTOMER');
+export function ReceiptModal({ orderData, checkerOnly = false, zIndex, onClose }: ReceiptModalProps) {
+  const [activeTab, setActiveTab] = useState<'CUSTOMER' | 'BAR' | 'KITCHEN'>(() => {
+    if (checkerOnly) {
+      return orderData.items.some((i) => i.printTarget === 'BAR_PRINTER') ? 'BAR' : 'KITCHEN';
+    }
+    return 'CUSTOMER';
+  });
   const [storeSettings, setStoreSettings] = useState<Partial<StoreSettings> | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -104,7 +112,7 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
   };
 
   return (
-    <div className="bo-modal-layer" onClick={onClose}>
+    <div className="bo-modal-layer" style={zIndex ? { zIndex } : undefined} onClick={onClose}>
       <div
         className="bo-modal"
         role="dialog"
@@ -113,7 +121,11 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <header className="bo-modal-head">
-          <h2>Struk #{orderData.orderNumber}</h2>
+          <h2>
+            {checkerOnly
+              ? `Tiket Bar & Dapur · ${orderData.orderNumber}`
+              : `Struk #${orderData.orderNumber}`}
+          </h2>
           <button onClick={onClose} aria-label="Tutup">
             <Icon name="close" size={18} />
           </button>
@@ -160,14 +172,16 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
 
         {/* Tab switchers */}
         <div className="pos-type-tabs" style={{ margin: '12px 20px 0' }}>
-          <button
-            type="button"
-            className={activeTab === 'CUSTOMER' ? 'active' : ''}
-            onClick={() => setActiveTab('CUSTOMER')}
-          >
-            <Icon name="receipt" size={16} />
-            <span>Struk Pelanggan</span>
-          </button>
+          {!checkerOnly && (
+            <button
+              type="button"
+              className={activeTab === 'CUSTOMER' ? 'active' : ''}
+              onClick={() => setActiveTab('CUSTOMER')}
+            >
+              <Icon name="receipt" size={16} />
+              <span>Struk Pelanggan</span>
+            </button>
+          )}
           {barItems.length > 0 && (
             <button
               type="button"
@@ -432,6 +446,11 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
               <>
                 <div style={{ textAlign: 'center', marginBottom: '12px', borderBottom: '2px solid #111', paddingBottom: '6px' }}>
                   <b style={{ fontSize: '15px' }}>CHECKER: BAR KOPI</b>
+                  {orderData.ticketSubtitle && (
+                    <div style={{ fontSize: '11px', fontWeight: 800, marginTop: '2px', color: '#92400e' }}>
+                      [ {orderData.ticketSubtitle} ]
+                    </div>
+                  )}
                   {orderData.isOffline && (
                     <div style={{ fontSize: '10px', fontWeight: 700, marginTop: '2px' }}>
                       [ OFFLINE - TERSIMPAN LOKAL ]
@@ -439,6 +458,7 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
                   )}
                   <div style={{ fontSize: '11px', marginTop: '4px' }}>
                     {orderData.tableNumber ? `MEJA: ${orderData.tableNumber}` : 'TAKEAWAY'}
+                    {orderData.customerName ? ` · ${orderData.customerName}` : ''}
                   </div>
                   <div style={{ fontSize: '10px', color: '#555' }}>
                     {orderData.orderNumber} · {formatDateTime(orderData.createdAt || new Date().toISOString())}
@@ -467,6 +487,11 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
               <>
                 <div style={{ textAlign: 'center', marginBottom: '12px', borderBottom: '2px solid #111', paddingBottom: '6px' }}>
                   <b style={{ fontSize: '15px' }}>CHECKER: DAPUR MAKANAN</b>
+                  {orderData.ticketSubtitle && (
+                    <div style={{ fontSize: '11px', fontWeight: 800, marginTop: '2px', color: '#92400e' }}>
+                      [ {orderData.ticketSubtitle} ]
+                    </div>
+                  )}
                   {orderData.isOffline && (
                     <div style={{ fontSize: '10px', fontWeight: 700, marginTop: '2px' }}>
                       [ OFFLINE - TERSIMPAN LOKAL ]
@@ -474,6 +499,7 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
                   )}
                   <div style={{ fontSize: '11px', marginTop: '4px' }}>
                     {orderData.tableNumber ? `MEJA: ${orderData.tableNumber}` : 'TAKEAWAY'}
+                    {orderData.customerName ? ` · ${orderData.customerName}` : ''}
                   </div>
                   <div style={{ fontSize: '10px', color: '#555' }}>
                     {orderData.orderNumber} · {formatDateTime(orderData.createdAt || new Date().toISOString())}
@@ -520,7 +546,7 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
           </button>
           <button type="button" className="bo-primary" onClick={onClose}>
             <Icon name="check" size={16} />
-            Pesanan Baru Selesai
+            {checkerOnly ? 'Selesai' : 'Pesanan Baru Selesai'}
           </button>
         </footer>
       </div>
