@@ -24,7 +24,7 @@ export default function PosGroupLayout({ children }: { children: React.ReactNode
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          minHeight: '100vh',
+          minHeight: '100dvh',
           background: '#1c2826',
           color: '#ffffff',
           fontFamily: "'Plus Jakarta Sans', var(--font-jakarta), sans-serif",
@@ -56,7 +56,7 @@ export default function PosGroupLayout({ children }: { children: React.ReactNode
   }
 
   return (
-    <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
+    <div style={{ width: '100%', height: '100dvh', overflow: 'hidden' }}>
       {children}
     </div>
   );

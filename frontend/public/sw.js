@@ -5,7 +5,7 @@
  * saat router Wi-Fi lokal atau koneksi internet kafe terputus.
  */
 
-const CACHE_NAME = 'ruang-temu-pos-v2';
+const CACHE_NAME = 'ruang-temu-pos-v3';
 const IMAGE_CACHE_NAME = 'ruang-temu-images-v1';
 const STATIC_ASSETS = [
   '/',
@@ -13,8 +13,8 @@ const STATIC_ASSETS = [
   '/manifest.json',
   '/brand/ruang-temu-navbar.png',
   '/favicon.png',
-  '/favicon.svg',
-  '/icons.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -49,16 +49,29 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Jangan tangani API requests di service worker (ditangani oleh IndexedDB queue di application layer)
-  if (url.pathname.startsWith('/api/') || url.port === '5000') {
+  // Jangan tangani API, socket, atau RSC request di service worker
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/socket.io/') ||
+    url.pathname.startsWith('/_next/webpack-hmr') ||
+    url.port === '5000' ||
+    url.searchParams.has('_rsc') ||
+    event.request.headers.get('rsc') === '1'
+  ) {
     return;
   }
 
-  // 1. Image Caching Strategy (Cache First, Network Fallback + Opaque Response Support)
+  // Jangan intercept request lintas-origin non-gambar (misal api.ruangtemu.cc)
   const isImage =
     event.request.destination === 'image' ||
     url.hostname.includes('unsplash.com') ||
     url.pathname.match(/\.(png|jpg|jpeg|webp|svg|gif)$/i);
+
+  if (url.origin !== self.location.origin && !isImage) {
+    return;
+  }
+
+  // 1. Image Caching Strategy (Cache First, Network Fallback + Opaque Response Support)
 
   if (isImage) {
     event.respondWith(
@@ -104,9 +117,9 @@ self.addEventListener('fetch', (event) => {
           if (cachedResponse) {
             return cachedResponse;
           }
-          // Jika route navigasi HTML offline, fallback ke cached root / pos
+          // Jika route navigasi HTML offline, fallback ke cached /pos atau /
           if (event.request.mode === 'navigate') {
-            return caches.match('/pos') || caches.match('/');
+            return caches.match('/pos').then((posRes) => posRes || caches.match('/'));
           }
           return new Response('Offline - Ruang Temu POS', {
             status: 503,
