@@ -162,7 +162,7 @@ export function AdminPromosView() {
         );
       }
     } catch (err: any) {
-      alert(err.message || 'Gagal mengubah status promo.');
+      showToast(err.message || 'Gagal mengubah status promo.', 'error');
     }
   };
 
@@ -224,6 +224,11 @@ export function AdminPromosView() {
 
     if (discountType === 'PERCENT' && val > 100) {
       setModalError('Diskon persentase tidak boleh melebihi 100%.');
+      return;
+    }
+
+    if (!startDate || !endDate) {
+      setModalError('Tanggal mulai dan tanggal berakhir promo wajib diisi.');
       return;
     }
 

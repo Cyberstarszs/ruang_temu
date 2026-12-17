@@ -3,22 +3,28 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import {
   OfflineOrderRecord,
-  getPendingOfflineCount,
-  syncAllOfflineOrders,
+  OfflineShiftOpRecord,
   getAllOfflineOrders,
+  getAllOfflineShiftOps,
+  syncAllOfflineActions,
   retryOfflineOrder,
   removePromoAndRetryOfflineOrder,
   deleteOfflineOrder,
+  getLastSnapshotTimestamp,
 } from '@/lib/offlineQueue';
 import { api, resolveApiOrigin } from '@/lib/api';
 
 interface OfflineSyncContextType {
   isOnline: boolean;
   pendingOfflineCount: number;
+  pendingOrderCount: number;
+  pendingShiftOpCount: number;
   failedCount: number;
   offlineOrders: OfflineOrderRecord[];
+  offlineShiftOps: OfflineShiftOpRecord[];
   isSyncing: boolean;
   lastSyncTime: Date | null;
+  lastSnapshotTime: string | null;
   triggerSync: () => Promise<{ syncedCount: number; failedCount: number }>;
   refreshPendingCount: () => Promise<number>;
   refreshOrders: () => Promise<void>;
@@ -32,30 +38,55 @@ const OfflineSyncContext = createContext<OfflineSyncContextType | undefined>(und
 export function OfflineSyncProvider({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState<boolean>(true);
   const [pendingOfflineCount, setPendingOfflineCount] = useState<number>(0);
+  const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
+  const [pendingShiftOpCount, setPendingShiftOpCount] = useState<number>(0);
   const [failedCount, setFailedCount] = useState<number>(0);
   const [offlineOrders, setOfflineOrders] = useState<OfflineOrderRecord[]>([]);
+  const [offlineShiftOps, setOfflineShiftOps] = useState<OfflineShiftOpRecord[]>([]);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<Date | null>(null);
+  const [lastSnapshotTime, setLastSnapshotTime] = useState<string | null>(null);
+
   const isSyncingRef = useRef<boolean>(false);
+  const isOnlineRef = useRef<boolean>(true);
 
   const refreshOrders = useCallback(async (): Promise<void> => {
     try {
-      const orders = await getAllOfflineOrders();
+      const [orders, shiftOps] = await Promise.all([
+        getAllOfflineOrders(),
+        getAllOfflineShiftOps(),
+      ]);
       setOfflineOrders(orders);
-      const pending = orders.filter((o) => o.status === 'PENDING' || o.status === 'FAILED');
-      setPendingOfflineCount(pending.length);
-      setFailedCount(orders.filter((o) => o.status === 'FAILED').length);
+      setOfflineShiftOps(shiftOps);
+
+      const pendingOrders = orders.filter((o) => o.status === 'PENDING' || o.status === 'FAILED');
+      const pendingOps = shiftOps.filter((o) => o.status === 'PENDING' || o.status === 'FAILED');
+
+      setPendingOrderCount(pendingOrders.length);
+      setPendingShiftOpCount(pendingOps.length);
+      setPendingOfflineCount(pendingOrders.length + pendingOps.length);
+      setFailedCount(
+        orders.filter((o) => o.status === 'FAILED').length +
+          shiftOps.filter((o) => o.status === 'FAILED').length
+      );
+      setLastSnapshotTime(getLastSnapshotTimestamp());
     } catch {
       setOfflineOrders([]);
+      setOfflineShiftOps([]);
     }
   }, []);
 
   const refreshPendingCount = useCallback(async (): Promise<number> => {
     try {
-      const count = await getPendingOfflineCount();
-      setPendingOfflineCount(count);
       await refreshOrders();
-      return count;
+      const [orders, ops] = await Promise.all([
+        getAllOfflineOrders(),
+        getAllOfflineShiftOps(),
+      ]);
+      return (
+        orders.filter((o) => o.status === 'PENDING' || o.status === 'FAILED').length +
+        ops.filter((o) => o.status === 'PENDING' || o.status === 'FAILED').length
+      );
     } catch {
       return 0;
     }
@@ -70,12 +101,22 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
       isSyncingRef.current = true;
       setIsSyncing(true);
 
-      const result = await syncAllOfflineOrders(async (payload) => {
-        return await api.orders.checkoutDirect(payload);
-      });
+      const result = await syncAllOfflineActions(
+        (payload) => api.orders.checkoutDirect(payload),
+        {
+          openShiftApi: (payload) => api.shifts.open(payload),
+          recordCashMovementApi: (payload) => api.shifts.recordMovement(payload),
+          closeShiftApi: (payload) => api.shifts.close(payload),
+          getCurrentShiftApi: () => api.shifts.getCurrent(),
+        }
+      );
 
       await refreshOrders();
       setLastSyncTime(new Date());
+
+      if (result.syncedCount > 0 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('ruang-temu:sync-completed', { detail: result }));
+      }
 
       return {
         syncedCount: result.syncedCount,
@@ -93,12 +134,18 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
   const retryOrder = useCallback(async (id: string) => {
     const res = await retryOfflineOrder(id, (payload) => api.orders.checkoutDirect(payload));
     await refreshOrders();
+    if (res.success && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ruang-temu:sync-completed', { detail: { syncedCount: 1 } }));
+    }
     return res;
   }, [refreshOrders]);
 
   const removePromoAndRetry = useCallback(async (id: string) => {
     const res = await removePromoAndRetryOfflineOrder(id, (payload) => api.orders.checkoutDirect(payload));
     await refreshOrders();
+    if (res.success && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ruang-temu:sync-completed', { detail: { syncedCount: 1 } }));
+    }
     return res;
   }, [refreshOrders]);
 
@@ -107,12 +154,12 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
     await refreshOrders();
   }, [refreshOrders]);
 
-  // Initial check & Listeners
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Register Service Worker for offline PWA app-shell caching
-    if ('serviceWorker' in navigator) {
+    // Register Service Worker hanya pada web origin (bukan Android WebView bundled asset handler)
+    const isBundledApk = window.location.hostname === 'appassets.androidplatform.net';
+    if ('serviceWorker' in navigator && !isBundledApk) {
       navigator.serviceWorker
         .register('/sw.js')
         .then((reg) => {
@@ -123,69 +170,91 @@ export function OfflineSyncProvider({ children }: { children: React.ReactNode })
         });
     }
 
-    setIsOnline(navigator.onLine);
-    refreshPendingCount();
-
-    const handleOnline = () => {
-      setIsOnline(true);
-      // Auto background-sync when connection is restored!
-      setTimeout(() => {
-        triggerSync();
-      }, 1000);
+    const updateOnlineState = (nextOnline: boolean) => {
+      const prev = isOnlineRef.current;
+      isOnlineRef.current = nextOnline;
+      setIsOnline(nextOnline);
+      if (!prev && nextOnline) {
+        setTimeout(() => {
+          void triggerSync();
+        }, 700);
+      }
     };
 
-    const handleOffline = () => {
-      setIsOnline(false);
+    updateOnlineState(navigator.onLine);
+    void refreshPendingCount();
+
+    const handleOnline = () => updateOnlineState(true);
+    const handleOffline = () => updateOnlineState(false);
+
+    const handleServerStatusEvent = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (typeof detail?.online === 'boolean') {
+        updateOnlineState(detail.online);
+      }
+    };
+
+    const handleQueueUpdated = () => {
+      void refreshOrders();
     };
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    window.addEventListener('ruang-temu:server-status', handleServerStatusEvent);
+    window.addEventListener('ruang-temu:offline-queue-updated', handleQueueUpdated);
 
-    // Heartbeat ping every 20 seconds to confirm actual connectivity to backend (same-origin via proxy/tunnel)
-    const interval = setInterval(async () => {
+    const checkHealthHeartbeat = async () => {
       try {
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 4000);
-        const healthUrl = `${resolveApiOrigin()}/health`;
+        const timeoutId = setTimeout(() => controller.abort(), 4500);
+        const origin = resolveApiOrigin();
+        const healthUrl = origin ? `${origin}/health` : '/health';
         const res = await fetch(healthUrl, {
           method: 'GET',
           signal: controller.signal,
+          cache: 'no-store',
         });
         clearTimeout(timeoutId);
 
         if (res.ok) {
-          if (!isOnline) {
-            setIsOnline(true);
-            triggerSync();
-          }
+          updateOnlineState(true);
         } else {
-          setIsOnline(false);
+          updateOnlineState(false);
         }
       } catch {
-        // Network timeout / connection refused
-        setIsOnline(false);
+        updateOnlineState(false);
       }
+      void refreshOrders();
+    };
 
-      // Selalu perbarui hitungan antrean
-      refreshPendingCount();
-    }, 20000);
+    // Immediate startup health verification + periodic 15s heartbeat
+    void checkHealthHeartbeat();
+    const interval = setInterval(() => {
+      void checkHealthHeartbeat();
+    }, 15000);
 
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('ruang-temu:server-status', handleServerStatusEvent);
+      window.removeEventListener('ruang-temu:offline-queue-updated', handleQueueUpdated);
       clearInterval(interval);
     };
-  }, [triggerSync, refreshPendingCount, isOnline]);
+  }, [triggerSync, refreshPendingCount, refreshOrders]);
 
   return (
     <OfflineSyncContext.Provider
       value={{
         isOnline,
         pendingOfflineCount,
+        pendingOrderCount,
+        pendingShiftOpCount,
         failedCount,
         offlineOrders,
+        offlineShiftOps,
         isSyncing,
         lastSyncTime,
+        lastSnapshotTime,
         triggerSync,
         refreshPendingCount,
         refreshOrders,

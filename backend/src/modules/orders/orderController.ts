@@ -1,5 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { orderService } from './orderService';
+
+const pageNumber = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().nonnegative());
+const orderListQuery = z.object({
+  status: z.enum(['PENDING_PAYMENT_AT_CASHIER', 'PAID', 'CANCELLED', 'EXPIRED']).optional(),
+  limit: pageNumber.optional(),
+  offset: pageNumber.optional(),
+});
 
 // 1. DIRECT CHECKOUT AT POS (PAY-FIRST)
 export async function checkoutDirect(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -40,14 +48,17 @@ export async function voidOrder(req: Request, res: Response, next: NextFunction)
 // 5. GET ORDERS
 export async function getOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { date, from, to, status, limit, offset } = req.query;
+    const { date, from, to } = req.query;
+    const filters = orderListQuery.safeParse(req.query);
+    if (!filters.success) {
+      res.status(400).json({ success: false, message: 'Status, limit, atau offset transaksi tidak valid.' });
+      return;
+    }
     const result = await orderService.getOrdersWithMeta({
       date: date as string,
       from: from as string,
       to: to as string,
-      status: status as string,
-      limit: limit ? Number(limit) : undefined,
-      offset: offset ? Number(offset) : undefined,
+      ...filters.data,
     });
     res.json({
       success: true,

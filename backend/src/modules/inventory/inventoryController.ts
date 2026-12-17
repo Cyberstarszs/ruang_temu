@@ -193,6 +193,26 @@ export async function createIngredient(req: Request, res: Response, next: NextFu
       return;
     }
 
+    if (!['gram', 'ml', 'pcs'].includes(String(usage_unit))) {
+      res.status(400).json({ success: false, message: 'Satuan pakai harus gram, ml, atau pcs.' });
+      return;
+    }
+
+    const convNum = conversion_rate !== undefined && conversion_rate !== '' ? Number(conversion_rate) : 1000;
+    const stockNum = stock_actual !== undefined && stock_actual !== '' ? Number(stock_actual) : 0;
+    const safeNum = safe_stock !== undefined && safe_stock !== '' ? Number(safe_stock) : 0;
+    const costNum = unit_cost !== undefined && unit_cost !== '' ? Number(unit_cost) : 0;
+
+    if (
+      !Number.isFinite(convNum) || convNum <= 0 ||
+      !Number.isFinite(stockNum) || stockNum < 0 ||
+      !Number.isFinite(safeNum) || safeNum < 0 ||
+      !Number.isFinite(costNum) || costNum < 0
+    ) {
+      res.status(400).json({ success: false, message: 'Nilai rasio konversi harus > 0 serta stok, batas aman, dan harga pokok tidak boleh negatif.' });
+      return;
+    }
+
     const result = await pool.query(`
       INSERT INTO ingredients (code, name, usage_unit, purchase_unit, conversion_rate, stock_actual, safe_stock, unit_cost)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -202,10 +222,10 @@ export async function createIngredient(req: Request, res: Response, next: NextFu
       name.trim(),
       usage_unit,
       purchase_unit.trim(),
-      conversion_rate ? Number(conversion_rate) : 1000,
-      stock_actual !== undefined ? Number(stock_actual) : 0,
-      safe_stock !== undefined ? Number(safe_stock) : 0,
-      unit_cost !== undefined ? Number(unit_cost) : 0,
+      convNum,
+      stockNum,
+      safeNum,
+      costNum,
     ]);
 
     res.status(201).json({

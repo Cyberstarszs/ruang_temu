@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState } from 'react';
 import { Product, CartCustomization } from '@/types';
+import { getProductOptions } from '@/lib/productOptions';
 import { rupiah } from '@/lib/utils';
 import { X, Check } from 'lucide-react';
 
@@ -16,53 +17,30 @@ export function ProductCustomizationModal({
   onClose,
   onConfirm,
 }: ProductCustomizationModalProps) {
-  const dbVariants = useMemo(() => product.variants || [], [product.variants]);
-  const hasDbVariants = dbVariants.length > 0;
-
-  const initialVariantId = useMemo(() => {
-    if (!hasDbVariants) return '';
-    return dbVariants.find((v) => !v.is_auto_sold_out)?.id || dbVariants[0]?.id || '';
-  }, [dbVariants, hasDbVariants]);
-
+  const options = getProductOptions(product);
+  const defaultOption = options.find((option) => !option.soldOut) ?? options[0];
   const [quantity, setQuantity] = useState(1);
-  const [selectedVariantId, setSelectedVariantId] = useState<string>(initialVariantId);
-  const [fallbackSize, setFallbackSize] = useState<'Reguler' | 'Besar'>('Reguler');
+  const [selectedVariantId, setSelectedVariantId] = useState(defaultOption.id);
   const [notes, setNotes] = useState('');
 
-  const activeVariant = useMemo(() => {
-    if (!hasDbVariants) return null;
-    return dbVariants.find((v) => v.id === selectedVariantId) || dbVariants[0] || null;
-  }, [dbVariants, hasDbVariants, selectedVariantId]);
-
-  const isSelectedSoldOut = Boolean(activeVariant?.is_auto_sold_out);
-
-  const finalUnitPrice = hasDbVariants
-    ? Number(activeVariant?.price ?? product.price)
-    : product.price + (fallbackSize === 'Besar' ? 8000 : 0);
-
-  const grandTotal = finalUnitPrice * quantity;
+  const activeOption = options.find((option) => option.id === selectedVariantId) ?? defaultOption;
+  const isSelectedSoldOut = activeOption.soldOut;
+  const grandTotal = activeOption.price * quantity;
 
   const handleAdd = () => {
     if (isSelectedSoldOut) return;
 
-    const customization: CartCustomization = hasDbVariants && activeVariant
-      ? {
-          variantId: activeVariant.id,
-          variantName: activeVariant.name,
-          variantPrice: Number(activeVariant.price),
-          size: activeVariant.name,
-          unitPriceAdjustment: 0,
-          notes: notes.trim() || undefined,
-          selectedOptions: [activeVariant.name],
-        }
-      : {
-          size: fallbackSize,
-          unitPriceAdjustment: fallbackSize === 'Besar' ? 8000 : 0,
-          notes: notes.trim() || undefined,
-          selectedOptions: [
-            fallbackSize === 'Besar' ? 'Ukuran Besar (+Rp 8.000)' : 'Ukuran Reguler',
-          ],
-        };
+    const customization: CartCustomization = {
+      size: activeOption.name,
+      unitPriceAdjustment: 0,
+      selectedOptions: [],
+      notes: notes.trim() || undefined,
+      ...(activeOption.id !== null && {
+        variantId: activeOption.id,
+        variantName: activeOption.name,
+        variantPrice: activeOption.price,
+      }),
+    };
 
     onConfirm(product, quantity, customization);
     onClose();
@@ -123,7 +101,7 @@ export function ProductCustomizationModal({
                 color: '#57695b',
               }}
             >
-              {rupiah(finalUnitPrice)}
+              {rupiah(activeOption.price)}
             </span>
           </div>
 
@@ -170,7 +148,7 @@ export function ProductCustomizationModal({
               }}
             >
               <span style={{ fontSize: '12px', color: '#374151', fontWeight: 700 }}>
-                {hasDbVariants ? 'Pilih Varian / Porsi' : 'Ukuran Gelas'}
+                Pilih Varian / Porsi
               </span>
               <span
                 style={{
@@ -183,111 +161,71 @@ export function ProductCustomizationModal({
               </span>
             </div>
 
-            {hasDbVariants ? (
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-                  gap: '8px',
-                }}
-              >
-                {dbVariants.map((v) => {
-                  const active = activeVariant?.id === v.id;
-                  const soldOut = Boolean(v.is_auto_sold_out);
-                  return (
-                    <button
-                      key={v.id}
-                      type="button"
-                      disabled={soldOut}
-                      onClick={() => setSelectedVariantId(v.id)}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        border: active ? '1.5px solid #57695b' : '1px solid #e2e4dc',
-                        backgroundColor: soldOut
-                          ? '#f5f5f5'
-                          : active
-                          ? '#f3f7f4'
-                          : '#ffffff',
-                        color: soldOut ? '#9ca3af' : active ? '#2b3b2e' : '#1c2826',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        cursor: soldOut ? 'not-allowed' : 'pointer',
-                        textAlign: 'left',
-                        opacity: soldOut ? 0.65 : 1,
-                        transition: 'all 0.12s ease',
-                      }}
-                    >
-                      <div style={{ minWidth: 0 }}>
-                        <div
-                          style={{
-                            fontSize: '12.5px',
-                            fontWeight: active ? 700 : 600,
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {v.name}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: '11.5px',
-                            color: soldOut ? '#b91c1c' : active ? '#57695b' : '#64746b',
-                            fontWeight: 600,
-                            marginTop: '1px',
-                          }}
-                        >
-                          {soldOut ? 'Bahan Habis' : rupiah(v.price)}
-                        </div>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+                gap: '8px',
+              }}
+            >
+              {options.map((v) => {
+                const active = activeOption.id === v.id;
+                const soldOut = v.soldOut;
+                return (
+                  <button
+                    key={v.id ?? 'base'}
+                    type="button"
+                    disabled={soldOut}
+                    aria-pressed={active}
+                    onClick={() => setSelectedVariantId(v.id)}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: active ? '1.5px solid #57695b' : '1px solid #e2e4dc',
+                      backgroundColor: soldOut
+                        ? '#f5f5f5'
+                        : active
+                        ? '#f3f7f4'
+                        : '#ffffff',
+                      color: soldOut ? '#9ca3af' : active ? '#2b3b2e' : '#1c2826',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      cursor: soldOut ? 'not-allowed' : 'pointer',
+                      textAlign: 'left',
+                      opacity: soldOut ? 0.65 : 1,
+                      transition: 'all 0.12s ease',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: '12.5px',
+                          fontWeight: active ? 700 : 600,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {v.name}
                       </div>
-                      {active && !soldOut && <Check size={15} color="#57695b" />}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                {(['Reguler', 'Besar'] as const).map((s) => {
-                  const active = fallbackSize === s;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setFallbackSize(s)}
-                      style={{
-                        padding: '10px 12px',
-                        borderRadius: '8px',
-                        border: active ? '1.5px solid #57695b' : '1px solid #e2e4dc',
-                        backgroundColor: active ? '#f3f7f4' : '#ffffff',
-                        color: active ? '#2b3b2e' : '#1c2826',
-                        fontWeight: active ? 700 : 600,
-                        fontSize: '12.5px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                      }}
-                    >
-                      <div>
-                        <span style={{ display: 'block' }}>
-                          {s === 'Reguler' ? 'Reguler (12oz)' : 'Besar (16oz)'}
-                        </span>
-                        {s === 'Besar' && (
-                          <small style={{ fontSize: '11px', color: active ? '#57695b' : '#71717a', fontWeight: 600 }}>
-                            +Rp 8.000
-                          </small>
-                        )}
+                      <div
+                        style={{
+                          fontSize: '11.5px',
+                          color: soldOut ? '#b91c1c' : active ? '#57695b' : '#64746b',
+                          fontWeight: 600,
+                          marginTop: '1px',
+                        }}
+                      >
+                        {soldOut ? 'Bahan Habis' : rupiah(v.price)}
                       </div>
-                      {active && <Check size={15} color="#57695b" />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+                    </div>
+                    {active && !soldOut && <Check size={15} color="#57695b" />}
+                  </button>
+                );
+              })}
+            </div>
           </section>
 
           {/* Catatan Khusus */}

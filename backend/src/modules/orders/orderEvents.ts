@@ -29,6 +29,7 @@ export interface OrderPaidEvent {
   items: PreparedOrderItem[];
   payments: any[];
   notes?: string | null;
+  suppressPrint?: boolean;
 }
 
 export interface OrderVoidedEvent {

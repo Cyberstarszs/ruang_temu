@@ -1,8 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
 import { pool } from '../../config/database';
+import { saveValidatedBase64Image } from '../../utils/imageUpload';
 
 const DEFAULT_MIN_FACE_MATCH_PCT = 78;
 const DEFAULT_MAX_GPS_ACCURACY_METERS = 100;
@@ -22,15 +20,21 @@ function normalizeIp(raw: string | undefined | null): string {
 }
 
 export function extractClientIp(req: Request): string {
-  const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return normalizeIp(first);
-  } else if (Array.isArray(xff) && xff.length > 0 && xff[0]) {
-    const first = String(xff[0]).split(',')[0]?.trim();
-    if (first) return normalizeIp(first);
+  const peerIp = normalizeIp(req.socket?.remoteAddress || req.ip || '');
+  const isTrustedLocalProxy = peerIp === '127.0.0.1' || peerIp === '::1';
+
+  // Only trust X-Forwarded-For when the direct socket peer is a local reverse proxy
+  if (isTrustedLocalProxy) {
+    const xff = req.headers['x-forwarded-for'];
+    if (typeof xff === 'string' && xff.trim()) {
+      const first = xff.split(',')[0]?.trim();
+      if (first) return normalizeIp(first);
+    } else if (Array.isArray(xff) && xff.length > 0 && xff[0]) {
+      const first = String(xff[0]).split(',')[0]?.trim();
+      if (first) return normalizeIp(first);
+    }
   }
-  return normalizeIp(req.ip || req.socket?.remoteAddress || '');
+  return peerIp;
 }
 
 function ipv4ToInt(ip: string): number | null {
@@ -133,22 +137,15 @@ function parseDescriptor(raw: any): number[] | null {
   return arr;
 }
 
-function saveAttendancePhoto(base64Str: string | undefined, prefix: string): string | null {
+async function saveAttendancePhoto(base64Str: string | undefined, prefix: string): Promise<string | null> {
   if (!base64Str || typeof base64Str !== 'string') return null;
-  const matches = base64Str.trim().match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
-  if (!matches) return null;
-  const ext = matches[1].toLowerCase() === 'jpeg' ? 'jpg' : matches[1].toLowerCase();
-  const buffer = Buffer.from(matches[2], 'base64');
-  if (buffer.length > 5 * 1024 * 1024) {
-    throw { statusCode: 400, message: 'Ukuran foto presensi maksimal 5MB.' };
-  }
-  const dir = path.resolve(__dirname, '../../../uploads/attendances');
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
-  }
-  const filename = `${prefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(dir, filename), buffer);
-  return `/uploads/attendances/${filename}`;
+  const saved = await saveValidatedBase64Image({
+    dataUrl: base64Str,
+    targetSubdir: 'attendances',
+    prefix,
+    allowGif: false,
+  });
+  return saved.url;
 }
 
 async function getAttendanceConfig() {
@@ -347,7 +344,12 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
     const { workDate, hour, minute } = getJakartaNowParts();
 
     const existing = await pool.query(
-      `SELECT * FROM employee_attendances WHERE user_id = $1 AND work_date = $2::date`,
+      `SELECT *
+       FROM employee_attendances
+       WHERE user_id = $1
+         AND (work_date = $2::date OR (clock_out IS NULL AND clock_in >= NOW() - INTERVAL '20 hours'))
+       ORDER BY (clock_out IS NULL) DESC, clock_in DESC
+       LIMIT 1`,
       [userId, workDate]
     );
 
@@ -362,7 +364,7 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
 
     const config = await getAttendanceConfig();
     const verified = await verifyUserFaceAndGps(userId, req, config);
-    const photoUrl = saveAttendancePhoto(photoBase64, `in_${userId}`);
+    const photoUrl = await saveAttendancePhoto(photoBase64, `in_${userId}`);
     if (!photoUrl) {
       res.status(400).json({ success: false, message: 'Foto wajah kamera wajib diambil saat absen masuk.' });
       return;
@@ -440,7 +442,12 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
     const { workDate } = getJakartaNowParts();
 
     const existing = await pool.query(
-      `SELECT * FROM employee_attendances WHERE user_id = $1 AND work_date = $2::date`,
+      `SELECT *
+       FROM employee_attendances
+       WHERE user_id = $1
+         AND (work_date = $2::date OR (clock_out IS NULL AND clock_in >= NOW() - INTERVAL '20 hours'))
+       ORDER BY (clock_out IS NULL) DESC, clock_in DESC
+       LIMIT 1`,
       [userId, workDate]
     );
 
@@ -463,7 +470,7 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
 
     const config = await getAttendanceConfig();
     const verified = await verifyUserFaceAndGps(userId, req, config);
-    const photoUrl = saveAttendancePhoto(photoBase64, `out_${userId}`);
+    const photoUrl = await saveAttendancePhoto(photoBase64, `out_${userId}`);
     if (!photoUrl) {
       res.status(400).json({ success: false, message: 'Foto wajah kamera wajib diambil saat absen pulang.' });
       return;
@@ -538,7 +545,12 @@ export async function getTodayStatus(req: Request, res: Response, next: NextFunc
 
     const [todayRes, userRes, historyRes, config] = await Promise.all([
       pool.query(
-        `SELECT * FROM employee_attendances WHERE user_id = $1 AND work_date = $2::date`,
+        `SELECT *
+         FROM employee_attendances
+         WHERE user_id = $1
+           AND (work_date = $2::date OR (clock_out IS NULL AND clock_in >= NOW() - INTERVAL '20 hours'))
+         ORDER BY (clock_out IS NULL) DESC, clock_in DESC
+         LIMIT 1`,
         [userId, workDate]
       ),
       pool.query(

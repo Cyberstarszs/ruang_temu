@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { pool } from '../../config/database';
 import { extractClientIp } from '../attendance/attendanceController';
+import { DEFAULT_QRIS_STATIC, toDynamicQris } from '../../utils/qrisEngine';
 
 export const VALID_PRINTER_DISPATCH_MODES = [
   'RELAY_AGENT',
@@ -48,6 +49,10 @@ function parseWebhookUrl(val: unknown): string | null | undefined {
   }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('URL Webhook printer harus diawali http:// atau https://.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host.startsWith('169.254.') || host === 'metadata.google.internal') {
+    throw new Error('URL Webhook printer tidak boleh mengarah ke alamat metadata internal.');
   }
   return trimmed;
 }
@@ -161,6 +166,10 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       kitchen_printer_port,
       print_webhook_url,
       regenerate_agent_token,
+      qris_static_string,
+      qris_allowed_apps,
+      qris_use_unique_code,
+      regenerate_qris_secret,
     } = req.body;
     const userId = req.user?.id;
 
@@ -169,6 +178,23 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         success: false,
         message: `Mode pengiriman printer harus salah satu dari: ${VALID_PRINTER_DISPATCH_MODES.join(', ')}.`,
       });
+      return;
+    }
+
+    if (tax_rate !== undefined && (!Number.isFinite(Number(tax_rate)) || Number(tax_rate) < 0 || Number(tax_rate) > 100)) {
+      res.status(400).json({ success: false, message: 'Tarif pajak harus antara 0% sampai 100%.' });
+      return;
+    }
+    if (service_charge_rate !== undefined && (!Number.isFinite(Number(service_charge_rate)) || Number(service_charge_rate) < 0 || Number(service_charge_rate) > 100)) {
+      res.status(400).json({ success: false, message: 'Service charge harus antara 0% sampai 100%.' });
+      return;
+    }
+    if (rounding_rule !== undefined && ![1, 100, 500, 1000].includes(Number(rounding_rule))) {
+      res.status(400).json({ success: false, message: 'Aturan pembulatan harus 1, 100, 500, atau 1000.' });
+      return;
+    }
+    if (paper_size !== undefined && !['58mm', '80mm'].includes(String(paper_size))) {
+      res.status(400).json({ success: false, message: 'Ukuran kertas struk harus 58mm atau 80mm.' });
       return;
     }
 
@@ -223,6 +249,23 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
 
     const validMode = isValidPrinterMode(printer_dispatch_mode) ? printer_dispatch_mode : undefined;
     const nextAgentToken = regenerate_agent_token ? crypto.randomBytes(24).toString('hex') : undefined;
+    const nextQrisSecret = regenerate_qris_secret ? crypto.randomBytes(20).toString('hex') : undefined;
+
+    let validatedQrisStatic: string | undefined;
+    if (qris_static_string !== undefined) {
+      const cleaned = typeof qris_static_string === 'string' ? qris_static_string.trim() : '';
+      if (cleaned) {
+        try {
+          toDynamicQris(cleaned, 1000);
+          validatedQrisStatic = cleaned;
+        } catch (qrisErr: any) {
+          res.status(400).json({ success: false, message: qrisErr.message || 'String QRIS Statis tidak valid.' });
+          return;
+        }
+      } else {
+        validatedQrisStatic = DEFAULT_QRIS_STATIC;
+      }
+    }
 
     // Check if exists
     let existing = await pool.query(`SELECT id, print_webhook_url FROM store_settings LIMIT 1`);
@@ -325,8 +368,12 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
             kitchen_printer_port = COALESCE($33, kitchen_printer_port),
             print_webhook_url = $34,
             print_agent_token = COALESCE($35, print_agent_token),
+            qris_static_string = COALESCE($36, qris_static_string),
+            qris_allowed_apps = COALESCE($37, qris_allowed_apps),
+            qris_use_unique_code = COALESCE($38, qris_use_unique_code),
+            qris_notify_secret = COALESCE($39, qris_notify_secret),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $36
+        WHERE id = $40
         RETURNING *
       `, [
         store_name,
@@ -364,15 +411,23 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         parsedKitchenPort,
         effectiveWebhookUrl,
         nextAgentToken,
+        validatedQrisStatic,
+        typeof qris_allowed_apps === 'string' && qris_allowed_apps.trim() ? qris_allowed_apps.trim() : undefined,
+        qris_use_unique_code !== undefined ? Boolean(qris_use_unique_code) : undefined,
+        nextQrisSecret,
         existing.rows[0].id,
       ]);
     }
 
-    // Log audit
+    // Log audit (redact sensitive credentials such as wifi_password)
+    const sanitizedAuditBody = { ...req.body };
+    if ('wifi_password' in sanitizedAuditBody) {
+      sanitizedAuditBody.wifi_password = '[REDACTED]';
+    }
     await pool.query(`
       INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
       VALUES ($1, 'UPDATE_SETTINGS', 'store_settings', $2, $3)
-    `, [userId, result.rows[0].id, JSON.stringify(req.body)]);
+    `, [userId, result.rows[0].id, JSON.stringify(sanitizedAuditBody)]);
 
     res.json({
       success: true,

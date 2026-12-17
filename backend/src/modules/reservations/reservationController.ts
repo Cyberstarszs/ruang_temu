@@ -1,5 +1,4 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 import { pool } from '../../config/database';
 
 export async function getReservations(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -37,6 +36,10 @@ export async function createReservation(req: Request, res: Response, next: NextF
       res.status(400).json({ success: false, message: 'Format waktu reservasi tidak valid.' });
       return;
     }
+    if (resvDate.getTime() < Date.now() - 5 * 60 * 1000) {
+      res.status(400).json({ success: false, message: 'Waktu reservasi tidak boleh berada di masa lampau.' });
+      return;
+    }
 
     // Verify table exists
     const tableRes = await pool.query(`SELECT id, table_number FROM dining_tables WHERE id = $1`, [tableId]);
@@ -58,19 +61,8 @@ export async function createReservation(req: Request, res: Response, next: NextF
       return;
     }
 
-    // Security Guard: Public guests cannot self-declare down payments without staff confirmation
-    let isStaff = false;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      try {
-        const token = authHeader.split(' ')[1];
-        const secret = process.env.JWT_SECRET || 'ruang_temu_production_key_38f2b8491e0a84e27f';
-        const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] }) as any;
-        if (decoded?.id) isStaff = true;
-      } catch {
-        isStaff = false;
-      }
-    }
+    // Security Guard: Only active Owner/Cashier (verified via optionalAuth) may declare down payments
+    const isStaff = Boolean(req.user && ['OWNER', 'CASHIER'].includes(req.user.role));
 
     const verifiedDp = isStaff ? Math.max(0, Number(downPaymentAmount) || 0) : 0;
     const guests = Math.max(1, Math.min(50, Number(guestCount) || 2));

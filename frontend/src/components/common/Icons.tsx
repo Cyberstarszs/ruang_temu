@@ -95,6 +95,7 @@ const iconMap: Record<string, LucideIcon> = {
   rotateCcw: RotateCcw,
   search: Search,
   send: Send,
+  settings: Settings,
   shoppingBag: ShoppingBag,
   split: Split,
   star: Star,

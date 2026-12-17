@@ -17,6 +17,15 @@ declare global {
   }
 }
 
+export function getJwtSecret(): string {
+  const envSecret = (process.env.JWT_SECRET || '').trim();
+  if (envSecret) return envSecret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET wajib dikonfigurasi pada environment produksi.');
+  }
+  return 'ruang_temu_dev_only_jwt_secret_change_in_prod';
+}
+
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -26,7 +35,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const token = authHeader.split(' ')[1];
   try {
-    const secret = process.env.JWT_SECRET || 'ruang_temu_production_key_38f2b8491e0a84e27f';
+    const secret = getJwtSecret();
     const decoded = jwt.verify(token, secret, {
       algorithms: ['HS256'],
     }) as AuthUser;
@@ -63,7 +72,7 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
   }
   const token = authHeader.split(' ')[1];
   try {
-    const secret = process.env.JWT_SECRET || 'ruang_temu_production_key_38f2b8491e0a84e27f';
+    const secret = getJwtSecret();
     const decoded = jwt.verify(token, secret, {
       algorithms: ['HS256'],
     }) as AuthUser;

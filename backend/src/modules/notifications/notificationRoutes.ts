@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { getNotifications } from './notificationController';
-import { requireAuth } from '../../middlewares/auth';
+import { requireAuth, requireRoles } from '../../middlewares/auth';
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 router.get('/', getNotifications);
 
 export default router;

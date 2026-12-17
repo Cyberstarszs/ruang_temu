@@ -12,8 +12,8 @@ import { requireAuth, requireRoles } from '../../middlewares/auth';
 
 const router = Router();
 
-router.get('/', getPromos);
-router.post('/validate', validatePromo);
+router.get('/', requireAuth, requireRoles('OWNER', 'CASHIER'), getPromos);
+router.post('/validate', requireAuth, requireRoles('OWNER', 'CASHIER'), validatePromo);
 
 // Owner routes
 router.get('/admin', requireAuth, requireRoles('OWNER'), getAllPromosForAdmin);

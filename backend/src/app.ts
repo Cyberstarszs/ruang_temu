@@ -22,6 +22,7 @@ import purchasingRoutes from './modules/purchasing/purchasingRoutes';
 import attendanceRoutes from './modules/attendance/attendanceRoutes';
 import settingsRoutes from './modules/settings/settingsRoutes';
 import notificationRoutes from './modules/notifications/notificationRoutes';
+import qrisRoutes from './modules/qris/qrisRoutes';
 
 export function createApp(): Application {
   const app = express();
@@ -41,6 +42,13 @@ export function createApp(): Application {
   const allowedOrigins = [
     'http://localhost:3003',
     'http://127.0.0.1:3003',
+    'https://ruangtemu.cc',
+    'https://www.ruangtemu.cc',
+    'https://appassets.androidplatform.net',
+    'http://appassets.androidplatform.net',
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
     ...envOrigins,
   ];
 
@@ -97,6 +105,7 @@ export function createApp(): Application {
   app.use('/api/v1/attendance', attendanceRoutes);
   app.use('/api/v1/settings', settingsRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
+  app.use('/api/v1/qris', qrisRoutes);
 
   // Global Error Handler
   app.use(errorHandler);

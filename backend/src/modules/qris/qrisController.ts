@@ -1,0 +1,388 @@
+import { Request, Response, NextFunction } from 'express';
+import { pool } from '../../config/database';
+import { emitToClients, safeTokenEqual } from '../../services/websocketService';
+import {
+  DEFAULT_QRIS_STATIC,
+  extractMerchantNameFromQris,
+  parseBankNotification,
+  toDynamicQris,
+} from '../../utils/qrisEngine';
+
+const inFlightAmounts = new Set<number>();
+
+async function getQrisConfig() {
+  const res = await pool.query(
+    `SELECT qris_static_string, qris_notify_secret, qris_allowed_apps, qris_use_unique_code
+     FROM store_settings
+     LIMIT 1`
+  );
+  const row = res.rows[0] || {};
+  const staticStr = (row.qris_static_string || '').trim() || DEFAULT_QRIS_STATIC;
+  return {
+    staticString: staticStr.startsWith('000201') ? staticStr : DEFAULT_QRIS_STATIC,
+    notifySecret: (row.qris_notify_secret || process.env.QRIS_NOTIFY_SECRET || '').trim(),
+    allowedApps: (row.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris').trim(),
+    useUniqueCode: row.qris_use_unique_code !== false,
+  };
+}
+
+async function allocateUniqueAmount(baseAmount: number): Promise<{ uniqueCode: number; totalAmount: number }> {
+  const rounded = Math.max(1, Math.round(baseAmount));
+
+  const activeRes = await pool.query(`
+    SELECT DISTINCT ROUND(total_amount)::int AS amt
+    FROM qris_payment_intents
+    WHERE (status = 'PENDING' AND expires_at > NOW())
+       OR (created_at >= NOW() - INTERVAL '60 minutes' AND status IN ('PENDING', 'PAID'))
+  `);
+  const activeSet = new Set<number>(activeRes.rows.map((r) => Number(r.amt)));
+
+  const offset = Math.floor(Math.random() * 99);
+  for (let i = 1; i <= 99; i++) {
+    const code = ((i + offset - 1) % 99) + 1;
+    const candidate = rounded + code;
+    if (!activeSet.has(candidate) && !inFlightAmounts.has(candidate)) {
+      inFlightAmounts.add(candidate);
+      setTimeout(() => inFlightAmounts.delete(candidate), 60000);
+      return { uniqueCode: code, totalAmount: candidate };
+    }
+  }
+
+  for (let i = 100; i <= 299; i++) {
+    const candidate = rounded + i;
+    if (!activeSet.has(candidate) && !inFlightAmounts.has(candidate)) {
+      inFlightAmounts.add(candidate);
+      setTimeout(() => inFlightAmounts.delete(candidate), 60000);
+      return { uniqueCode: i, totalAmount: candidate };
+    }
+  }
+
+  const fallbackCode = Math.floor(Math.random() * 499) + 1;
+  return { uniqueCode: fallbackCode, totalAmount: rounded + fallbackCode };
+}
+
+export async function createQrisIntent(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const userId = req.user?.id || null;
+    const rawAmount = Number(req.body?.amount);
+    const shiftId = typeof req.body?.shiftId === 'string' && req.body.shiftId.trim() ? req.body.shiftId.trim() : null;
+
+    if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+      res.status(400).json({ success: false, message: 'Nominal tagihan QRIS harus lebih dari 0.' });
+      return;
+    }
+
+    const cfg = await getQrisConfig();
+    const baseAmount = Math.round(rawAmount);
+
+    // Expire stale pending intents first
+    await pool.query(
+      `UPDATE qris_payment_intents SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at <= NOW()`
+    );
+
+    const { uniqueCode, totalAmount } = cfg.useUniqueCode
+      ? await allocateUniqueAmount(baseAmount)
+      : { uniqueCode: 0, totalAmount: baseAmount };
+
+    const qrString = toDynamicQris(cfg.staticString, totalAmount);
+    const merchantName = extractMerchantNameFromQris(cfg.staticString);
+
+    const insertRes = await pool.query(
+      `INSERT INTO qris_payment_intents (
+         shift_id, cashier_id, base_amount, unique_code, total_amount, qr_string, status, expires_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', NOW() + INTERVAL '10 minutes')
+       RETURNING *`,
+      [shiftId, userId, baseAmount, uniqueCode, totalAmount, qrString]
+    );
+
+    const row = insertRes.rows[0];
+    res.status(201).json({
+      success: true,
+      data: {
+        id: row.id,
+        baseAmount: Number(row.base_amount),
+        uniqueCode: Number(row.unique_code),
+        totalAmount: Number(row.total_amount),
+        qrString: row.qr_string,
+        merchantName,
+        status: row.status,
+        expiresAt: row.expires_at,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getQrisIntentStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = req.params;
+    const result = await pool.query(`SELECT * FROM qris_payment_intents WHERE id = $1`, [id]);
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'Tagihan QRIS tidak ditemukan.' });
+      return;
+    }
+
+    let row = result.rows[0];
+    if (row.status === 'PENDING' && new Date(row.expires_at).getTime() <= Date.now()) {
+      const upd = await pool.query(
+        `UPDATE qris_payment_intents SET status = 'EXPIRED' WHERE id = $1 AND status = 'PENDING' RETURNING *`,
+        [id]
+      );
+      if (upd.rows.length > 0) row = upd.rows[0];
+    }
+
+    res.json({
+      success: true,
+      data: {
+        id: row.id,
+        baseAmount: Number(row.base_amount),
+        uniqueCode: Number(row.unique_code),
+        totalAmount: Number(row.total_amount),
+        status: row.status,
+        matchedApp: row.matched_app || null,
+        matchedAt: row.matched_at || null,
+        expiresAt: row.expires_at,
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function cancelQrisIntent(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = req.params;
+    await pool.query(
+      `UPDATE qris_payment_intents SET status = 'CANCELLED' WHERE id = $1 AND status = 'PENDING'`,
+      [id]
+    );
+    res.json({ success: true, message: 'Tagihan QRIS dibatalkan.' });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getQrisLogs(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const resLogs = await pool.query(
+      `SELECT * FROM qris_notification_logs ORDER BY created_at DESC LIMIT 30`
+    );
+    res.json({ success: true, data: resLogs.rows });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function processIncomingNotification(opts: {
+  appSource: string;
+  rawText: string;
+  explicitAmount?: unknown;
+  allowedApps: string;
+}) {
+  const { appSource, rawText, explicitAmount, allowedApps } = opts;
+
+  const parsed = parseBankNotification({
+    appSource,
+    rawText,
+    explicitAmount,
+    allowedAppsCsv: allowedApps,
+  });
+
+  if (parsed.ignored || !parsed.amount) {
+    await pool.query(
+      `INSERT INTO qris_notification_logs (app_source, raw_text, parsed_amount, status, reason)
+       VALUES ($1, $2, NULL, 'IGNORED', $3)`,
+      [appSource || null, rawText.slice(0, 500), parsed.reason || 'Diabaikan']
+    );
+    return {
+      success: true,
+      matched: false,
+      ignored: true,
+      reason: parsed.reason,
+    };
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const matchRes = await client.query(
+      `SELECT *
+       FROM qris_payment_intents
+       WHERE status = 'PENDING'
+         AND expires_at > NOW()
+         AND ROUND(total_amount) = $1
+       ORDER BY created_at DESC
+       LIMIT 1
+       FOR UPDATE`,
+      [parsed.amount]
+    );
+
+    if (matchRes.rows.length === 0) {
+      await client.query(
+        `INSERT INTO qris_notification_logs (app_source, raw_text, parsed_amount, status, reason)
+         VALUES ($1, $2, $3, 'UNMATCHED', $4)`,
+        [
+          appSource || null,
+          rawText.slice(0, 500),
+          parsed.amount,
+          `Tidak ada tagihan QRIS PENDING senilai Rp ${parsed.amount.toLocaleString('id-ID')}.`,
+        ]
+      );
+      await client.query('COMMIT');
+      return {
+        success: true,
+        matched: false,
+        amount: parsed.amount,
+        message: `Nominal Rp ${parsed.amount.toLocaleString('id-ID')} dicatat, tetapi belum ada tagihan QRIS aktif yang cocok.`,
+      };
+    }
+
+    const intent = matchRes.rows[0];
+    const updRes = await client.query(
+      `UPDATE qris_payment_intents
+       SET status = 'PAID',
+           matched_app = $1,
+           matched_notification_text = $2,
+           matched_at = NOW()
+       WHERE id = $3
+       RETURNING *`,
+      [appSource || 'Bank/QRIS', rawText.slice(0, 500), intent.id]
+    );
+    const updated = updRes.rows[0];
+
+    await client.query(
+      `INSERT INTO qris_notification_logs (app_source, raw_text, parsed_amount, matched_intent_id, status, reason)
+       VALUES ($1, $2, $3, $4, 'MATCHED', $5)`,
+      [
+        appSource || null,
+        rawText.slice(0, 500),
+        parsed.amount,
+        updated.id,
+        `Cocok dengan tagihan Rp ${Number(updated.total_amount).toLocaleString('id-ID')}.`,
+      ]
+    );
+
+    await client.query('COMMIT');
+
+    emitToClients('qris:paid', {
+      intentId: updated.id,
+      baseAmount: Number(updated.base_amount),
+      uniqueCode: Number(updated.unique_code),
+      totalAmount: Number(updated.total_amount),
+      matchedApp: updated.matched_app,
+      matchedAt: updated.matched_at,
+    });
+
+    return {
+      success: true,
+      matched: true,
+      intentId: updated.id,
+      amount: parsed.amount,
+      message: `Pembayaran QRIS Rp ${parsed.amount.toLocaleString('id-ID')} berhasil dikonfirmasi otomatis!`,
+    };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export async function receiveBankNotification(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const cfg = await getQrisConfig();
+    const providedSecret =
+      req.header('x-qris-secret') ||
+      (typeof req.body?.secret === 'string' ? req.body.secret : '') ||
+      (typeof req.query?.secret === 'string' ? req.query.secret : '');
+
+    if (!safeTokenEqual(providedSecret, cfg.notifySecret)) {
+      res.status(401).json({ success: false, message: 'Unauthorized: Secret key notifikasi QRIS tidak valid.' });
+      return;
+    }
+
+    const body = req.body || {};
+    const q = req.query || {};
+
+    const appSource = String(
+      body.app || body.appName || body.packageName || body.pkg || q.app || q.packageName || ''
+    ).trim();
+    const title = String(body.title || body.not_title || q.title || q.not_title || '').trim();
+    const textBody = String(
+      body.text ||
+        body.message ||
+        body.content ||
+        body.not_text ||
+        body.notification ||
+        body.not_body ||
+        body.body ||
+        q.text ||
+        q.message ||
+        q.content ||
+        q.not_text ||
+        q.body ||
+        ''
+    ).trim();
+    const rawText = [title, textBody].filter(Boolean).join(' ').trim();
+    const explicitAmount = body.amount ?? q.amount;
+
+    const lowerTrim = rawText.toLowerCase();
+    if (body.test === true || body.ping === true || q.test === 'true' || q.ping === 'true' || lowerTrim === 'test' || lowerTrim === 'ping') {
+      await pool.query(
+        `INSERT INTO qris_notification_logs (app_source, raw_text, status, reason)
+         VALUES ($1, $2, 'PING', 'Tes koneksi listener notifikasi HP kasir berhasil.')`,
+        [appSource || 'MacroDroid', rawText || 'PING']
+      );
+      res.json({
+        success: true,
+        status: 'connected',
+        message: 'Koneksi Notifikasi Bank HP Kasir ke Ruang Temu POS berhasil terhubung!',
+      });
+      return;
+    }
+
+    if (!rawText && (explicitAmount === undefined || explicitAmount === null || explicitAmount === '')) {
+      res.json({ success: true, matched: false, message: 'Payload diterima, namun teks notifikasi kosong.' });
+      return;
+    }
+
+    const result = await processIncomingNotification({
+      appSource,
+      rawText: rawText || `Nominal ${explicitAmount}`,
+      explicitAmount,
+      allowedApps: cfg.allowedApps,
+    });
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function simulateBankNotification(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const cfg = await getQrisConfig();
+    const appSource = String(req.body?.appSource || 'BCA Merchant').trim();
+    const rawText = String(req.body?.rawText || '').trim();
+    const explicitAmount = req.body?.amount;
+
+    if (!rawText && !explicitAmount) {
+      res.status(400).json({ success: false, message: 'Teks notifikasi atau nominal simulasi wajib diisi.' });
+      return;
+    }
+
+    const result = await processIncomingNotification({
+      appSource,
+      rawText: rawText || `Pembayaran QRIS masuk sebesar Rp ${Number(explicitAmount).toLocaleString('id-ID')}`,
+      explicitAmount,
+      allowedApps: cfg.allowedApps,
+    });
+
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+}

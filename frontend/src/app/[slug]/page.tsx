@@ -1,7 +1,9 @@
-'use client';
+import { notFound } from 'next/navigation';
 
-import HomePage from '../page';
+export function generateStaticParams() {
+  return [{ slug: '_offline-404' }];
+}
 
 export default function DynamicPage() {
-  return <HomePage />;
+  notFound();
 }

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
+import { api, resolveApiOrigin } from '@/lib/api';
 import { buildTestTicketEscPos, sendToRawBt } from '@/lib/rawbt';
 import { PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
 import {
@@ -25,13 +25,18 @@ import {
   Wifi,
   Copy,
   RefreshCw,
+  QrCode,
+  BellRing,
 } from 'lucide-react';
+
+const DEFAULT_JASHUB_QRIS_STATIC =
+  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C';
 
 export function AdminSettingsView() {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<'PROFILE' | 'CASHIER' | 'PRINTERS' | 'ATTENDANCE'>('PROFILE');
+  const [activeTab, setActiveTab] = useState<'PROFILE' | 'CASHIER' | 'PRINTERS' | 'ATTENDANCE' | 'QRIS'>('PROFILE');
   const [previewStation, setPreviewStation] = useState<'CASHIER' | 'BAR' | 'KITCHEN'>('CASHIER');
 
   // Form Fields: Profil
@@ -80,6 +85,18 @@ export function AdminSettingsView() {
   const [attendanceMaxGpsAccuracy, setAttendanceMaxGpsAccuracy] = useState('100');
   const [detectedNetwork, setDetectedNetwork] = useState<{ clientIp: string; suggestedSubnet: string } | null>(null);
   const [isGettingGps, setIsGettingGps] = useState(false);
+
+  // Form Fields: QRIS Dinamis & Notifikasi Bank HP Kasir
+  const [qrisStaticString, setQrisStaticString] = useState(DEFAULT_JASHUB_QRIS_STATIC);
+  const [qrisAllowedApps, setQrisAllowedApps] = useState('dana,bca,merchant,mybca,brimo,livin,bni,qris');
+  const [qrisUseUniqueCode, setQrisUseUniqueCode] = useState(true);
+  const [qrisNotifySecret, setQrisNotifySecret] = useState('');
+  const [qrisLogs, setQrisLogs] = useState<any[]>([]);
+  const [isLoadingQrisLogs, setIsLoadingQrisLogs] = useState(false);
+  const [simApp, setSimApp] = useState('BCA Merchant');
+  const [simAmount, setSimAmount] = useState('');
+  const [simText, setSimText] = useState('');
+  const [isSimulatingQris, setIsSimulatingQris] = useState(false);
 
   // Feedback Toast
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -159,6 +176,16 @@ export function AdminSettingsView() {
             ? String(d.attendance_max_gps_accuracy_meters)
             : '100'
         );
+        setQrisStaticString((d.qris_static_string || '').trim() || DEFAULT_JASHUB_QRIS_STATIC);
+        setQrisAllowedApps(d.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris');
+        setQrisUseUniqueCode(d.qris_use_unique_code !== false);
+        setQrisNotifySecret(d.qris_notify_secret || '');
+        api.qris
+          .getLogs()
+          .then((lr) => {
+            if (lr?.success && Array.isArray(lr.data)) setQrisLogs(lr.data);
+          })
+          .catch(() => {});
         if (res.meta) {
           setDetectedNetwork(res.meta);
         }
@@ -215,6 +242,9 @@ export function AdminSettingsView() {
         attendance_allowed_ips: attendanceAllowedIps.trim() || '192.168.0.,192.168.1.,127.0.0.1,::1',
         attendance_min_face_match_pct: Math.min(95, Math.max(60, Number(attendanceMinFaceMatchPct) || 78)),
         attendance_max_gps_accuracy_meters: Math.min(1000, Math.max(10, Number(attendanceMaxGpsAccuracy) || 100)),
+        qris_static_string: qrisStaticString.trim() || DEFAULT_JASHUB_QRIS_STATIC,
+        qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
+        qris_use_unique_code: qrisUseUniqueCode,
       };
 
       const res = await api.settings.update(payload);
@@ -482,6 +512,7 @@ export function AdminSettingsView() {
                 { id: 'CASHIER', label: 'Kasir & Struk', icon: Receipt },
                 { id: 'PRINTERS', label: 'Stasion Printer', icon: Printer },
                 { id: 'ATTENDANCE', label: 'Absensi & GPS', icon: MapPin },
+                { id: 'QRIS', label: 'QRIS Bank', icon: QrCode },
               ] as const
             ).map((t) => {
               const isSelected = activeTab === t.id;
@@ -1479,11 +1510,303 @@ export function AdminSettingsView() {
                 </div>
               </div>
             )}
+
+            {/* TAB 5: QRIS DINAMIS & NOTIFIKASI BANK MITRA */}
+            {activeTab === 'QRIS' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ background: '#f4f7f4', border: '1px solid #d7e2d8', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#2e4733' }}>
+                  <strong>QRIS Statis ke Dinamis (EMVCo CRC16):</strong> Sistem otomatis menyisipkan nominal tagihan + kode unik anti-bentrok ke string QRIS di bawah. Saat ini memakai bawaan <strong>Jashub pay</strong> — Anda dapat langsung menggantinya dengan string QRIS kafe atau BCA Merchant Anda kapan saja.
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '4px' }}>
+                    <label style={{ fontSize: '11.5px', fontWeight: 600, color: '#374151' }}>
+                      String QRIS Statis EMVCo (diawali 000201...)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setQrisStaticString(DEFAULT_JASHUB_QRIS_STATIC)}
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        color: '#57695b',
+                        background: 'transparent',
+                        border: 'none',
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                      }}
+                    >
+                      Reset ke Default Jashub
+                    </button>
+                  </div>
+                  <textarea
+                    rows={3}
+                    value={qrisStaticString}
+                    onChange={(e) => setQrisStaticString(e.target.value)}
+                    placeholder="000201..."
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      fontSize: '11.5px',
+                      fontFamily: 'monospace',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #e2e4dc',
+                    background: '#fbfbf9',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#1c2826' }}>
+                      Gunakan Kode Unik Anti-Bentrok (+Rp 1 s.d. +Rp 99)
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64746b' }}>
+                      Menjamin notifikasi bank selalu cocok akurat meski ada 2 pelanggan membayar bersamaan
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={qrisUseUniqueCode}
+                    onChange={(e) => setQrisUseUniqueCode(e.target.checked)}
+                  />
+                </label>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                    Kata Kunci Bank / Aplikasi Mitra Diizinkan (pisahkan koma)
+                  </label>
+                  <input
+                    type="text"
+                    value={qrisAllowedApps}
+                    onChange={(e) => setQrisAllowedApps(e.target.value)}
+                    placeholder="dana,bca,merchant,mybca,brimo,livin,bni,qris"
+                    style={{
+                      width: '100%',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #d1d5db',
+                      fontSize: '12px',
+                      fontFamily: 'monospace',
+                      outline: 'none',
+                    }}
+                  />
+                  <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '4px' }}>
+                    Hanya notifikasi dari aplikasi bank/merchant di atas pada HP kasir yang diproses. Chat WhatsApp / SMS biasa otomatis diabaikan.
+                  </span>
+                </div>
+
+                <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#1c2826' }}>
+                      Endpoint Webhook Listener (MacroDroid HP Kasir)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const r = await api.settings.update({ regenerate_qris_secret: true });
+                          if (r.success && r.data?.qris_notify_secret) {
+                            setQrisNotifySecret(r.data.qris_notify_secret);
+                            showToast('Secret key notifikasi QRIS baru berhasil dibuat.');
+                          }
+                        } catch (err: any) {
+                          showToast(err.message || 'Gagal membuat ulang secret key.', 'error');
+                        }
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '4px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid #d1d5db',
+                        background: '#ffffff',
+                        fontSize: '11px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <RefreshCw size={11} />
+                      Reset Secret
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <code style={{ flex: 1, fontSize: '11px', background: '#ffffff', padding: '6px 8px', borderRadius: '6px', border: '1px solid #e5e7eb', overflowX: 'auto' }}>
+                      {resolveApiOrigin()
+                        ? `${resolveApiOrigin()}/api/v1/qris/notify`
+                        : typeof window !== 'undefined'
+                        ? `${window.location.origin}/api/v1/qris/notify`
+                        : '/api/v1/qris/notify'}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const origin = resolveApiOrigin() || (typeof window !== 'undefined' ? window.location.origin : '');
+                        const url = `${origin}/api/v1/qris/notify`;
+                        navigator.clipboard?.writeText(url);
+                        showToast('URL Webhook QRIS disalin.');
+                      }}
+                      style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}
+                      title="Salin URL"
+                    >
+                      <Copy size={12} />
+                    </button>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                    <code style={{ flex: 1, fontSize: '11px', background: '#ffffff', padding: '6px 8px', borderRadius: '6px', border: '1px solid #e5e7eb', overflowX: 'auto' }}>
+                      Header x-qris-secret: {qrisNotifySecret || '(tersimpan otomatis)'}
+                    </code>
+                    {qrisNotifySecret && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(qrisNotifySecret);
+                          showToast('Secret Key disalin.');
+                        }}
+                        style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}
+                        title="Salin Secret"
+                      >
+                        <Copy size={12} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </form>
         </div>
 
-        {/* RIGHT COLUMN: INTERACTIVE PRINT PREVIEWS OR ATTENDANCE SUMMARY */}
-        {activeTab === 'ATTENDANCE' ? (
+        {/* RIGHT COLUMN: INTERACTIVE PRINT PREVIEWS OR ATTENDANCE / QRIS SUMMARY */}
+        {activeTab === 'QRIS' ? (
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              border: '1px solid #e7e8e3',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ padding: '14px 18px', borderBottom: '1px solid #e7e8e3', display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: '#fbfbf9' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <BellRing size={16} color="#57695b" />
+                <strong style={{ fontSize: '13px', color: '#1c2826' }}>Uji &amp; Log Notifikasi Bank HP Kasir</strong>
+              </div>
+              <button
+                type="button"
+                onClick={async () => {
+                  setIsLoadingQrisLogs(true);
+                  try {
+                    const lr = await api.qris.getLogs();
+                    if (lr?.success) setQrisLogs(lr.data || []);
+                  } finally {
+                    setIsLoadingQrisLogs(false);
+                  }
+                }}
+                style={{ fontSize: '11.5px', fontWeight: 600, color: '#57695b', background: 'transparent', border: 'none', cursor: 'pointer' }}
+              >
+                {isLoadingQrisLogs ? 'Memuat...' : 'Segarkan'}
+              </button>
+            </div>
+            <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <input
+                  type="text"
+                  value={simApp}
+                  onChange={(e) => setSimApp(e.target.value)}
+                  placeholder="Bank"
+                  style={{ padding: '7px 9px', borderRadius: '7px', border: '1px solid #d1d5db', fontSize: '12px' }}
+                />
+                <input
+                  type="number"
+                  value={simAmount}
+                  onChange={(e) => setSimAmount(e.target.value)}
+                  placeholder="Nominal"
+                  style={{ padding: '7px 9px', borderRadius: '7px', border: '1px solid #d1d5db', fontSize: '12px' }}
+                />
+              </div>
+              <input
+                type="text"
+                value={simText}
+                onChange={(e) => setSimText(e.target.value)}
+                placeholder="Teks notifikasi"
+                style={{ padding: '7px 9px', borderRadius: '7px', border: '1px solid #d1d5db', fontSize: '12px' }}
+              />
+              <button
+                type="button"
+                disabled={isSimulatingQris}
+                onClick={async () => {
+                  setIsSimulatingQris(true);
+                  try {
+                    const r = await api.qris.simulate({
+                      appSource: simApp,
+                      amount: simAmount ? Number(simAmount) : undefined,
+                      rawText: simText.trim() || undefined,
+                    });
+                    showToast(r.message || r.reason || 'Simulasi terkirim.');
+                    const lr = await api.qris.getLogs();
+                    if (lr?.success) setQrisLogs(lr.data || []);
+                  } catch (err: any) {
+                    showToast(err.message || 'Gagal simulasi.', 'error');
+                  } finally {
+                    setIsSimulatingQris(false);
+                  }
+                }}
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: '#57695b',
+                  color: '#ffffff',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                {isSimulatingQris ? 'Mengirim...' : 'Simulasi Notifikasi Bank Masuk'}
+              </button>
+
+              <div style={{ borderTop: '1px solid #e7e8e3', paddingTop: '10px', maxHeight: '260px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {qrisLogs.length === 0 ? (
+                  <div style={{ fontSize: '12px', color: '#71717a', textAlign: 'center', padding: '16px' }}>
+                    Belum ada log notifikasi masuk.
+                  </div>
+                ) : (
+                  qrisLogs.map((log) => (
+                    <div key={log.id} style={{ padding: '8px 10px', borderRadius: '8px', background: '#fbfbf9', border: '1px solid #efeee8', fontSize: '11.5px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '2px' }}>
+                        <strong style={{ color: '#1c2826' }}>{log.app_source || 'Listener'}</strong>
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            color: log.status === 'MATCHED' ? '#15803d' : log.status === 'IGNORED' ? '#71717a' : '#b45309',
+                          }}
+                        >
+                          {log.status}
+                        </span>
+                      </div>
+                      <div style={{ color: '#4b5563' }}>{log.raw_text}</div>
+                      {log.reason && <div style={{ color: '#64748b', fontSize: '10.5px', marginTop: '2px' }}>{log.reason}</div>}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        ) : activeTab === 'ATTENDANCE' ? (
           <div
             style={{
               background: '#ffffff',

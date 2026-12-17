@@ -2,16 +2,17 @@ import { io, Socket } from 'socket.io-client';
 import { resolveApiOrigin } from '@/lib/api';
 
 let socket: Socket | null = null;
+let connectedUrl: string | null = null;
 
-/** Resolve Socket.IO endpoint: uses NEXT_PUBLIC_SOCKET_URL, NEXT_PUBLIC_API_URL origin, local :5000 in HTTP dev, or same-origin HTTPS in production/tunnel. */
+/** Resolve Socket.IO endpoint: uses runtime Android/VPS server URL, NEXT_PUBLIC_SOCKET_URL, NEXT_PUBLIC_API_URL origin, local :5000 in HTTP dev, or same-origin HTTPS in production/tunnel. */
 export function resolveSocketUrl(): string {
-  const configuredSocket = (process.env.NEXT_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
-  if (configuredSocket) {
-    return configuredSocket;
-  }
   const apiOrigin = resolveApiOrigin();
   if (apiOrigin) {
     return apiOrigin;
+  }
+  const configuredSocket = (process.env.NEXT_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
+  if (configuredSocket) {
+    return configuredSocket;
   }
   if (typeof window !== 'undefined') {
     const isLocalHttp =
@@ -23,11 +24,19 @@ export function resolveSocketUrl(): string {
 }
 
 export function getSocket(): Socket {
+  const targetUrl = resolveSocketUrl();
+  if (socket && connectedUrl !== targetUrl) {
+    try {
+      socket.disconnect();
+    } catch {}
+    socket = null;
+  }
   if (!socket && typeof window !== 'undefined') {
-    socket = io(resolveSocketUrl(), {
+    connectedUrl = targetUrl;
+    socket = io(targetUrl, {
       transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-      reconnectionDelay: 2000,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 2500,
     });
 
     socket.on('connect', () => {

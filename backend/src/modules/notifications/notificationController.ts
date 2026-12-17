@@ -27,7 +27,7 @@ export async function getNotifications(req: Request, res: Response, next: NextFu
       SELECT r.id, r.customer_name, r.phone_number, r.guest_count, r.reservation_time, r.status, dt.table_number
       FROM reservations r
       LEFT JOIN dining_tables dt ON r.table_id = dt.id
-      WHERE DATE(r.reservation_time) = CURRENT_DATE AND r.status = 'CONFIRMED'
+      WHERE DATE(r.reservation_time AT TIME ZONE 'Asia/Jakarta') = (NOW() AT TIME ZONE 'Asia/Jakarta')::date AND r.status = 'CONFIRMED'
       ORDER BY r.reservation_time ASC
     `);
 

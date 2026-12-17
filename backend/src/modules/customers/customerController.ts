@@ -235,13 +235,21 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
       : 'CLASSIC';
     const points = Math.max(0, parseInt(loyaltyPoints, 10) || 0);
 
+    const existing = await pool.query(
+      `SELECT id, name FROM customers WHERE phone_number = $1`,
+      [cleanPhone]
+    );
+    if (existing.rows.length > 0) {
+      res.status(409).json({
+        success: false,
+        message: `Nomor telepon ${cleanPhone} sudah terdaftar atas nama "${existing.rows[0].name}".`,
+      });
+      return;
+    }
+
     const result = await pool.query(
       `INSERT INTO customers (name, phone_number, tier, loyalty_points)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (phone_number) 
-       DO UPDATE SET 
-         name = EXCLUDED.name,
-         tier = CASE WHEN EXCLUDED.tier <> 'CLASSIC' THEN EXCLUDED.tier ELSE customers.tier END
        RETURNING *`,
       [name.trim(), cleanPhone, validTier, points]
     );

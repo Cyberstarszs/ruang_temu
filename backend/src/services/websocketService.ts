@@ -1,7 +1,9 @@
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import { Server as SocketIOServer } from 'socket.io';
 import { Server as HttpServer } from 'http';
 import { pool } from '../config/database';
+import { getJwtSecret } from '../middlewares/auth';
 
 export interface ConnectedSocketAgent {
   socketId: string;
@@ -64,14 +66,20 @@ export function initializeWebSocket(httpServer: HttpServer, frontendUrl: string)
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
-  const corsOrigin =
-    configuredOrigins.length === 0
-      ? '*'
-      : [
-          'http://localhost:3003',
-          'http://127.0.0.1:3003',
-          ...configuredOrigins,
-        ];
+  const defaultOrigins = [
+    'http://localhost:3003',
+    'http://127.0.0.1:3003',
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'https://ruangtemu.cc',
+    'https://www.ruangtemu.cc',
+    'https://appassets.androidplatform.net',
+    'http://appassets.androidplatform.net',
+    'https://localhost',
+    'http://localhost',
+    'capacitor://localhost',
+  ];
+  const corsOrigin = Array.from(new Set([...defaultOrigins, ...configuredOrigins]));
 
   io = new SocketIOServer(httpServer, {
     cors: {
@@ -139,7 +147,28 @@ export function initializeWebSocket(httpServer: HttpServer, frontendUrl: string)
       return;
     }
 
+    const authToken = typeof socket.handshake.auth?.token === 'string'
+      ? socket.handshake.auth.token
+      : '';
+
+    if (!authToken) {
+      socket.disconnect(true);
+      return;
+    }
+
+    try {
+      const decoded = jwt.verify(authToken, getJwtSecret(), { algorithms: ['HS256'] }) as any;
+      if (!decoded?.id || !['OWNER', 'CASHIER'].includes(decoded.role)) {
+        socket.disconnect(true);
+        return;
+      }
+    } catch {
+      socket.disconnect(true);
+      return;
+    }
+
     socket.on('join_room', (room: string) => {
+      if (typeof room !== 'string' || room === 'print_agents') return;
       socket.join(room);
     });
 

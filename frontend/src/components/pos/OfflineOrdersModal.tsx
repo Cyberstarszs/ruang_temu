@@ -13,6 +13,7 @@ export function OfflineOrdersModal({ onClose }: OfflineOrdersModalProps) {
   const {
     isOnline,
     offlineOrders,
+    offlineShiftOps,
     isSyncing,
     pendingOfflineCount,
     failedCount,
@@ -21,6 +22,8 @@ export function OfflineOrdersModal({ onClose }: OfflineOrdersModalProps) {
     removePromoAndRetry,
     deleteOrder,
   } = useOfflineSync();
+
+  const pendingShiftOpsList = offlineShiftOps.filter((op) => op.status !== 'SYNCED');
 
   const [loadingId, setLoadingId] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -85,7 +88,7 @@ export function OfflineOrdersModal({ onClose }: OfflineOrdersModalProps) {
         {/* Header */}
         <header className="bo-modal-head">
           <div>
-            <h2>Antrean Offline ({offlineOrders.length})</h2>
+            <h2>Antrean Offline ({offlineOrders.length + pendingShiftOpsList.length})</h2>
             <p>
               Status: <b style={{ color: isOnline ? '#15803d' : '#b91c1c' }}>{isOnline ? 'Online' : 'Offline'}</b>
             </p>
@@ -113,7 +116,52 @@ export function OfflineOrdersModal({ onClose }: OfflineOrdersModalProps) {
 
         {/* Body Content */}
         <div className="bo-modal-body" style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
-          {offlineOrders.length === 0 ? (
+          {pendingShiftOpsList.length > 0 && (
+            <div style={{ marginBottom: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {pendingShiftOpsList.map((op) => (
+                <div
+                  key={op.id}
+                  style={{
+                    border: op.status === 'FAILED' ? '1.5px solid #fca5a5' : '1px solid #cbd5e1',
+                    borderRadius: '8px',
+                    padding: '10px 12px',
+                    backgroundColor: '#f8fafc',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '12px',
+                  }}
+                >
+                  <div>
+                    <b style={{ color: '#1e293b' }}>
+                      {op.type === 'OPEN_SHIFT'
+                        ? 'Buka Shift Offline'
+                        : op.type === 'CLOSE_SHIFT'
+                        ? 'Tutup Shift Offline'
+                        : `Mutasi Kas (${op.payload?.type || ''})`}
+                    </b>
+                    <div style={{ color: '#64748b', fontSize: '11px' }}>{formatDateTime(op.createdAt)}</div>
+                    {op.errorMessage && <div style={{ color: '#b91c1c', marginTop: '2px' }}>{op.errorMessage}</div>}
+                  </div>
+                  <span
+                    style={{
+                      fontSize: '10.5px',
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: '6px',
+                      backgroundColor: op.status === 'FAILED' ? '#fee2e2' : '#fef3c7',
+                      color: op.status === 'FAILED' ? '#b91c1c' : '#b45309',
+                    }}
+                  >
+                    {op.status === 'FAILED' ? 'GAGAL' : 'MENUNGGU'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {offlineOrders.length === 0 && pendingShiftOpsList.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px 20px', color: '#71717a', fontSize: '13px' }}>
               Semua transaksi tersinkron.
             </div>

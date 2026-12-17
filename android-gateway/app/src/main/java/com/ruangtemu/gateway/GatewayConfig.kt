@@ -1,0 +1,96 @@
+package com.ruangtemu.gateway
+
+import android.content.ComponentName
+import android.content.Context
+import android.provider.Settings
+
+object GatewayConfig {
+    private const val PREFS_NAME = "ruang_temu_gateway_prefs"
+    private const val KEY_WEB_URL = "web_url"
+    private const val KEY_API_BASE_URL = "api_base_url"
+    private const val KEY_QRIS_SECRET = "qris_secret"
+    private const val KEY_LISTENER_ENABLED = "listener_enabled"
+    private const val KEY_USE_OFFLINE_BUNDLE = "use_offline_bundle"
+    private const val KEY_CASHIER_PRINTER_IP = "cashier_printer_ip"
+    private const val KEY_CASHIER_PRINTER_PORT = "cashier_printer_port"
+
+    const val BUNDLED_ORIGIN = "https://appassets.androidplatform.net"
+    const val DEFAULT_WEB_URL = "https://ruangtemu.cc"
+    const val DEFAULT_API_BASE_URL = "https://ruangtemu.cc"
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun hasBundledWebAssets(context: Context): Boolean {
+        return try {
+            context.assets.open("web/index.html").use { true }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isUseOfflineBundle(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_USE_OFFLINE_BUNDLE, true) && hasBundledWebAssets(context)
+
+    fun getWebUrl(context: Context): String {
+        val saved = prefs(context).getString(KEY_WEB_URL, DEFAULT_WEB_URL)?.trim()
+        return if (!saved.isNullOrEmpty()) saved else DEFAULT_WEB_URL
+    }
+
+    fun getApiBaseUrl(context: Context): String {
+        val saved = prefs(context).getString(KEY_API_BASE_URL, "")?.trim()
+        if (!saved.isNullOrEmpty()) {
+            return saved.trimEnd('/').removeSuffix("/api/v1").trimEnd('/')
+        }
+        return DEFAULT_API_BASE_URL
+    }
+
+    fun setApiBaseUrl(context: Context, apiBaseUrl: String) {
+        val clean = apiBaseUrl.trim().trimEnd('/').removeSuffix("/api/v1").trimEnd('/')
+        prefs(context).edit().putString(KEY_API_BASE_URL, clean).apply()
+    }
+
+    fun getQrisSecret(context: Context): String =
+        prefs(context).getString(KEY_QRIS_SECRET, "")?.trim() ?: ""
+
+    fun isListenerEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_LISTENER_ENABLED, true)
+
+    fun getCashierPrinterIp(context: Context): String =
+        prefs(context).getString(KEY_CASHIER_PRINTER_IP, "")?.trim() ?: ""
+
+    fun getCashierPrinterPort(context: Context): Int =
+        prefs(context).getInt(KEY_CASHIER_PRINTER_PORT, 9100).let { if (it in 1..65535) it else 9100 }
+
+    fun save(
+        context: Context,
+        webUrl: String,
+        apiBaseUrl: String,
+        qrisSecret: String,
+        listenerEnabled: Boolean,
+        useOfflineBundle: Boolean = true,
+        cashierPrinterIp: String = "",
+        cashierPrinterPort: Int = 9100
+    ) {
+        val cleanApi = apiBaseUrl.trim().trimEnd('/').removeSuffix("/api/v1").trimEnd('/')
+        val cleanPort = if (cashierPrinterPort in 1..65535) cashierPrinterPort else 9100
+        prefs(context).edit()
+            .putString(KEY_WEB_URL, webUrl.trim())
+            .putString(KEY_API_BASE_URL, cleanApi)
+            .putString(KEY_QRIS_SECRET, qrisSecret.trim())
+            .putBoolean(KEY_LISTENER_ENABLED, listenerEnabled)
+            .putBoolean(KEY_USE_OFFLINE_BUNDLE, useOfflineBundle)
+            .putString(KEY_CASHIER_PRINTER_IP, cashierPrinterIp.trim())
+            .putInt(KEY_CASHIER_PRINTER_PORT, cleanPort)
+            .apply()
+    }
+
+    fun isNotificationAccessGranted(context: Context): Boolean {
+        val enabledListeners = Settings.Secure.getString(
+            context.contentResolver,
+            "enabled_notification_listeners"
+        ) ?: return false
+        val expected = ComponentName(context, BankNotificationListenerService::class.java).flattenToString()
+        return enabledListeners.split(":").any { it.equals(expected, ignoreCase = true) }
+    }
+}

@@ -70,7 +70,7 @@ function formatRow(left: string, right: string, width: number): string {
   return `${truncatedLeft} ${r}\n`;
 }
 
-function toBase64Bytes(rawBinary: string): string {
+export function toBase64Bytes(rawBinary: string): string {
   const bytes = new Uint8Array(rawBinary.length);
   for (let i = 0; i < rawBinary.length; i++) {
     bytes[i] = rawBinary.charCodeAt(i) & 0xff;
@@ -82,11 +82,109 @@ function toBase64Bytes(rawBinary: string): string {
   return btoa(binaryStr);
 }
 
+export function getApkCashierPrinterConfig(): { ip: string; port: number } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const gw = (window as any).AndroidGateway;
+    if (!gw || typeof gw.getCashierPrinterIp !== 'function') return null;
+    const ip = String(gw.getCashierPrinterIp() || '').trim();
+    if (!ip) return null;
+    const port = typeof gw.getCashierPrinterPort === 'function' ? Number(gw.getCashierPrinterPort()) || 9100 : 9100;
+    return { ip, port };
+  } catch {
+    return null;
+  }
+}
+
+export function printEscPosViaApkTcp(
+  host: string,
+  port: number,
+  rawEscPosString: string
+): Promise<{ success: boolean; error?: string }> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve({ success: false, error: 'Browser tidak mendukung socket lokal.' });
+      return;
+    }
+    const gw = (window as any).AndroidGateway;
+    if (!gw || typeof gw.printTcpBase64 !== 'function') {
+      resolve({ success: false, error: 'Fitur TCP langsung hanya tersedia di aplikasi Android APK.' });
+      return;
+    }
+
+    const cleanHost = (host || '').trim();
+    const cleanPort = Number(port) > 0 ? Number(port) : 9100;
+    if (!cleanHost) {
+      resolve({ success: false, error: 'Alamat IP printer WiFi/LAN belum diatur.' });
+      return;
+    }
+
+    const requestId = `prt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const base64 = toBase64Bytes(rawEscPosString);
+
+    let done = false;
+    const cleanup = () => {
+      window.removeEventListener('ruang-temu:apk-print-result', handleResult);
+    };
+
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ success: false, error: `Timeout menghubungi printer ${cleanHost}:${cleanPort}` });
+    }, 5500);
+
+    const handleResult = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail || detail.requestId !== requestId || done) return;
+      done = true;
+      clearTimeout(timer);
+      cleanup();
+      resolve({
+        success: Boolean(detail.success),
+        error: detail.error || undefined,
+      });
+    };
+
+    window.addEventListener('ruang-temu:apk-print-result', handleResult);
+    try {
+      gw.printTcpBase64(cleanHost, cleanPort, base64, requestId);
+    } catch (err: any) {
+      if (!done) {
+        done = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve({ success: false, error: err?.message || 'Gagal memanggil jembatan cetak APK.' });
+      }
+    }
+  });
+}
+
+export function triggerSystemPrint(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const gw = (window as any).AndroidGateway;
+    if (gw && typeof gw.printCurrentPage === 'function') {
+      gw.printCurrentPage();
+      return;
+    }
+  } catch {}
+  window.print();
+}
+
 /**
  * Sends raw ESC/POS bytes to RawBT Android app via rawbt:base64 intent URI.
+ * Returns false if running inside APK and RawBT app is confirmed not installed.
  */
-export function sendToRawBt(rawEscPosString: string): void {
-  if (typeof window === 'undefined') return;
+export function sendToRawBt(rawEscPosString: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const gw = (window as any).AndroidGateway;
+    if (gw && typeof gw.isRawBtInstalled === 'function' && !gw.isRawBtInstalled()) {
+      return false;
+    }
+  } catch {}
+
   const base64 = toBase64Bytes(rawEscPosString);
   const link = document.createElement('a');
   link.href = `rawbt:base64,${base64}`;
@@ -96,6 +194,7 @@ export function sendToRawBt(rawEscPosString: string): void {
   setTimeout(() => {
     document.body.removeChild(link);
   }, 300);
+  return true;
 }
 
 export function buildCustomerReceiptEscPos(

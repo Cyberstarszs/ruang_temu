@@ -1,8 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
+import { saveValidatedBase64Image } from '../../utils/imageUpload';
 
 export async function getCurrentShift(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -77,12 +75,12 @@ export async function getShiftHandoverInfo(req: Request, res: Response, next: Ne
   try {
     const userId = req.user?.id;
 
-    // Fetch all shifts opened today (Asia/Jakarta) so handover strictly applies to shifts on the same day
+    // Fetch shifts opened or closed today (Asia/Jakarta) so overnight shifts closed this morning still trigger handover
     const todayShiftsRes = await pool.query(
       `SELECT s.*, u.name as cashier_name
        FROM cashier_shifts s
        JOIN users u ON s.cashier_id = u.id
-       WHERE DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') = DATE(NOW() AT TIME ZONE 'Asia/Jakarta')
+       WHERE DATE(COALESCE(s.closed_at, s.opened_at) AT TIME ZONE 'Asia/Jakarta') = DATE(NOW() AT TIME ZONE 'Asia/Jakarta')
        ORDER BY COALESCE(s.closed_at, s.opened_at) DESC, s.opened_at DESC`
     );
 
@@ -155,7 +153,8 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
   const client = await pool.connect();
   try {
     const userId = req.user?.id;
-    const { openingCash, countedOpeningCash, openingNotes, managerPin } = req.body;
+    const { openingCash, countedOpeningCash, openingNotes, managerPin, clientOfflineId } = req.body;
+    const cleanClientOfflineId = clientOfflineId ? String(clientOfflineId).trim() : null;
     const rawCash = countedOpeningCash !== undefined ? countedOpeningCash : openingCash;
 
     if (rawCash === undefined || Number(rawCash) < 0 || isNaN(Number(rawCash))) {
@@ -166,6 +165,22 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
     const counted = Number(rawCash);
 
     await client.query('BEGIN');
+
+    if (cleanClientOfflineId) {
+      const dupShift = await client.query(
+        `SELECT * FROM cashier_shifts WHERE client_offline_id = $1`,
+        [cleanClientOfflineId]
+      );
+      if (dupShift.rows.length > 0) {
+        await client.query('COMMIT');
+        res.status(200).json({
+          success: true,
+          message: 'Sif kasir offline sudah tersinkron sebelumnya.',
+          data: dupShift.rows[0],
+        });
+        return;
+      }
+    }
 
     // Lock the cashier row so concurrent double-clicks / multi-tab calls serialize cleanly
     const userLock = await client.query(
@@ -190,12 +205,12 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
       return;
     }
 
-    // Lock today's shifts (Asia/Jakarta) to compute same-day handover & shift sequence
+    // Lock shifts opened or closed today (Asia/Jakarta) to compute same-day handover & shift sequence
     const todayShiftsRes = await client.query(
       `SELECT s.*, u.name as cashier_name
        FROM cashier_shifts s
        JOIN users u ON s.cashier_id = u.id
-       WHERE DATE(s.opened_at AT TIME ZONE 'Asia/Jakarta') = DATE(NOW() AT TIME ZONE 'Asia/Jakarta')
+       WHERE DATE(COALESCE(s.closed_at, s.opened_at) AT TIME ZONE 'Asia/Jakarta') = DATE(NOW() AT TIME ZONE 'Asia/Jakarta')
        ORDER BY COALESCE(s.closed_at, s.opened_at) DESC, s.opened_at DESC
        FOR UPDATE OF s`
     );
@@ -268,6 +283,7 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
     const insertRes = await client.query(
       `INSERT INTO cashier_shifts (
          cashier_id,
+         client_offline_id,
          opening_cash,
          shift_sequence,
          previous_shift_id,
@@ -277,10 +293,11 @@ export async function openShift(req: Request, res: Response, next: NextFunction)
          opening_approved_by_manager_id,
          status
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'OPEN')
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'OPEN')
        RETURNING *`,
       [
         userId,
+        cleanClientOfflineId,
         counted,
         nextShiftSequence,
         previousShiftId,
@@ -508,7 +525,8 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
   const client = await pool.connect();
   try {
     const userId = req.user?.id;
-    const { shiftId, type, category, description, amount, receipt_url } = req.body;
+    const { shiftId, type, category, description, amount, receipt_url, clientOfflineId } = req.body;
+    const cleanClientOfflineId = clientOfflineId ? String(clientOfflineId).trim() : null;
     const numericAmount = Number(amount);
 
     if (!shiftId || !type || !category || amount === undefined || isNaN(numericAmount) || numericAmount <= 0) {
@@ -531,6 +549,22 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
     }
 
     await client.query('BEGIN');
+
+    if (cleanClientOfflineId) {
+      const dupMov = await client.query(
+        `SELECT * FROM cash_movements WHERE client_offline_id = $1`,
+        [cleanClientOfflineId]
+      );
+      if (dupMov.rows.length > 0) {
+        await client.query('COMMIT');
+        res.status(200).json({
+          success: true,
+          message: 'Pencatatan kas operasional sudah tersinkron sebelumnya.',
+          data: dupMov.rows[0],
+        });
+        return;
+      }
+    }
 
     // Verify shift exists and is currently OPEN with row lock
     const shiftCheck = await client.query(
@@ -582,10 +616,10 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
     }
 
     const insertRes = await client.query(
-      `INSERT INTO cash_movements (shift_id, type, category, description, amount, receipt_url)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO cash_movements (shift_id, client_offline_id, type, category, description, amount, receipt_url)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        RETURNING *`,
-      [shiftId, type, category, description || category, numericAmount, receipt_url || null]
+      [shiftId, cleanClientOfflineId, type, category, description || category, numericAmount, receipt_url || null]
     );
 
     await client.query(
@@ -615,62 +649,29 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
 
 export async function uploadReceiptImage(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { image, filename } = req.body;
+    const { image } = req.body;
     if (!image || typeof image !== 'string') {
       res.status(400).json({ success: false, message: 'Data bukti foto (base64) wajib dikirimkan.' });
       return;
     }
 
-    const matches = image.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-    let mimeType = 'image/jpeg';
-    let base64Data = image;
-
-    if (matches && matches.length === 3) {
-      mimeType = matches[1];
-      base64Data = matches[2];
-    }
-
-    const mimeToExt: Record<string, string> = {
-      'image/jpeg': '.jpg',
-      'image/jpg': '.jpg',
-      'image/png': '.png',
-      'image/webp': '.webp',
-    };
-
-    const ext = mimeToExt[mimeType.toLowerCase()] || (filename ? path.extname(filename).toLowerCase() : '.jpg');
-    if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) {
-      res.status(400).json({ success: false, message: 'Format gambar tidak didukung. Gunakan JPG, PNG, atau WebP.' });
-      return;
-    }
-
-    const buffer = Buffer.from(base64Data, 'base64');
-    if (buffer.length > 5 * 1024 * 1024) {
-      res.status(400).json({ success: false, message: 'Ukuran file foto bukti melebihi batas 5MB.' });
-      return;
-    }
-
-    const uploadsDir = path.resolve(__dirname, '../../..', 'uploads', 'receipts');
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-
-    const safeUniqueName = `receipt_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
-    const targetPath = path.join(uploadsDir, safeUniqueName);
-
-    await fs.promises.writeFile(targetPath, buffer);
-
-    const publicUrl = `/uploads/receipts/${safeUniqueName}`;
+    const saved = await saveValidatedBase64Image({
+      dataUrl: image,
+      targetSubdir: 'receipts',
+      prefix: 'receipt',
+      allowGif: false,
+    });
 
     res.json({
       success: true,
       message: 'Foto bukti pengeluaran berhasil diunggah.',
-      data: {
-        url: publicUrl,
-        filename: safeUniqueName,
-        size: buffer.length,
-      },
+      data: saved,
     });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.statusCode) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
     next(err);
   }
 }
@@ -906,25 +907,31 @@ export async function getShiftHistory(req: Request, res: Response, next: NextFun
 }
 
 export async function forceCloseShift(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
   try {
     const ownerId = req.user?.id;
     const { id: shiftId } = req.params;
     const { actualCash, notes } = req.body;
 
-    if (actualCash !== undefined && actualCash !== null && actualCash !== '' && Number(actualCash) < 0) {
-      res.status(400).json({ success: false, message: 'Nominal uang fisik tidak boleh bernilai negatif.' });
+    const hasActualCash = actualCash !== undefined && actualCash !== null && actualCash !== '';
+    if (hasActualCash && (!Number.isFinite(Number(actualCash)) || Number(actualCash) < 0)) {
+      res.status(400).json({ success: false, message: 'Nominal uang fisik tidak valid atau bernilai negatif.' });
       return;
     }
 
-    const shiftRes = await pool.query(
+    await client.query('BEGIN');
+
+    const shiftRes = await client.query(
       `SELECT s.*, u.name as cashier_name 
        FROM cashier_shifts s 
        JOIN users u ON s.cashier_id = u.id 
-       WHERE s.id = $1 AND s.status = 'OPEN'`,
+       WHERE s.id = $1 AND s.status = 'OPEN'
+       FOR UPDATE OF s`,
       [shiftId]
     );
 
     if (shiftRes.rows.length === 0) {
+      await client.query('ROLLBACK');
       res.status(404).json({ success: false, message: 'Sif aktif tidak ditemukan atau sudah ditutup sebelumnya.' });
       return;
     }
@@ -933,7 +940,7 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
 
     // Compute actual system expected cash:
     // Expected = Opening Cash + Cash Payments Received + Cash In - Cash Out
-    const salesRes = await pool.query(
+    const salesRes = await client.query(
       `SELECT 
          COALESCE(SUM(CASE WHEN op.payment_method = 'CASH' THEN op.amount_paid ELSE 0 END), 0) as cash_sales,
          COALESCE(SUM(CASE WHEN op.payment_method != 'CASH' THEN op.amount_paid ELSE 0 END), 0) as non_cash_sales,
@@ -945,7 +952,7 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
       [shift.id]
     );
 
-    const pettyRes = await pool.query(
+    const pettyRes = await client.query(
       `SELECT 
          COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
          COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
@@ -960,14 +967,14 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
     const cashOut = Number(pettyRes.rows[0].cash_out);
 
     const systemExpected = opening + cashSales + cashIn - cashOut;
-    const counted = actualCash !== undefined && actualCash !== null && actualCash !== '' ? Number(actualCash) : systemExpected;
+    const counted = hasActualCash ? Number(actualCash) : systemExpected;
     const diff = counted - systemExpected;
 
     const closingReason = notes && notes.trim()
       ? `Ditutup paksa oleh Owner: ${notes.trim()}`
       : 'Ditutup paksa oleh Owner (penutupan administratif sif terbengkalai)';
 
-    const updated = await pool.query(
+    const updated = await client.query(
       `UPDATE cashier_shifts
        SET closed_at = NOW(),
            system_expected_cash = $1,
@@ -976,13 +983,13 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
            closing_notes = $4,
            approved_by_manager_id = $5,
            status = 'CLOSED'
-       WHERE id = $6
+       WHERE id = $6 AND status = 'OPEN'
        RETURNING *`,
       [systemExpected, counted, diff, closingReason, ownerId, shiftId]
     );
 
     // Audit log
-    await pool.query(
+    await client.query(
       `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
        VALUES ($1, $2, $3, $4, $5)`,
       [
@@ -1006,6 +1013,8 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
       ]
     );
 
+    await client.query('COMMIT');
+
     res.json({
       success: true,
       message: `Sif kasir ${shift.cashier_name} berhasil ditutup paksa oleh Owner.`,
@@ -1025,6 +1034,9 @@ export async function forceCloseShift(req: Request, res: Response, next: NextFun
       },
     });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client.release();
   }
 }

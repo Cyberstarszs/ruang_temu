@@ -2,6 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { CartItem, CartCustomization, Customer, DiningTable, HeldOrder, Product } from '@/types';
+import { getProductOptions } from '@/lib/productOptions';
 import { api } from '@/lib/api';
 
 interface CartContextValue {
@@ -52,7 +53,7 @@ interface CartContextValue {
   setReservationId: React.Dispatch<React.SetStateAction<string | null>>;
 
   // Cart Operations
-  handleQuickAdd: (product: Product, onNeedsCustomization?: (product: Product) => void) => void;
+  handleQuickAdd: (product: Product, onNeedsCustomization?: (product: Product) => void) => boolean;
   handleCustomizationConfirm: (product: Product, quantity: number, customization: CartCustomization) => void;
   handleUpdateQuantity: (index: number, newQty: number) => void;
   handleRemoveItem: (index: number) => void;
@@ -286,13 +287,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [cart]);
 
   const handleQuickAdd = useCallback((product: Product, onNeedsCustomization?: (product: Product) => void) => {
-    const needsCustom =
-      (product.variants && product.variants.length > 0) ||
-      product.category === 'Kopi' ||
-      product.category === 'Non-Kopi';
-    if (needsCustom && onNeedsCustomization) {
+    const options = getProductOptions(product);
+    if (options.every((option) => option.soldOut)) return false;
+    if (options.length > 1 && onNeedsCustomization) {
       onNeedsCustomization(product);
-      return;
+      return false;
     }
 
     setCart((prev) => {
@@ -303,6 +302,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         const newQty = item.quantity + 1;
         next[existingIdx] = {
           ...item,
+          product,
           quantity: newQty,
           itemSubtotal: product.price * newQty,
         };
@@ -317,6 +317,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         },
       ];
     });
+    return true;
   }, []);
 
   const handleCustomizationConfirm = useCallback((

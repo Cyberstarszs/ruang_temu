@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useShift } from '@/context/ShiftContext';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
+import { isAndroidApkRuntime } from '@/lib/api';
 import { OfflineOrdersModal } from '@/components/pos/OfflineOrdersModal';
 import { Icon } from '@/components/common/Icons';
 import { rupiah, formatTime } from '@/lib/utils';
@@ -44,6 +45,11 @@ export function PosHeader({
   const [shiftDropdownOpen, setShiftDropdownOpen] = useState(false);
   const [shiftMinutes, setShiftMinutes] = useState(0);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [isApk, setIsApk] = useState(false);
+
+  useEffect(() => {
+    setIsApk(isAndroidApkRuntime());
+  }, []);
 
   const shiftRef = useRef<HTMLDivElement>(null);
 
@@ -516,6 +522,37 @@ export function PosHeader({
                     >
                       <Icon name="dashboard" size={15} />
                       Masuk Mode Backoffice
+                    </button>
+                  )}
+
+                  {isApk && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShiftDropdownOpen(false);
+                        (window as any).AndroidGateway?.openSettings?.();
+                      }}
+                      style={{
+                        padding: '7px 10px',
+                        border: 'none',
+                        background: 'transparent',
+                        borderRadius: '8px',
+                        fontSize: '12.5px',
+                        color: '#475569',
+                        fontWeight: 600,
+                        width: '100%',
+                        textAlign: 'left',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        cursor: 'pointer',
+                        marginTop: '2px',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f1f5f9')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                    >
+                      <Icon name="settings" size={15} />
+                      Pengaturan Server APK
                     </button>
                   )}
                 </div>

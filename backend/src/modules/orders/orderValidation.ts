@@ -1,6 +1,16 @@
 import { z } from 'zod';
 
+const normalizedPaymentMethod = z
+  .enum(['CASH', 'QRIS', 'DEBIT', 'DEBIT_CARD', 'TRANSFER', 'BANK_TRANSFER'])
+  .transform((m): 'CASH' | 'QRIS' | 'DEBIT_CARD' | 'BANK_TRANSFER' => {
+    if (m === 'DEBIT') return 'DEBIT_CARD';
+    if (m === 'TRANSFER') return 'BANK_TRANSFER';
+    return m;
+  });
+
 export const directCheckoutSchema = z.object({
+  clientOfflineId: z.string().max(100).optional(),
+  suppressPrint: z.boolean().optional(),
   shiftId: z.string().uuid({ message: 'Shift ID wajib berupa UUID yang valid' }).optional(),
   tableId: z.string().uuid().nullable().optional(),
   tableNumberFallback: z.string().optional(),
@@ -15,19 +25,19 @@ export const directCheckoutSchema = z.object({
       quantity: z.number().int().positive({ message: 'Kuantitas harus bilangan positif' }),
       notes: z.string().optional(),
       modifiers: z.array(z.string()).optional(),
-      unitPriceAdjustment: z.number().optional(),
+      unitPriceAdjustment: z.number().nonnegative({ message: 'Penyesuaian harga tidak boleh negatif' }).optional(),
     })
   ).min(1, { message: 'Keranjang belanja tidak boleh kosong' }),
   payments: z.array(
     z.object({
-      method: z.enum(['CASH', 'QRIS', 'DEBIT', 'DEBIT_CARD', 'CREDIT', 'TRANSFER', 'BANK_TRANSFER']),
+      method: normalizedPaymentMethod,
       amount: z.number().nonnegative(),
       cashReceived: z.number().nonnegative().optional(),
       cashChange: z.number().nonnegative().optional(),
       referenceNumber: z.string().optional(),
     })
   ).optional(),
-  paymentMethod: z.enum(['CASH', 'QRIS', 'DEBIT', 'DEBIT_CARD', 'CREDIT', 'TRANSFER', 'BANK_TRANSFER']).optional(),
+  paymentMethod: normalizedPaymentMethod.optional(),
   cashReceived: z.number().nonnegative().optional(),
   cashChange: z.number().nonnegative().optional(),
   referenceNumber: z.string().optional(),

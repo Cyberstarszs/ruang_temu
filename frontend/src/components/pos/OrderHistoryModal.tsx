@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Order } from '@/types';
 import { api } from '@/lib/api';
+import { useOfflineSync } from '@/context/OfflineSyncContext';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 
@@ -17,6 +18,7 @@ export function OrderHistoryModal({
   onReprintReceipt,
   onRefreshOrders,
 }: OrderHistoryModalProps) {
+  const { offlineOrders } = useOfflineSync();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'CANCELLED'>('ALL');
@@ -36,12 +38,41 @@ export function OrderHistoryModal({
   const fetchOrders = async () => {
     try {
       setLoading(true);
-      const res = await api.orders.getOrders({ limit: 50 });
-      if (res.success && res.data) {
-        setOrders(res.data);
+      const localPendingOrders: Order[] = (offlineOrders || [])
+        .filter((o) => o.status === 'PENDING' || o.status === 'FAILED')
+        .map((o) => ({
+          id: o.id,
+          order_number: o.orderNumber,
+          order_type: o.receiptData?.orderType || o.payload?.orderType || 'DINE_IN',
+          table_number: o.receiptData?.tableNumber || o.payload?.tableNumberFallback || null,
+          cashier_name: o.receiptData?.cashierName || 'Kasir',
+          customer_name: o.receiptData?.customerName || undefined,
+          subtotal: Number(o.receiptData?.subtotal || 0),
+          discount_amount: Number(o.receiptData?.discountAmount || 0),
+          tax_rate: Number(o.receiptData?.taxRate || 0),
+          tax_amount: Number(o.receiptData?.taxAmount || 0),
+          service_charge_rate: Number(o.receiptData?.serviceChargeRate || 0),
+          service_charge_amount: Number(o.receiptData?.serviceChargeAmount || 0),
+          rounding_amount: Number(o.receiptData?.roundingAmount || 0),
+          claimed_down_payment: Number(o.receiptData?.claimedDownPayment || 0),
+          total_amount: Number(o.receiptData?.totalAmount || 0),
+          status: 'PAID',
+          notes: `[ANTREAN OFFLINE] ${o.payload?.notes || ''}`.trim(),
+          created_at: o.createdAt,
+          items: o.receiptData?.items || [],
+          payments: o.receiptData?.payments || [],
+        })) as any;
+
+      try {
+        const res = await api.orders.getOrders({ limit: 50 });
+        if (res.success && res.data) {
+          setOrders([...localPendingOrders, ...res.data]);
+          return;
+        }
+      } catch (err) {
+        console.error('Error fetching orders:', err);
       }
-    } catch (err) {
-      console.error('Error fetching orders:', err);
+      setOrders(localPendingOrders);
     } finally {
       setLoading(false);
     }

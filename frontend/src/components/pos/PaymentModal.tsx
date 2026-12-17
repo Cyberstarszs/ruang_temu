@@ -1,8 +1,32 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import QRCode from 'qrcode';
 import { rupiah, formatThousands, parseThousands } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
+import { api } from '@/lib/api';
+import { useSocket } from '@/context/SocketContext';
+import { useOfflineSync } from '@/context/OfflineSyncContext';
+import {
+  DEFAULT_QRIS_STATIC,
+  extractMerchantNameFromQris,
+  parseLocalBankNotification,
+  toDynamicQris,
+} from '@/lib/qris';
+
+interface QrisIntentState {
+  id: string;
+  baseAmount: number;
+  uniqueCode: number;
+  totalAmount: number;
+  qrString: string;
+  merchantName: string;
+  status: 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+  matchedApp?: string | null;
+  matchedAt?: string | null;
+  expiresAt: string;
+  isLocalFallback?: boolean;
+}
 
 interface PaymentModalProps {
   grandTotal: number;
@@ -40,13 +64,26 @@ export function PaymentModal({
   const [refNumber, setRefNumber] = useState('');
   const [splitCash, setSplitCash] = useState<number>(Math.round(grandTotal / 2));
   const [splitQris, setSplitQris] = useState<number>(grandTotal - Math.round(grandTotal / 2));
+  const { socket } = useSocket();
+  const { isOnline } = useOfflineSync();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [qrisIntent, setQrisIntent] = useState<QrisIntentState | null>(null);
+  const [qrisImageUrl, setQrisImageUrl] = useState('');
+  const [qrisLoading, setQrisLoading] = useState(false);
+  const [qrisError, setQrisError] = useState('');
+  const [qrisCountdownSec, setQrisCountdownSec] = useState(0);
+  const [allowManualQrisConfirm, setAllowManualQrisConfirm] = useState(false);
+  const autoCompletedRef = useRef(false);
+  const activeIntentIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (cashReceived < grandTotal) {
       setCashReceived(grandTotal);
     }
+    const half = Math.round(grandTotal / 2);
+    setSplitCash(half);
+    setSplitQris(grandTotal - half);
   }, [grandTotal]);
 
   const cashChange = Math.max(0, cashReceived - grandTotal);
@@ -65,79 +102,337 @@ export function PaymentModal({
     { label: 'Rp 200.000', value: 200000 },
   ].filter((opt, idx, self) => idx === self.findIndex((t) => t.value === opt.value));
 
-  const handleSubmit = async () => {
-    setErrorMessage('');
-    setIsSubmitting(true);
+  const activeQrisAmount =
+    method === 'QRIS'
+      ? grandTotal
+      : method === 'SPLIT' && isSplitValid && normalizedSplitQris > 0
+      ? normalizedSplitQris
+      : 0;
+
+  const generateQrisIntent = useCallback(async (targetAmount: number) => {
+    if (targetAmount <= 0) return;
+
+    if (activeIntentIdRef.current && !activeIntentIdRef.current.startsWith('LOCAL-QRIS-')) {
+      api.qris.cancelIntent(activeIntentIdRef.current).catch(() => {});
+      activeIntentIdRef.current = null;
+    }
+
+    setQrisLoading(true);
+    setQrisError('');
+    setQrisImageUrl('');
+    autoCompletedRef.current = false;
+
+    const buildLocalOfflineIntent = async (): Promise<QrisIntentState> => {
+      let cachedSettings: any = null;
+      try {
+        const raw = localStorage.getItem('ruang_temu_store_settings_cache');
+        if (raw) cachedSettings = JSON.parse(raw);
+      } catch {}
+
+      const staticStr = (cachedSettings?.qris_static_string || '').trim() || DEFAULT_QRIS_STATIC;
+      const useUnique = cachedSettings?.qris_use_unique_code !== false;
+      const baseAmount = Math.round(targetAmount);
+      const uniqueCode = useUnique ? ((Math.floor(Date.now() / 100) % 89) + 11) : 0;
+      const totalAmount = baseAmount + uniqueCode;
+      const qrString = toDynamicQris(staticStr, totalAmount);
+      const merchantName = extractMerchantNameFromQris(staticStr);
+
+      return {
+        id: `LOCAL-QRIS-${Date.now()}`,
+        baseAmount,
+        uniqueCode,
+        totalAmount,
+        qrString,
+        merchantName,
+        status: 'PENDING',
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        isLocalFallback: true,
+      };
+    };
 
     try {
-      if (method === 'CASH') {
-        if (cashReceived < grandTotal) {
-          setErrorMessage('Uang tunai yang diterima kurang dari total pembayaran.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        await onProcessPayment({
-          paymentMethod: 'CASH',
-          cashReceived,
-          cashChange,
-          payments: [
-            {
-              method: 'CASH',
-              amount: grandTotal,
-              cashReceived,
-              cashChange,
-            },
-          ],
-        });
-      } else if (method === 'SPLIT') {
-        if (!isSplitValid) {
-          setErrorMessage('Jumlah pembayaran gabungan (Tunai + QRIS) belum mencukupi total belanja.');
-          setIsSubmitting(false);
-          return;
-        }
-
-        const splitLegs: any[] = [];
-        if (normalizedSplitCash > 0 || normalizedSplitQris === 0) {
-          splitLegs.push({
-            method: 'CASH',
-            amount: normalizedSplitCash,
-            cashReceived: splitCash,
-            cashChange: splitCashChange,
-          });
-        }
-        if (normalizedSplitQris > 0) {
-          splitLegs.push({
-            method: 'QRIS',
-            amount: normalizedSplitQris,
-            referenceNumber: refNumber || undefined,
-          });
-        }
-
-        await onProcessPayment({
-          paymentMethod: normalizedSplitCash > 0 ? 'CASH' : 'QRIS',
-          cashReceived: splitCash > 0 ? splitCash : undefined,
-          cashChange: splitCashChange,
-          referenceNumber: refNumber || undefined,
-          payments: splitLegs,
-        });
+      let data: QrisIntentState;
+      if (!isOnline) {
+        data = await buildLocalOfflineIntent();
       } else {
-        await onProcessPayment({
-          paymentMethod: method,
-          referenceNumber: refNumber || undefined,
-          payments: [
-            {
-              method,
-              amount: grandTotal,
-              referenceNumber: refNumber || undefined,
-            },
-          ],
-        });
+        try {
+          const res = await api.qris.createIntent({ amount: targetAmount });
+          data = res.data;
+        } catch {
+          data = await buildLocalOfflineIntent();
+        }
       }
+
+      activeIntentIdRef.current = data.id;
+      setQrisIntent(data);
+      const dataUrl = await QRCode.toDataURL(data.qrString, {
+        width: 220,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+      });
+      setQrisImageUrl(dataUrl);
+      const diffSec = Math.max(0, Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
+      setQrisCountdownSec(diffSec);
     } catch (err: any) {
-      setErrorMessage(err.message || 'Terjadi kesalahan pemrosesan pembayaran.');
-      setIsSubmitting(false);
+      setQrisError(err.message || 'Gagal membuat QRIS dinamis.');
+      setQrisIntent(null);
+    } finally {
+      setQrisLoading(false);
     }
+  }, [isOnline]);
+
+  useEffect(() => {
+    return () => {
+      if (activeIntentIdRef.current && !activeIntentIdRef.current.startsWith('LOCAL-QRIS-')) {
+        api.qris.cancelIntent(activeIntentIdRef.current).catch(() => {});
+        activeIntentIdRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeQrisAmount <= 0) {
+      if (activeIntentIdRef.current && !activeIntentIdRef.current.startsWith('LOCAL-QRIS-')) {
+        api.qris.cancelIntent(activeIntentIdRef.current).catch(() => {});
+        activeIntentIdRef.current = null;
+      }
+      setQrisIntent(null);
+      setQrisImageUrl('');
+      return;
+    }
+
+    const delayMs = method === 'SPLIT' ? 500 : 50;
+    const timer = setTimeout(() => {
+      generateQrisIntent(activeQrisAmount);
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [method, activeQrisAmount, generateQrisIntent]);
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleQrisPaid = (payload: any) => {
+      if (!payload?.intentId) return;
+      setQrisIntent((prev) => {
+        if (!prev || prev.id !== payload.intentId) return prev;
+        return {
+          ...prev,
+          status: 'PAID',
+          matchedApp: payload.matchedApp || prev.matchedApp,
+          matchedAt: payload.matchedAt || new Date().toISOString(),
+        };
+      });
+    };
+
+    socket.on('qris:paid', handleQrisPaid);
+    return () => {
+      socket.off('qris:paid', handleQrisPaid);
+    };
+  }, [socket]);
+
+  // Listener lokal dari Android BankNotificationListenerService (jika VPS sedang offline tetapi HP ini menerima notif bank)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !qrisIntent || qrisIntent.status !== 'PENDING' || !qrisIntent.isLocalFallback) {
+      return;
+    }
+
+    const handleLocalBankNotif = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail) return;
+      let allowedAppsCsv: string | undefined;
+      try {
+        const cached = JSON.parse(localStorage.getItem('ruang_temu_store_settings_cache') || 'null');
+        if (cached?.qris_allowed_apps) allowedAppsCsv = cached.qris_allowed_apps;
+      } catch {}
+
+      const parsed = parseLocalBankNotification({
+        appSource: String(detail.app || detail.packageName || ''),
+        rawText: `${detail.title || ''} ${detail.text || ''}`.trim(),
+        allowedAppsCsv,
+      });
+
+      if (!parsed.ignored && parsed.amount && Math.round(parsed.amount) === Math.round(qrisIntent.totalAmount)) {
+        setQrisIntent((prev) =>
+          prev && prev.id === qrisIntent.id
+            ? {
+                ...prev,
+                status: 'PAID',
+                matchedApp: `${detail.app || 'Bank HP Kasir'} (Offline)`,
+                matchedAt: new Date().toISOString(),
+              }
+            : prev
+        );
+      }
+    };
+
+    window.addEventListener('ruang-temu:local-bank-notif', handleLocalBankNotif);
+    return () => {
+      window.removeEventListener('ruang-temu:local-bank-notif', handleLocalBankNotif);
+    };
+  }, [qrisIntent]);
+
+  useEffect(() => {
+    if (!qrisIntent || qrisIntent.status !== 'PENDING' || qrisIntent.isLocalFallback) return;
+
+    const pollInterval = setInterval(async () => {
+      try {
+        const res = await api.qris.getIntentStatus(qrisIntent.id);
+        const latest = res.data;
+        if (latest.status === 'PAID' || latest.status === 'EXPIRED' || latest.status === 'CANCELLED') {
+          setQrisIntent((prev) =>
+            prev && prev.id === latest.id
+              ? {
+                  ...prev,
+                  status: latest.status,
+                  matchedApp: latest.matchedApp,
+                  matchedAt: latest.matchedAt,
+                }
+              : prev
+          );
+        }
+      } catch {
+        // Ignore transient poll failure
+      }
+    }, 2500);
+
+    return () => clearInterval(pollInterval);
+  }, [qrisIntent?.id, qrisIntent?.status]);
+
+  useEffect(() => {
+    if (!qrisIntent || qrisIntent.status !== 'PENDING') return;
+
+    const tick = setInterval(() => {
+      const remaining = Math.max(0, Math.floor((new Date(qrisIntent.expiresAt).getTime() - Date.now()) / 1000));
+      setQrisCountdownSec(remaining);
+      if (remaining <= 0) {
+        setQrisIntent((prev) => (prev && prev.status === 'PENDING' ? { ...prev, status: 'EXPIRED' } : prev));
+      }
+    }, 1000);
+
+    return () => clearInterval(tick);
+  }, [qrisIntent?.id, qrisIntent?.status, qrisIntent?.expiresAt]);
+
+  const submitPayment = useCallback(
+    async (overrideRef?: string) => {
+      setErrorMessage('');
+      setIsSubmitting(true);
+      const effectiveRef = (overrideRef ?? refNumber).trim() || undefined;
+
+      try {
+        if (method === 'CASH') {
+          if (cashReceived < grandTotal) {
+            setErrorMessage('Uang tunai yang diterima kurang dari total pembayaran.');
+            setIsSubmitting(false);
+            return;
+          }
+
+          await onProcessPayment({
+            paymentMethod: 'CASH',
+            cashReceived,
+            cashChange,
+            payments: [
+              {
+                method: 'CASH',
+                amount: grandTotal,
+                cashReceived,
+                cashChange,
+              },
+            ],
+          });
+        } else if (method === 'SPLIT') {
+          if (splitQris > grandTotal) {
+            setErrorMessage('Nominal QRIS pada pembayaran gabungan tidak boleh melebihi total belanja.');
+            setIsSubmitting(false);
+            return;
+          }
+          if (!isSplitValid) {
+            setErrorMessage('Jumlah pembayaran gabungan (Tunai + QRIS) belum mencukupi total belanja.');
+            setIsSubmitting(false);
+            return;
+          }
+
+          const splitLegs: any[] = [];
+          if (normalizedSplitCash > 0 || normalizedSplitQris === 0) {
+            splitLegs.push({
+              method: 'CASH',
+              amount: normalizedSplitCash,
+              cashReceived: splitCash,
+              cashChange: splitCashChange,
+            });
+          }
+          if (normalizedSplitQris > 0) {
+            splitLegs.push({
+              method: 'QRIS',
+              amount: normalizedSplitQris,
+              referenceNumber: effectiveRef,
+            });
+          }
+
+          await onProcessPayment({
+            paymentMethod: normalizedSplitCash > 0 ? 'CASH' : 'QRIS',
+            cashReceived: splitCash > 0 ? splitCash : undefined,
+            cashChange: splitCashChange,
+            referenceNumber: effectiveRef,
+            payments: splitLegs,
+          });
+        } else {
+          await onProcessPayment({
+            paymentMethod: method,
+            referenceNumber: effectiveRef,
+            payments: [
+              {
+                method,
+                amount: grandTotal,
+                referenceNumber: effectiveRef,
+              },
+            ],
+          });
+        }
+      } catch (err: any) {
+        setErrorMessage(err.message || 'Terjadi kesalahan pemrosesan pembayaran.');
+        setIsSubmitting(false);
+      }
+    },
+    [
+      method,
+      cashReceived,
+      grandTotal,
+      cashChange,
+      splitQris,
+      isSplitValid,
+      normalizedSplitCash,
+      normalizedSplitQris,
+      splitCash,
+      splitCashChange,
+      refNumber,
+      onProcessPayment,
+    ]
+  );
+
+  useEffect(() => {
+    if (!qrisIntent || qrisIntent.status !== 'PAID' || autoCompletedRef.current || isSubmitting) return;
+    if (method !== 'QRIS' && !(method === 'SPLIT' && isSplitValid && normalizedSplitQris > 0)) return;
+
+    autoCompletedRef.current = true;
+    activeIntentIdRef.current = null;
+    const autoRef =
+      refNumber.trim() ||
+      `QRIS-AUTO-${qrisIntent.id.slice(0, 8)}${qrisIntent.uniqueCode > 0 ? ` (+${qrisIntent.uniqueCode})` : ''}`;
+
+    const timer = setTimeout(() => {
+      submitPayment(autoRef);
+    }, 450);
+
+    return () => clearTimeout(timer);
+  }, [qrisIntent, method, isSplitValid, normalizedSplitQris, isSubmitting, refNumber, submitPayment]);
+
+  const handleSubmit = () => submitPayment();
+
+  const formatCountdown = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
   return (
@@ -320,46 +615,155 @@ export function PaymentModal({
 
           {/* QRIS Panel */}
           {method === 'QRIS' && (
-            <div style={{ textAlign: 'center', padding: '16px 0' }}>
+            <div style={{ textAlign: 'center', padding: '12px 0' }}>
               <div
                 style={{
-                  width: '160px',
-                  height: '160px',
-                  margin: '0 auto 14px',
-                  border: '2px dashed #57695b',
-                  borderRadius: '12px',
-                  display: 'flex',
+                  display: 'inline-flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: '#fff',
+                  padding: '14px',
+                  borderRadius: '14px',
+                  border: qrisIntent?.status === 'PAID' ? '2px solid #16a34a' : '1.5px solid #d7dfd9',
+                  backgroundColor: '#ffffff',
+                  boxShadow: '0 4px 14px rgba(0,0,0,0.05)',
+                  marginBottom: '12px',
+                  minWidth: '240px',
                 }}
               >
-                <Icon name="qrCode" size={72} className="text-[#57695b] mb-1 opacity-80" />
-                <span style={{ fontSize: '11px', color: '#57695b', fontWeight: 600 }}>QRIS STATIS / DINAMIS</span>
+                <div style={{ fontSize: '11px', fontWeight: 700, color: '#57695b', letterSpacing: '0.06em', marginBottom: '6px' }}>
+                  {qrisIntent?.merchantName ? `QRIS DINAMIS • ${qrisIntent.merchantName.toUpperCase()}` : 'QRIS DINAMIS'}
+                </div>
+
+                {qrisLoading ? (
+                  <div style={{ width: '200px', height: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6b7280', fontSize: '13px' }}>
+                    Membuat QRIS Dinamis...
+                  </div>
+                ) : qrisError ? (
+                  <div style={{ width: '200px', padding: '24px 12px', color: '#b91c1c', fontSize: '12px' }}>
+                    {qrisError}
+                    <button
+                      type="button"
+                      onClick={() => generateQrisIntent(grandTotal)}
+                      style={{ display: 'block', margin: '10px auto 0', padding: '6px 12px', borderRadius: '6px', backgroundColor: '#57695b', color: '#fff', border: 'none', fontSize: '12px', cursor: 'pointer' }}
+                    >
+                      Coba Lagi
+                    </button>
+                  </div>
+                ) : qrisImageUrl ? (
+                  <div style={{ position: 'relative' }}>
+                    <img
+                      src={qrisImageUrl}
+                      alt="QRIS Dinamis"
+                      style={{
+                        width: '200px',
+                        height: '200px',
+                        display: 'block',
+                        opacity: qrisIntent?.status === 'EXPIRED' ? 0.3 : 1,
+                      }}
+                    />
+                    {qrisIntent?.status === 'PAID' && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          backgroundColor: 'rgba(22, 163, 74, 0.9)',
+                          borderRadius: '8px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#fff',
+                          fontWeight: 700,
+                          fontSize: '14px',
+                        }}
+                      >
+                        <Icon name="check" size={36} />
+                        <span>LUNAS TERDETEKSI</span>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
+
+                {qrisIntent && (
+                  <div style={{ marginTop: '8px', width: '100%', borderTop: '1px dashed #e5e7eb', paddingTop: '8px' }}>
+                    <div style={{ fontSize: '12px', color: '#6b7280' }}>
+                      Nominal Tagihan: <b>{rupiah(qrisIntent.baseAmount)}</b>
+                      {qrisIntent.uniqueCode > 0 && (
+                        <span> + Kode Unik <b style={{ color: '#b45309' }}>{qrisIntent.uniqueCode}</b></span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: '17px', fontWeight: 800, color: '#1f2937', marginTop: '2px' }}>
+                      Scan: {rupiah(qrisIntent.totalAmount)}
+                    </div>
+                  </div>
+                )}
               </div>
-              <p style={{ fontSize: '13px', color: '#555', marginBottom: '12px' }}>
-                Arahkan pelanggan untuk memindai QRIS di meja kasir RUANG TEMU sebesar{' '}
-                <b style={{ color: '#57695b' }}>{rupiah(grandTotal)}</b>.
-              </p>
-              <label style={{ display: 'block', maxWidth: '320px', margin: '0 auto', textAlign: 'left' }}>
-                <span style={{ fontSize: '12px', color: '#666', display: 'block', marginBottom: '4px' }}>
-                  Nomor Referensi Transaksi (Opsional)
-                </span>
-                <input
-                  type="text"
-                  value={refNumber}
-                  onChange={(e) => setRefNumber(e.target.value)}
-                  placeholder="Referensi"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px',
-                    border: '1px solid #d1d1d1',
-                    borderRadius: '6px',
-                    fontSize: '13px',
-                  }}
-                />
-              </label>
+
+              {/* Status Listener Bank HP Kasir */}
+              <div style={{ maxWidth: '380px', margin: '0 auto 10px' }}>
+                {qrisIntent?.status === 'PAID' ? (
+                  <div style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: '#dcfce7', color: '#166534', fontSize: '12.5px', fontWeight: 700 }}>
+                    Pembayaran QRIS terdeteksi ({qrisIntent.matchedApp || 'Bank Mitra'})! Menyelesaikan order...
+                  </div>
+                ) : qrisIntent?.status === 'EXPIRED' ? (
+                  <div style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: '#fee2e2', color: '#991b1b', fontSize: '12.5px', fontWeight: 600 }}>
+                    QRIS kedaluwarsa.{' '}
+                    <button
+                      type="button"
+                      onClick={() => generateQrisIntent(grandTotal)}
+                      style={{ textDecoration: 'underline', fontWeight: 700, background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer' }}
+                    >
+                      Buat QR Baru
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ padding: '8px 12px', borderRadius: '8px', backgroundColor: qrisIntent?.isLocalFallback ? '#fffbeb' : '#f3f6f4', color: qrisIntent?.isLocalFallback ? '#92400e' : '#374151', fontSize: '12px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                    <span>
+                      {qrisIntent?.isLocalFallback
+                        ? `Mode Offline VPS (${formatCountdown(qrisCountdownSec)}) · Cek mutasi HP kasir`
+                        : `Menunggu notifikasi bank HP kasir... (${formatCountdown(qrisCountdownSec)})`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => generateQrisIntent(grandTotal)}
+                      style={{ fontSize: '11.5px', fontWeight: 700, color: '#57695b', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}
+                    >
+                      Refresh QR
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div style={{ maxWidth: '340px', margin: '0 auto', textAlign: 'left' }}>
+                <label style={{ display: 'block', marginBottom: '6px' }}>
+                  <span style={{ fontSize: '12px', color: '#666', display: 'block', marginBottom: '4px' }}>
+                    Nomor Referensi Transaksi (Opsional)
+                  </span>
+                  <input
+                    type="text"
+                    value={refNumber}
+                    onChange={(e) => setRefNumber(e.target.value)}
+                    placeholder="Referensi"
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      border: '1px solid #d1d1d1',
+                      borderRadius: '6px',
+                      fontSize: '13px',
+                    }}
+                  />
+                </label>
+                {qrisIntent?.status !== 'PAID' && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: '#6b7280', cursor: 'pointer', marginTop: '6px' }}>
+                    <input
+                      type="checkbox"
+                      checked={allowManualQrisConfirm}
+                      onChange={(e) => setAllowManualQrisConfirm(e.target.checked)}
+                    />
+                    <span>Konfirmasi manual kasir (jika notifikasi HP kasir bermasalah)</span>
+                  </label>
+                )}
+              </div>
             </div>
           )}
 
@@ -529,6 +933,45 @@ export function PaymentModal({
                   </div>
                 )}
               </div>
+
+              {isSplitValid && normalizedSplitQris > 0 && (
+                <div style={{ marginTop: '10px', padding: '12px', borderRadius: '10px', border: '1px solid #dce4de', backgroundColor: '#f8faf9', textAlign: 'center' }}>
+                  {qrisLoading ? (
+                    <div style={{ fontSize: '12px', color: '#6b7280', padding: '16px 0' }}>Membuat QRIS Dinamis untuk porsi {rupiah(normalizedSplitQris)}...</div>
+                  ) : qrisImageUrl && qrisIntent ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', textAlign: 'left' }}>
+                      <img src={qrisImageUrl} alt="QRIS Split" style={{ width: '110px', height: '110px', borderRadius: '8px', border: '1px solid #e5e7eb', backgroundColor: '#fff' }} />
+                      <div style={{ flex: 1, fontSize: '12px' }}>
+                        <div style={{ fontWeight: 700, color: '#1f2937' }}>
+                          Scan QRIS: {rupiah(qrisIntent.totalAmount)}
+                        </div>
+                        {qrisIntent.uniqueCode > 0 && (
+                          <div style={{ color: '#6b7280', marginTop: '2px' }}>
+                            Porsi {rupiah(qrisIntent.baseAmount)} + Kode Unik <b style={{ color: '#b45309' }}>{qrisIntent.uniqueCode}</b>
+                          </div>
+                        )}
+                        <div style={{ marginTop: '6px', fontWeight: 600, color: qrisIntent.status === 'PAID' ? '#166534' : qrisIntent.isLocalFallback ? '#92400e' : '#4b5563' }}>
+                          {qrisIntent.status === 'PAID'
+                            ? `Lunas (${qrisIntent.matchedApp || 'Bank Mitra'})! Memproses...`
+                            : qrisIntent.isLocalFallback
+                            ? `Mode Offline (${formatCountdown(qrisCountdownSec)})`
+                            : `Menunggu notifikasi bank (${formatCountdown(qrisCountdownSec)})`}
+                        </div>
+                        {qrisIntent.status !== 'PAID' && (
+                          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px', color: '#6b7280', cursor: 'pointer', marginTop: '6px' }}>
+                            <input
+                              type="checkbox"
+                              checked={allowManualQrisConfirm}
+                              onChange={(e) => setAllowManualQrisConfirm(e.target.checked)}
+                            />
+                            <span>Konfirmasi manual kasir</span>
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </div>
           )}
 
@@ -555,11 +998,18 @@ export function PaymentModal({
           <button
             type="button"
             className="bo-primary"
-            disabled={isSubmitting || (method === 'CASH' && cashReceived < grandTotal) || (method === 'SPLIT' && !isSplitValid)}
+            disabled={
+              isSubmitting ||
+              (method === 'CASH' && cashReceived < grandTotal) ||
+              (method === 'QRIS' && qrisIntent?.status !== 'PAID' && !allowManualQrisConfirm) ||
+              (method === 'SPLIT' && (!isSplitValid || (normalizedSplitQris > 0 && qrisIntent?.status !== 'PAID' && !allowManualQrisConfirm)))
+            }
             onClick={handleSubmit}
           >
             {isSubmitting ? (
               'Memproses Transaksi...'
+            ) : (method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0)) && qrisIntent?.status !== 'PAID' && !allowManualQrisConfirm ? (
+              'Menunggu Notifikasi Bank...'
             ) : (
               <>
                 <Icon name="check" size={18} />

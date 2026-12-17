@@ -43,8 +43,10 @@ export function AdminProductsView() {
   const [formulatingProduct, setFormulatingProduct] = useState<Product | null>(null);
   const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
   const [currentRecipes, setCurrentRecipes] = useState<ProductRecipeItem[]>([]);
-  const [recipeTotalHpp, setRecipeTotalHpp] = useState(0);
   const [isRecipeLoading, setIsRecipeLoading] = useState(false);
+  const [isRecipeReady, setIsRecipeReady] = useState(false);
+  const [isSavingRecipe, setIsSavingRecipe] = useState(false);
+  const recipeRequest = useRef(0);
   const [newIngredientId, setNewIngredientId] = useState('');
   const [newIngredientQty, setNewIngredientQty] = useState('');
   const [newIsPackaging, setNewIsPackaging] = useState(false);
@@ -150,8 +152,11 @@ export function AdminProductsView() {
 
   // Recipe Formulation & Variant Handlers
   const loadRecipeForTarget = async (productId: string, variantId: string | null) => {
+    const requestId = ++recipeRequest.current;
     setActiveVariantId(variantId);
     setIsRecipeLoading(true);
+    setIsRecipeReady(false);
+    setCurrentRecipes([]);
     setNewIngredientId('');
     setNewIngredientQty('');
     setNewIsPackaging(false);
@@ -162,14 +167,16 @@ export function AdminProductsView() {
     setConfirmDeleteVariantId(null);
     try {
       const res = await api.products.getRecipes(productId, variantId);
-      if (res.success && res.data) {
-        setCurrentRecipes(res.data.recipes);
-        setRecipeTotalHpp(res.data.totalHpp);
-      }
+      if (requestId !== recipeRequest.current) return;
+      if (!res.success || !res.data) throw new Error('Gagal memuat resep. Pilih ulang porsi untuk mencoba lagi.');
+      setCurrentRecipes(res.data.recipes);
+      setIsRecipeReady(true);
     } catch (err) {
-      console.error('Failed to fetch recipes:', err);
+      if (requestId === recipeRequest.current) {
+        setRecipeError('Gagal memuat resep. Pilih ulang porsi untuk mencoba lagi.');
+      }
     } finally {
-      setIsRecipeLoading(false);
+      if (requestId === recipeRequest.current) setIsRecipeLoading(false);
     }
   };
 
@@ -247,9 +254,7 @@ export function AdminProductsView() {
           const updatedVariants = [...(formulatingProduct.variants || []), newVar];
           setFormulatingProduct({ ...formulatingProduct, variants: updatedVariants });
           setIsVariantFormOpen(false);
-          setActiveVariantId(newVar.id);
-          setCurrentRecipes([]);
-          setRecipeTotalHpp(0);
+          await loadRecipeForTarget(formulatingProduct.id, newVar.id);
           setRecipeSavedBanner(`Varian "${newVar.name}" dibuat. Silakan isi resepnya.`);
           loadData();
         }
@@ -344,7 +349,8 @@ export function AdminProductsView() {
   };
 
   const handleSaveRecipes = async () => {
-    if (!formulatingProduct) return;
+    if (!formulatingProduct || !isRecipeReady || isSavingRecipe || isSavingVariant) return;
+    setIsSavingRecipe(true);
     try {
       const payload = currentRecipes.map((r) => ({
         ingredient_id: r.ingredient_id,
@@ -386,6 +392,8 @@ export function AdminProductsView() {
       }
     } catch (err: any) {
       setRecipeError(err.message || 'Gagal menyimpan resep.');
+    } finally {
+      setIsSavingRecipe(false);
     }
   };
 
@@ -1565,6 +1573,7 @@ export function AdminProductsView() {
                 </div>
               </div>
               <button
+                disabled={isSavingRecipe || isSavingVariant}
                 onClick={() => setFormulatingProduct(null)}
                 style={{
                   background: 'transparent',
@@ -1611,6 +1620,7 @@ export function AdminProductsView() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                         <button
                           type="button"
+                          disabled={isSavingRecipe || isSavingVariant}
                           onClick={() => loadRecipeForTarget(formulatingProduct.id, null)}
                           style={{
                             padding: '5px 10px',
@@ -1632,6 +1642,7 @@ export function AdminProductsView() {
                             <button
                               key={v.id}
                               type="button"
+                              disabled={isSavingRecipe || isSavingVariant}
                               onClick={() => loadRecipeForTarget(formulatingProduct.id, v.id)}
                               style={{
                                 padding: '5px 10px',
@@ -1665,6 +1676,7 @@ export function AdminProductsView() {
 
                         <button
                           type="button"
+                          disabled={isSavingRecipe || isSavingVariant}
                           onClick={handleOpenAddVariant}
                           style={{
                             padding: '5px 10px',
@@ -1708,7 +1720,7 @@ export function AdminProductsView() {
                                 <span style={{ color: '#b91c1c', fontWeight: 600 }}>Hapus varian?</span>
                                 <button
                                   type="button"
-                                  disabled={isSavingVariant}
+                                  disabled={isSavingVariant || isSavingRecipe}
                                   onClick={() => handleDeleteVariant(activeVariant.id)}
                                   style={{
                                     padding: '2px 8px',
@@ -1829,7 +1841,7 @@ export function AdminProductsView() {
                           </div>
                           <button
                             type="button"
-                            disabled={isSavingVariant}
+                            disabled={isSavingVariant || isSavingRecipe}
                             onClick={handleSaveVariant}
                             style={{
                               height: '32px',
@@ -2381,6 +2393,7 @@ export function AdminProductsView() {
               }}
             >
               <button
+                disabled={isSavingRecipe || isSavingVariant}
                 onClick={() => setFormulatingProduct(null)}
                 style={{
                   padding: '6px 14px',
@@ -2397,6 +2410,7 @@ export function AdminProductsView() {
               </button>
               <button
                 onClick={handleSaveRecipes}
+                disabled={!isRecipeReady || isSavingRecipe || isSavingVariant}
                 style={{
                   padding: '6px 16px',
                   background: '#57695b',
@@ -2408,7 +2422,7 @@ export function AdminProductsView() {
                   cursor: 'pointer',
                 }}
               >
-                {activeVariantId
+                {isRecipeLoading ? 'Memuat resep…' : isSavingRecipe ? 'Menyimpan…' : activeVariantId
                   ? `Simpan Resep ${formulatingProduct.variants?.find((v) => v.id === activeVariantId)?.name || 'Varian'}`
                   : 'Simpan Resep & HPP'}
               </button>

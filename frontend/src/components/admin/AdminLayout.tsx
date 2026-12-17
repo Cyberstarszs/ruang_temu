@@ -4,6 +4,8 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
+import { useOfflineSync } from '@/context/OfflineSyncContext';
+import { isAndroidApkRuntime } from '@/lib/api';
 import {
   LayoutDashboard,
   ReceiptText,
@@ -125,8 +127,14 @@ const SLUG_TAB_MAP: Record<string, AdminTab> = {
 
 export function AdminLayout({ children }: AdminLayoutProps) {
   const { user, logout } = useAuth();
+  const { isOnline, pendingOfflineCount, isSyncing, triggerSync } = useOfflineSync();
   const pathname = usePathname();
   const router = useRouter();
+  const [isApk, setIsApk] = useState(false);
+
+  useEffect(() => {
+    setIsApk(isAndroidApkRuntime());
+  }, []);
 
   const currentSlug = pathname ? pathname.replace(/^\//, '').toLowerCase().split('/')[0] : '';
   const activeTab: AdminTab = SLUG_TAB_MAP[currentSlug] || 'dashboard';
@@ -436,6 +444,42 @@ export function AdminLayout({ children }: AdminLayoutProps) {
           </h1>
 
           {/* Profil Pengguna di Kanan Atas - Desain Kapsul / Pill Permanen */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {(!isOnline || pendingOfflineCount > 0) && (
+              <button
+                type="button"
+                onClick={() => isOnline && void triggerSync()}
+                title={isOnline ? 'Klik untuk sinkronkan antrean offline' : 'Server VPS sedang offline — menampilkan snapshot tersimpan'}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '5px 10px',
+                  borderRadius: '9999px',
+                  fontSize: '11.5px',
+                  fontWeight: 700,
+                  cursor: isOnline ? 'pointer' : 'default',
+                  border: !isOnline ? '1px solid #fecaca' : '1px solid #fde68a',
+                  background: !isOnline ? '#fef2f2' : '#fffbeb',
+                  color: !isOnline ? '#b91c1c' : '#b45309',
+                }}
+              >
+                <span
+                  style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    backgroundColor: !isOnline ? '#ef4444' : '#f59e0b',
+                  }}
+                />
+                {!isOnline
+                  ? `Mode Offline${pendingOfflineCount > 0 ? ` (${pendingOfflineCount})` : ''}`
+                  : isSyncing
+                  ? 'Menyinkronkan...'
+                  : `Antrean (${pendingOfflineCount})`}
+              </button>
+            )}
+
           <div ref={profileRef} style={{ position: 'relative' }}>
             <button
               onClick={() => setIsProfileOpen((prev) => !prev)}
@@ -553,6 +597,33 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
                 <div style={{ height: '1px', background: '#f0f0eb', margin: '2px 0' }} />
 
+                {isApk && (
+                  <button
+                    onClick={() => {
+                      setIsProfileOpen(false);
+                      (window as any).AndroidGateway?.openSettings?.();
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      width: '100%',
+                      padding: '8px 10px',
+                      background: 'transparent',
+                      border: 'none',
+                      borderRadius: '8px',
+                      color: '#374151',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                      textAlign: 'left',
+                    }}
+                  >
+                    <Settings size={15} color="#57695b" />
+                    <span>Pengaturan Server APK</span>
+                  </button>
+                )}
+
                 {/* Tombol Logout */}
                 <button
                   onClick={() => {
@@ -587,6 +658,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
                 </button>
               </div>
             )}
+          </div>
           </div>
         </header>
 
@@ -635,6 +707,21 @@ export function AdminLayout({ children }: AdminLayoutProps) {
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {(!isOnline || pendingOfflineCount > 0) && (
+              <span
+                style={{
+                  fontSize: '10.5px',
+                  fontWeight: 700,
+                  padding: '4px 8px',
+                  borderRadius: '999px',
+                  backgroundColor: !isOnline ? '#fef2f2' : '#fffbeb',
+                  color: !isOnline ? '#b91c1c' : '#b45309',
+                  border: !isOnline ? '1px solid #fecaca' : '1px solid #fde68a',
+                }}
+              >
+                {!isOnline ? 'Offline' : `Sync (${pendingOfflineCount})`}
+              </span>
+            )}
             {/* Initial Avatar */}
             <div
               style={{

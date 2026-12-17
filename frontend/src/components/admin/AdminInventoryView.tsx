@@ -196,7 +196,7 @@ export function AdminInventoryView() {
         loadData();
       }
     } catch (err: any) {
-      alert(err.message || 'Gagal menyimpan stok opname.');
+      showToast(err.message || 'Gagal menyimpan stok opname.', 'error');
     } finally {
       setIsSubmittingOpname(false);
     }
@@ -278,6 +278,15 @@ export function AdminInventoryView() {
     e.preventDefault();
     if (!ingCode.trim() || !ingName.trim()) {
       setIngError('Kode dan nama bahan baku wajib diisi.');
+      return;
+    }
+    if (!ingPurchaseUnit.trim()) {
+      setIngError('Satuan beli wajib diisi.');
+      return;
+    }
+    const convRateVal = parseCleanNumber(ingConversionRate);
+    if (!Number.isFinite(convRateVal) || convRateVal <= 0) {
+      setIngError('Isi konversi per satuan beli harus lebih dari 0.');
       return;
     }
 

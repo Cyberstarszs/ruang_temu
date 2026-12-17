@@ -31,10 +31,13 @@ export async function getTables(req: Request, res: Response, next: NextFunction)
 
     const result = await pool.query(queryStr);
 
+    const isStaff = Boolean(req.user && ['OWNER', 'CASHIER'].includes(req.user.role));
+
     res.json({
       success: true,
       data: result.rows.map(row => ({
         ...row,
+        active_orders: isStaff ? row.active_orders : null,
         occupied_minutes: row.occupied_minutes ? Math.floor(Number(row.occupied_minutes)) : 0,
       })),
     });

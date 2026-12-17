@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
+import { z } from 'zod';
 import { pool } from '../../config/database';
+import { emitToClients } from '../../services/websocketService';
+import { saveValidatedBase64Image } from '../../utils/imageUpload';
 
 export async function getCategories(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
@@ -68,6 +68,7 @@ export async function createCategory(req: Request, res: Response, next: NextFunc
       message: `Kategori "${rawName}" berhasil ditambahkan.`,
       data: inserted.rows[0],
     });
+    emitToClients('catalog:products_changed', null);
   } catch (err: any) {
     if (err.code === '23505') {
       res.status(409).json({ success: false, message: 'Kategori tersebut sudah tersedia.' });
@@ -82,36 +83,15 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
     const productsRes = await pool.query(`
       SELECT 
         p.*,
-        -- Check if base recipe or all active variants are exhausted
-        CASE
-          WHEN EXISTS (SELECT 1 FROM product_recipes pr WHERE pr.product_id = p.id AND pr.variant_id IS NULL) THEN
-            EXISTS (
-              SELECT 1 
-              FROM product_recipes pr
-              JOIN ingredients i ON pr.ingredient_id = i.id
-              WHERE pr.product_id = p.id
-                AND pr.variant_id IS NULL
-                AND pr.is_packaging_only = FALSE
-                AND i.stock_actual < pr.quantity
-            )
-          WHEN EXISTS (SELECT 1 FROM product_variants pv WHERE pv.product_id = p.id AND pv.is_active = TRUE) THEN
-            NOT EXISTS (
-              SELECT 1
-              FROM product_variants pv
-              WHERE pv.product_id = p.id
-                AND pv.is_active = TRUE
-                AND NOT EXISTS (
-                  SELECT 1
-                  FROM product_recipes pr
-                  JOIN ingredients i ON pr.ingredient_id = i.id
-                  WHERE pr.product_id = p.id
-                    AND pr.variant_id = pv.id
-                    AND pr.is_packaging_only = FALSE
-                    AND i.stock_actual < pr.quantity
-                )
-            )
-          ELSE FALSE
-        END as is_auto_sold_out,
+        EXISTS (
+          SELECT 1
+          FROM product_recipes pr
+          JOIN ingredients i ON pr.ingredient_id = i.id
+          WHERE pr.product_id = p.id
+            AND pr.variant_id IS NULL
+            AND pr.is_packaging_only = FALSE
+            AND i.stock_actual < pr.quantity
+        ) AS is_base_auto_sold_out,
         -- Base Recipe Total HPP (variant_id IS NULL)
         COALESCE(
           (
@@ -221,17 +201,20 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
     `);
 
     const products = productsRes.rows.map((row) => {
+      const baseSoldOut = Boolean(row.is_base_auto_sold_out);
       const variants = Array.isArray(row.variants)
-        ? row.variants.map((v: any) => ({
+        ? (row.variants as Array<Record<string, unknown>>).map((v) => ({
             ...v,
             price: Number(v.price),
             sort_order: Number(v.sort_order || 0),
             recipe_hpp: Math.round(Number(v.recipe_hpp) || 0),
             recipe_count: Number(v.recipe_count) || 0,
-            is_auto_sold_out: Boolean(v.is_auto_sold_out),
+            // Checkout uses the base recipe when a variant has no recipe of its own.
+            is_auto_sold_out: Number(v.recipe_count) > 0 ? Boolean(v.is_auto_sold_out) : baseSoldOut,
             recipes: v.recipes || [],
           }))
         : [];
+      const soldOut = baseSoldOut && variants.every((variant) => variant.is_auto_sold_out);
 
       return {
         ...row,
@@ -240,7 +223,8 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
         recipe_count: Number(row.recipe_count) || 0,
         recipes: row.recipes || [],
         variants,
-        isSoldOut: Boolean(row.is_force_sold_out || row.is_auto_sold_out),
+        is_auto_sold_out: soldOut,
+        isSoldOut: Boolean(row.is_force_sold_out || soldOut),
       };
     });
 
@@ -276,6 +260,7 @@ export async function toggleSoldOut(req: Request, res: Response, next: NextFunct
       message: `Status ketersediaan ${updated.rows[0].name} berhasil diperbarui.`,
       data: updated.rows[0],
     });
+    emitToClients('catalog:products_changed', null);
   } catch (err) {
     next(err);
   }
@@ -291,6 +276,17 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
     }
 
     const station = print_target || 'BAR_PRINTER';
+    if (!['BAR_PRINTER', 'KITCHEN_PRINTER', 'NONE'].includes(station)) {
+      res.status(400).json({ success: false, message: 'Target station printer harus BAR_PRINTER, KITCHEN_PRINTER, atau NONE.' });
+      return;
+    }
+
+    const numericPrice = Number(price);
+    if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+      res.status(400).json({ success: false, message: 'Harga produk harus berupa angka >= 0.' });
+      return;
+    }
+
     await pool.query(
       `INSERT INTO product_categories (name, default_print_target, sort_order)
        VALUES ($1, $2::target_station_printer, 100)
@@ -306,7 +302,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       sku.trim().toUpperCase(),
       name.trim(),
       cleanCategory.slice(0, 50),
-      Number(price),
+      numericPrice,
       station,
       Boolean(is_favorite),
       image_url || null,
@@ -317,6 +313,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       message: `Produk ${name} berhasil ditambahkan.`,
       data: result.rows[0],
     });
+    emitToClients('catalog:products_changed', null);
   } catch (err: any) {
     if (err.code === '23505') {
       res.status(409).json({ success: false, message: 'SKU produk sudah digunakan.' });
@@ -331,6 +328,19 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     const { id } = req.params;
     const { sku, name, category, price, print_target, is_favorite, is_force_sold_out, image_url } = req.body;
     const cleanCategory = typeof category === 'string' ? category.trim().slice(0, 50) : category;
+
+    if (price !== undefined) {
+      const numericPrice = Number(price);
+      if (!Number.isFinite(numericPrice) || numericPrice < 0) {
+        res.status(400).json({ success: false, message: 'Harga produk harus berupa angka >= 0.' });
+        return;
+      }
+    }
+
+    if (print_target !== undefined && !['BAR_PRINTER', 'KITCHEN_PRINTER', 'NONE'].includes(print_target)) {
+      res.status(400).json({ success: false, message: 'Target station printer harus BAR_PRINTER, KITCHEN_PRINTER, atau NONE.' });
+      return;
+    }
 
     if (cleanCategory) {
       const station = print_target || 'BAR_PRINTER';
@@ -372,6 +382,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       return;
     }
 
+    emitToClients('catalog:products_changed', null);
     res.json({
       success: true,
       message: `Produk ${result.rows[0].name} berhasil diperbarui.`,
@@ -404,6 +415,7 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
       message: `Produk ${result.rows[0].name} berhasil dinonaktifkan.`,
       data: result.rows[0],
     });
+    emitToClients('catalog:products_changed', null);
   } catch (err) {
     next(err);
   }
@@ -414,6 +426,23 @@ export async function getProductRecipes(req: Request, res: Response, next: NextF
     const { id } = req.params;
     const rawVariantId = typeof req.query.variantId === 'string' ? req.query.variantId.trim() : '';
     const variantId = rawVariantId && rawVariantId !== 'null' && rawVariantId !== 'undefined' ? rawVariantId : null;
+    const uuid = z.uuid();
+    if (!uuid.safeParse(id).success || (variantId && !uuid.safeParse(variantId).success)) {
+      res.status(400).json({ success: false, message: 'ID produk atau varian tidak valid.' });
+      return;
+    }
+
+    const target = variantId
+      ? await pool.query(
+          `SELECT 1 FROM product_variants v JOIN products p ON p.id = v.product_id
+           WHERE p.id = $1 AND p.is_active AND v.id = $2 AND v.is_active`,
+          [id, variantId]
+        )
+      : await pool.query(`SELECT 1 FROM products WHERE id = $1 AND is_active`, [id]);
+    if (!target.rowCount) {
+      res.status(404).json({ success: false, message: 'Produk atau varian tidak ditemukan.' });
+      return;
+    }
 
     const result = variantId
       ? await pool.query(
@@ -500,6 +529,7 @@ export async function updateProductRecipes(req: Request, res: Response, next: Ne
     }
 
     await client.query('COMMIT');
+    emitToClients('catalog:products_changed', null);
 
     res.json({
       success: true,
@@ -563,6 +593,7 @@ export async function createProductVariant(req: Request, res: Response, next: Ne
     );
 
     const row = inserted.rows[0];
+    emitToClients('catalog:products_changed', null);
     res.status(201).json({
       success: true,
       message: `Varian "${rawName}" berhasil ditambahkan.`,
@@ -624,6 +655,7 @@ export async function updateProductVariant(req: Request, res: Response, next: Ne
     }
 
     const row = updated.rows[0];
+    emitToClients('catalog:products_changed', null);
     res.json({
       success: true,
       message: `Varian "${rawName}" berhasil diperbarui.`,
@@ -650,6 +682,7 @@ export async function deleteProductVariant(req: Request, res: Response, next: Ne
       return;
     }
 
+    emitToClients('catalog:products_changed', null);
     res.json({
       success: true,
       message: `Varian "${deleted.rows[0].name}" berhasil dihapus.`,
@@ -662,65 +695,29 @@ export async function deleteProductVariant(req: Request, res: Response, next: Ne
 
 export async function uploadProductImage(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { image, filename } = req.body;
+    const { image } = req.body;
     if (!image || typeof image !== 'string') {
       res.status(400).json({ success: false, message: 'Data gambar (base64) wajib dikirimkan.' });
       return;
     }
 
-    // Match data URL pattern e.g. data:image/png;base64,...
-    const matches = image.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-    let mimeType = 'image/jpeg';
-    let base64Data = image;
-
-    if (matches && matches.length === 3) {
-      mimeType = matches[1];
-      base64Data = matches[2];
-    }
-
-    const mimeToExt: Record<string, string> = {
-      'image/jpeg': '.jpg',
-      'image/jpg': '.jpg',
-      'image/png': '.png',
-      'image/webp': '.webp',
-      'image/gif': '.gif',
-    };
-
-    const ext = mimeToExt[mimeType.toLowerCase()] || (filename ? path.extname(filename).toLowerCase() : '.jpg');
-    if (!['.jpg', '.jpeg', '.png', '.webp', '.gif'].includes(ext)) {
-      res.status(400).json({ success: false, message: 'Format gambar tidak didukung. Gunakan JPG, PNG, atau WebP.' });
-      return;
-    }
-
-    const buffer = Buffer.from(base64Data, 'base64');
-
-    if (buffer.length > 5 * 1024 * 1024) {
-      res.status(400).json({ success: false, message: 'Ukuran file gambar melebihi batas 5MB.' });
-      return;
-    }
-
-    const uploadsDir = path.resolve(__dirname, '../../..', 'uploads', 'products');
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
-    }
-
-    const safeUniqueName = `prod_${Date.now()}_${crypto.randomBytes(4).toString('hex')}${ext}`;
-    const targetPath = path.join(uploadsDir, safeUniqueName);
-
-    await fs.promises.writeFile(targetPath, buffer);
-
-    const publicUrl = `/uploads/products/${safeUniqueName}`;
+    const saved = await saveValidatedBase64Image({
+      dataUrl: image,
+      targetSubdir: 'products',
+      prefix: 'prod',
+      allowGif: true,
+    });
 
     res.json({
       success: true,
       message: 'Gambar produk berhasil diunggah.',
-      data: {
-        url: publicUrl,
-        filename: safeUniqueName,
-        size: buffer.length,
-      },
+      data: saved,
     });
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.statusCode) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
     next(err);
   }
 }

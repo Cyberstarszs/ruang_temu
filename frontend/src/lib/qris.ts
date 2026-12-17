@@ -1,0 +1,158 @@
+export const DEFAULT_QRIS_STATIC =
+  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C';
+
+interface TlvTag {
+  tag: string;
+  value: string;
+}
+
+export function crc16(str: string): string {
+  let crc = 0xffff;
+  for (let i = 0; i < str.length; i++) {
+    crc ^= str.charCodeAt(i) << 8;
+    for (let j = 0; j < 8; j++) {
+      if ((crc & 0x8000) !== 0) {
+        crc = ((crc << 1) ^ 0x1021) & 0xffff;
+      } else {
+        crc = (crc << 1) & 0xffff;
+      }
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+function parseTLV(str: string): TlvTag[] {
+  const tags: TlvTag[] = [];
+  let i = 0;
+  while (i < str.length) {
+    if (i + 4 > str.length) break;
+    const tag = str.substring(i, i + 2);
+    const len = parseInt(str.substring(i + 2, i + 4), 10);
+    if (isNaN(len) || i + 4 + len > str.length) break;
+    const value = str.substring(i + 4, i + 4 + len);
+    tags.push({ tag, value });
+    i += 4 + len;
+  }
+  return tags;
+}
+
+export function extractMerchantNameFromQris(staticQris: string): string {
+  try {
+    const clean = (staticQris || '').trim() || DEFAULT_QRIS_STATIC;
+    const tags = parseTLV(clean);
+    const tag59 = tags.find((t) => t.tag === '59');
+    return tag59?.value || 'Merchant QRIS';
+  } catch {
+    return 'Merchant QRIS';
+  }
+}
+
+export function toDynamicQris(staticQris: string, amount: number): string {
+  const cleanStatic = (staticQris || '').trim();
+  const baseQris = cleanStatic.startsWith('000201') ? cleanStatic : DEFAULT_QRIS_STATIC;
+
+  let tags = parseTLV(baseQris);
+  tags = tags.filter((t) => t.tag !== '63');
+
+  let t01 = tags.find((t) => t.tag === '01');
+  if (t01) {
+    t01.value = '12';
+  } else {
+    tags.splice(1, 0, { tag: '01', value: '12' });
+  }
+
+  const amtStr = Math.round(Number(amount)).toString();
+  const idx54 = tags.findIndex((t) => t.tag === '54');
+  if (idx54 !== -1) {
+    tags[idx54].value = amtStr;
+  } else {
+    const idx53 = tags.findIndex((t) => t.tag === '53');
+    if (idx53 !== -1) {
+      tags.splice(idx53 + 1, 0, { tag: '54', value: amtStr });
+    } else {
+      tags.push({ tag: '54', value: amtStr });
+    }
+  }
+
+  let res = '';
+  for (const t of tags) {
+    const len = t.value.length.toString().padStart(2, '0');
+    res += t.tag + len + t.value;
+  }
+
+  res += '6304';
+  const checksum = crc16(res);
+  return res + checksum;
+}
+
+const OUTGOING_KEYWORDS = [
+  'berhasil dikirim',
+  'mengirim uang',
+  'kirim uang',
+  'berhasil transfer ke',
+  'kamu telah membayar',
+  'kamu berhasil kirim',
+  'tarik saldo',
+  'kirim ke bank',
+  'pembayaran kamu sebesar',
+  'debit rekening',
+  'uang keluar',
+  'transaksi keluar',
+  'you sent',
+  'successfully sent',
+  'debited',
+];
+
+const PROMO_KEYWORDS = ['cashback', 'voucher', 'promo', 'hemat', 'diskon', 'ajak teman', 'klaim'];
+
+export function parseLocalBankNotification(opts: {
+  appSource: string;
+  rawText: string;
+  allowedAppsCsv?: string;
+}): { ignored: boolean; amount: number | null; reason?: string } {
+  const { appSource, rawText, allowedAppsCsv = 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay,ovo,shopee,bsi,seabank' } = opts;
+
+  const allowedTokens = allowedAppsCsv
+    .split(/[\n,;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  const combinedSource = `${appSource} ${rawText}`.toLowerCase();
+  const appMatched = allowedTokens.length === 0 || allowedTokens.some((tok) => combinedSource.includes(tok));
+  if (!appMatched) {
+    return { ignored: true, amount: null, reason: 'Bukan aplikasi bank/merchant mitra.' };
+  }
+
+  const lowerRaw = rawText.toLowerCase();
+  if (
+    OUTGOING_KEYWORDS.some((kw) => lowerRaw.includes(kw)) ||
+    (lowerRaw.includes('pembayaran ke ') && !lowerRaw.includes('diterima'))
+  ) {
+    return { ignored: true, amount: null, reason: 'Transaksi keluar diabaikan.' };
+  }
+
+  if (PROMO_KEYWORDS.some((kw) => lowerRaw.includes(kw))) {
+    return { ignored: true, amount: null, reason: 'Promosi diabaikan.' };
+  }
+
+  const match =
+    rawText.match(/(?:sebesar|masuk|terima|menerima|bertambah|pembayaran|total|nominal|senilai|kredit|received|incoming|credit)(?:[\s\w]*?)\s*(?:Rp\.?|IDR)\s*([\d\.,]+)/i) ||
+    rawText.match(/(?:Rp\.?|IDR)\s*([\d\.,]+)/i) ||
+    rawText.match(/(?:sebesar|masuk|terima|menerima|bertambah|nominal|senilai|received)\s*([\d\.,]+)/i);
+
+  if (match && match[1]) {
+    let cleaned = match[1].replace(/[\.,\s]+$/, '');
+    if (/\.00$/.test(cleaned) || /,00$/.test(cleaned)) {
+      cleaned = cleaned.slice(0, -3);
+    }
+    const digits = cleaned.replace(/[^\d]/g, '');
+    if (digits) {
+      const parsed = parseInt(digits, 10);
+      if (!isNaN(parsed) && parsed > 0) {
+        return { ignored: false, amount: parsed };
+      }
+    }
+  }
+
+  return { ignored: true, amount: null, reason: 'Nominal tidak terbaca.' };
+}

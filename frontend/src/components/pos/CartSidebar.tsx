@@ -554,10 +554,11 @@ export function CartSidebar({
                 const unitPrice = item.customization
                   ? basePrice + (item.customization.unitPriceAdjustment || 0)
                   : item.product.price;
-                const optionText =
-                  item.customization?.selectedOptions && item.customization.selectedOptions.length > 0
-                    ? item.customization.selectedOptions.join(' · ')
-                    : '';
+                const variantName = item.customization?.variantName;
+                const optionText = [
+                  variantName,
+                  ...(item.customization?.selectedOptions ?? []).filter((option) => option !== variantName),
+                ].filter(Boolean).join(' · ');
 
                 return (
                   <div

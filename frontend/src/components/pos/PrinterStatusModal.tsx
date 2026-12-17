@@ -2,7 +2,14 @@
 
 import React, { useState, useEffect } from 'react';
 import { PrintBridgeStatus, PrintJob } from '@/types';
-import { api } from '@/lib/api';
+import { api, isAndroidApkRuntime } from '@/lib/api';
+import { useOfflineSync } from '@/context/OfflineSyncContext';
+import {
+  buildTestTicketEscPos,
+  getApkCashierPrinterConfig,
+  printEscPosViaApkTcp,
+  sendToRawBt,
+} from '@/lib/rawbt';
 import { formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 
@@ -18,6 +25,7 @@ const MODE_LABELS: Record<string, string> = {
 };
 
 export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
+  const { isOnline } = useOfflineSync();
   const [queue, setQueue] = useState<PrintJob[]>([]);
   const [bridgeStatus, setBridgeStatus] = useState<PrintBridgeStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -25,9 +33,39 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [testingStation, setTestingStation] = useState<'BAR' | 'KITCHEN' | null>(null);
 
+  const getCachedSettings = () => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = localStorage.getItem('ruang_temu_store_settings_cache');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  };
+
   const fetchQueue = async () => {
     try {
       setLoading(true);
+      if (!isOnline) {
+        const cached = getCachedSettings();
+        if (cached) {
+          setBridgeStatus({
+            mode: cached.printer_dispatch_mode || 'RELAY_AGENT',
+            agentOnline: false,
+            agentCount: 0,
+            agents: [],
+            autoPrintBar: cached.auto_print_bar !== false,
+            autoPrintKitchen: cached.auto_print_kitchen !== false,
+            barPrinterIp: cached.bar_printer_ip || '192.168.1.200',
+            barPrinterPort: Number(cached.bar_printer_port) || 9100,
+            kitchenPrinterIp: cached.kitchen_printer_ip || '192.168.1.201',
+            kitchenPrinterPort: Number(cached.kitchen_printer_port) || 9100,
+            webhookConfigured: Boolean(cached.print_webhook_url),
+            pendingOrFailedCount: 0,
+          });
+        }
+        return;
+      }
       const [queueRes, statusRes] = await Promise.all([
         api.print.getQueue(),
         api.print.getStatus().catch(() => null),
@@ -81,6 +119,30 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
     try {
       setTestingStation(station);
       setActionMessage(null);
+      if (!isOnline) {
+        const cached = getCachedSettings();
+        const ip = station === 'BAR' ? cached?.bar_printer_ip : cached?.kitchen_printer_ip;
+        const port = Number(station === 'BAR' ? cached?.bar_printer_port : cached?.kitchen_printer_port) || 9100;
+        const escPos = buildTestTicketEscPos(station, cached);
+        if (isAndroidApkRuntime() && ip) {
+          const r = await printEscPosViaApkTcp(ip, port, escPos);
+          setActionMessage({
+            text: r.success
+              ? `Tes cetak lokal (Mode Offline) terkirim langsung ke printer ${station} (${ip}:${port}).`
+              : r.error || `Printer ${station} (${ip}:${port}) tidak terjangkau.`,
+            isError: !r.success,
+          });
+        } else {
+          const ok = sendToRawBt(escPos);
+          setActionMessage({
+            text: ok
+              ? `Tes cetak ${station} dikirim via Bluetooth (RawBT).`
+              : 'RawBT belum terpasang di HP ini.',
+            isError: !ok,
+          });
+        }
+        return;
+      }
       const res = await api.print.testStation(station);
       setActionMessage({ text: res.message, isError: !res.success });
       await fetchQueue();
@@ -89,6 +151,30 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
     } finally {
       setTestingStation(null);
     }
+  };
+
+  const handleTestCashierLocal = async () => {
+    setActionMessage(null);
+    const cached = getCachedSettings();
+    const cashierTcp = getApkCashierPrinterConfig();
+    const escPos = buildTestTicketEscPos('CASHIER', cached);
+    if (cashierTcp) {
+      const r = await printEscPosViaApkTcp(cashierTcp.ip, cashierTcp.port, escPos);
+      setActionMessage({
+        text: r.success
+          ? `Tes cetak berhasil terkirim ke Printer Kasir WiFi/LAN (${cashierTcp.ip}:${cashierTcp.port}).`
+          : r.error || 'Printer Kasir WiFi/LAN tidak terjangkau.',
+        isError: !r.success,
+      });
+      return;
+    }
+    const ok = sendToRawBt(escPos);
+    setActionMessage({
+      text: ok
+        ? 'Tes cetak Printer Kasir dikirim ke aplikasi RawBT Bluetooth.'
+        : 'Aplikasi RawBT belum terpasang. Install RawBT atau atur IP Printer WiFi/LAN di Pengaturan APK.',
+      isError: !ok,
+    });
   };
 
   return (
@@ -122,6 +208,23 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
               }}
             >
               {actionMessage.text}
+            </div>
+          )}
+
+          {!isOnline && (
+            <div
+              style={{
+                padding: '9px 12px',
+                backgroundColor: '#fffbeb',
+                color: '#92400e',
+                border: '1px solid #fde68a',
+                borderRadius: '8px',
+                fontSize: '12px',
+                fontWeight: 600,
+                marginBottom: '12px',
+              }}
+            >
+              Mode Offline VPS: Printer Kasir (Bluetooth RawBT / WiFi) serta Printer Bar & Dapur (WiFi/LAN langsung dari APK) tetap aktif dipakai!
             </div>
           )}
 
@@ -181,8 +284,29 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2d6a4f' }} />
                 <b style={{ fontSize: '13px' }}>Printer Kasir</b>
               </div>
-              <small style={{ color: '#555', display: 'block' }}>Browser / RawBT</small>
-              <span style={{ fontSize: '11px', color: '#2d6a4f', fontWeight: 600 }}>STANDBY AKTIF</span>
+              <small style={{ color: '#555', display: 'block', marginBottom: '6px' }}>
+                {getApkCashierPrinterConfig()
+                  ? `WiFi/LAN (${getApkCashierPrinterConfig()!.ip})`
+                  : 'Bluetooth / RawBT'}
+              </small>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                <span style={{ fontSize: '10.5px', color: '#2d6a4f', fontWeight: 700 }}>SIAP CETAK</span>
+                <button
+                  type="button"
+                  onClick={handleTestCashierLocal}
+                  style={{
+                    padding: '2px 7px',
+                    borderRadius: '5px',
+                    border: '1px solid #cbd5e1',
+                    background: '#fff',
+                    fontSize: '10.5px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Tes
+                </button>
+              </div>
             </div>
 
             {(['BAR', 'KITCHEN'] as const).map((station) => {

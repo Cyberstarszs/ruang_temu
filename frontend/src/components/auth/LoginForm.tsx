@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
+import { isAndroidApkRuntime, getRuntimeServerUrl } from '@/lib/api';
 import { Eye, EyeOff } from 'lucide-react';
 
 export function LoginForm() {
@@ -12,6 +13,13 @@ export function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [isApk, setIsApk] = useState(false);
+  const [serverOrigin, setServerOrigin] = useState('');
+
+  useEffect(() => {
+    setIsApk(isAndroidApkRuntime());
+    setServerOrigin(getRuntimeServerUrl());
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -127,6 +135,26 @@ export function LoginForm() {
               Masuk Halaman Absensi Karyawan →
             </Link>
           </div>
+
+          {isApk && (
+            <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px dashed #e2e8e4', textAlign: 'center' }}>
+              <button
+                type="button"
+                onClick={() => (window as any).AndroidGateway?.openSettings?.()}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#475569',
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  textDecoration: 'underline',
+                }}
+              >
+                Pengaturan Server VPS & Izin Notifikasi Bank ({serverOrigin || 'Belum diatur'})
+              </button>
+            </div>
+          )}
         </form>
       </section>
     </main>

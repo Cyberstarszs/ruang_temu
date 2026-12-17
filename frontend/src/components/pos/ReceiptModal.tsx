@@ -3,11 +3,14 @@
 import React, { useEffect, useState } from 'react';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
-import { api } from '@/lib/api';
+import { api, isAndroidApkRuntime } from '@/lib/api';
 import {
   buildCheckerEscPos,
   buildCustomerReceiptEscPos,
+  getApkCashierPrinterConfig,
+  printEscPosViaApkTcp,
   sendToRawBt,
+  triggerSystemPrint,
 } from '@/lib/rawbt';
 import { StoreSettings } from '@/types';
 
@@ -84,23 +87,75 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
     };
   }, []);
 
+  const [printNotice, setPrintNotice] = useState<{ text: string; isError?: boolean } | null>(null);
+  const [isPrintingTcp, setIsPrintingTcp] = useState(false);
+
   const barItems = orderData.items.filter((i) => i.printTarget === 'BAR_PRINTER');
   const kitchenItems = orderData.items.filter((i) => i.printTarget === 'KITCHEN_PRINTER');
 
+  const getCurrentEscPos = () => {
+    if (activeTab === 'BAR') {
+      return buildCheckerEscPos(orderData, 'BAR', storeSettings?.paper_size);
+    }
+    if (activeTab === 'KITCHEN') {
+      return buildCheckerEscPos(orderData, 'KITCHEN', storeSettings?.paper_size);
+    }
+    return buildCustomerReceiptEscPos(orderData, storeSettings);
+  };
+
+  const getCurrentTcpTarget = (): { ip: string; port: number } | null => {
+    if (!isAndroidApkRuntime()) return null;
+    if (activeTab === 'BAR') {
+      const ip = String(storeSettings?.bar_printer_ip || '').trim();
+      return ip ? { ip, port: Number(storeSettings?.bar_printer_port) || 9100 } : null;
+    }
+    if (activeTab === 'KITCHEN') {
+      const ip = String(storeSettings?.kitchen_printer_ip || '').trim();
+      return ip ? { ip, port: Number(storeSettings?.kitchen_printer_port) || 9100 } : null;
+    }
+    return getApkCashierPrinterConfig();
+  };
+
+  const currentTcpTarget = getCurrentTcpTarget();
+
   const handlePrint = () => {
-    window.print();
+    triggerSystemPrint();
   };
 
   const handleRawBtPrint = () => {
-    if (activeTab === 'BAR') {
-      sendToRawBt(buildCheckerEscPos(orderData, 'BAR', storeSettings?.paper_size));
-      return;
+    setPrintNotice(null);
+    const launched = sendToRawBt(getCurrentEscPos());
+    if (!launched) {
+      setPrintNotice({
+        text: 'Aplikasi RawBT belum terpasang di HP ini. Install RawBT dari Play Store atau atur IP Printer WiFi/LAN di Pengaturan APK.',
+        isError: true,
+      });
     }
-    if (activeTab === 'KITCHEN') {
-      sendToRawBt(buildCheckerEscPos(orderData, 'KITCHEN', storeSettings?.paper_size));
-      return;
+  };
+
+  const handleTcpPrint = async () => {
+    if (!currentTcpTarget) return;
+    setIsPrintingTcp(true);
+    setPrintNotice(null);
+    try {
+      const res = await printEscPosViaApkTcp(
+        currentTcpTarget.ip,
+        currentTcpTarget.port,
+        getCurrentEscPos()
+      );
+      if (res.success) {
+        setPrintNotice({
+          text: `Berhasil dicetak langsung ke printer ${currentTcpTarget.ip}:${currentTcpTarget.port}`,
+        });
+      } else {
+        setPrintNotice({
+          text: res.error || `Gagal menghubungi printer ${currentTcpTarget.ip}:${currentTcpTarget.port}`,
+          isError: true,
+        });
+      }
+    } finally {
+      setIsPrintingTcp(false);
     }
-    sendToRawBt(buildCustomerReceiptEscPos(orderData, storeSettings));
   };
 
   return (
@@ -501,6 +556,22 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
         </div>
 
         <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee', flexWrap: 'wrap', gap: '8px' }}>
+          {printNotice && (
+            <div
+              style={{
+                width: '100%',
+                padding: '7px 10px',
+                borderRadius: '6px',
+                fontSize: '12px',
+                fontWeight: 600,
+                backgroundColor: printNotice.isError ? '#fef2f2' : '#f0fdf4',
+                color: printNotice.isError ? '#b91c1c' : '#15803d',
+                border: `1px solid ${printNotice.isError ? '#fecaca' : '#bbf7d0'}`,
+              }}
+            >
+              {printNotice.text}
+            </div>
+          )}
           <button type="button" onClick={handlePrint}>
             <Icon name="printer" size={16} />
             Cetak ke Printer
@@ -518,6 +589,22 @@ export function ReceiptModal({ orderData, onClose }: ReceiptModalProps) {
             <Icon name="printer" size={16} />
             Cetak Bluetooth (RawBT)
           </button>
+          {currentTcpTarget && (
+            <button
+              type="button"
+              disabled={isPrintingTcp}
+              onClick={handleTcpPrint}
+              title={`Cetak langsung ke printer jaringan ${currentTcpTarget.ip}:${currentTcpTarget.port}`}
+              style={{
+                backgroundColor: '#eff6ff',
+                color: '#1d4ed8',
+                borderColor: '#bfdbfe',
+              }}
+            >
+              <Icon name="printer" size={16} />
+              {isPrintingTcp ? 'Mencetak...' : 'Cetak WiFi / LAN'}
+            </button>
+          )}
           <button type="button" className="bo-primary" onClick={onClose}>
             <Icon name="check" size={16} />
             Pesanan Baru Selesai

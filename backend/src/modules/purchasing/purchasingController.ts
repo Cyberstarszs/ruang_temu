@@ -203,6 +203,12 @@ export async function createPurchaseOrder(req: Request, res: Response, next: Nex
     conversion_rate: number;
   }> = [];
 
+  const supplierCheck = await pool.query('SELECT id FROM suppliers WHERE id = $1', [supplier_id]);
+  if (supplierCheck.rows.length === 0) {
+    res.status(404).json({ success: false, message: 'Supplier tidak ditemukan.' });
+    return;
+  }
+
   for (const item of items) {
     const ingId = item.ingredient_id || item.ingredientId;
     const q = Number(item.quantity);
@@ -214,7 +220,11 @@ export async function createPurchaseOrder(req: Request, res: Response, next: Nex
     }
 
     const ingCheck = await pool.query('SELECT conversion_rate FROM ingredients WHERE id = $1', [ingId]);
-    const convRate = ingCheck.rows.length > 0 && Number(ingCheck.rows[0].conversion_rate) > 0
+    if (ingCheck.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'Salah satu bahan baku pada PO tidak ditemukan.' });
+      return;
+    }
+    const convRate = Number(ingCheck.rows[0].conversion_rate) > 0
       ? Number(ingCheck.rows[0].conversion_rate)
       : 1;
 
@@ -231,7 +241,9 @@ export async function createPurchaseOrder(req: Request, res: Response, next: Nex
   try {
     await client.query('BEGIN');
 
-    const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
+      .format(new Date())
+      .replace(/-/g, '');
     const timeMs = Date.now().toString().slice(-4);
     const randSuffix = Math.floor(1000 + Math.random() * 9000);
     const poNumber = `PO-${todayStr}-${timeMs}${randSuffix}`;
@@ -418,7 +430,7 @@ export async function receivePurchaseOrder(req: Request, res: Response, next: Ne
 export async function payPurchaseOrder(req: Request, res: Response, next: NextFunction): Promise<void> {
   const { id } = req.params;
   const userId = req.user?.id;
-  const { paymentMethod = 'BANK_TRANSFER', notes, deductFromActiveShift = false } = req.body || {};
+  const { paymentMethod = 'BANK_TRANSFER', notes, deductFromActiveShift = false, shiftId: requestedShiftId, receipt_url } = req.body || {};
 
   const allowedMethods = ['CASH', 'BANK_TRANSFER', 'QRIS', 'DEBIT_CARD'];
   const cleanMethod = String(paymentMethod).toUpperCase();
@@ -454,9 +466,14 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
     const totalAmount = Number(po.total_amount || 0);
 
     if (Boolean(deductFromActiveShift) && cleanMethod === 'CASH' && totalAmount > 0) {
-      const shiftRes = await client.query(
-        `SELECT id, opening_cash FROM cashier_shifts WHERE status = 'OPEN' ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`
-      );
+      const shiftRes = requestedShiftId
+        ? await client.query(
+            `SELECT id, opening_cash FROM cashier_shifts WHERE id = $1 AND status = 'OPEN' FOR UPDATE`,
+            [requestedShiftId]
+          )
+        : await client.query(
+            `SELECT id, opening_cash FROM cashier_shifts WHERE status = 'OPEN' ORDER BY opened_at DESC LIMIT 1 FOR UPDATE`
+          );
       if (shiftRes.rows.length === 0) {
         await client.query('ROLLBACK');
         res.status(400).json({ success: false, message: 'Tidak ada sif kasir aktif (OPEN) untuk memotong kas laci.' });
@@ -492,9 +509,9 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
       }
 
       await client.query(
-        `INSERT INTO cash_movements (shift_id, type, category, description, amount)
-         VALUES ($1, 'CASH_OUT', 'PEMBELIAN_PO', $2, $3)`,
-        [activeShift.id, `Pelunasan ${po.po_number}${notes ? `: ${notes}` : ''}`, totalAmount]
+        `INSERT INTO cash_movements (shift_id, type, category, description, amount, receipt_url)
+         VALUES ($1, 'CASH_OUT', 'PEMBELIAN_PO', $2, $3, $4)`,
+        [activeShift.id, `Pelunasan ${po.po_number}${notes ? `: ${notes}` : ''}`, totalAmount, receipt_url || null]
       );
       linkedShiftId = activeShift.id;
     }

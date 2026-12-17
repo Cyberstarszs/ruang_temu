@@ -16,13 +16,17 @@ function toJakartaYmd(val: string | Date): string {
 }
 
 function generateOrderNumber(): string {
-  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const todayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' })
+    .format(new Date())
+    .replace(/-/g, '');
   const timeMs = Date.now().toString().slice(-4);
   const rand = Math.floor(1000 + Math.random() * 9000);
   return `RT-${todayStr}-${timeMs}${rand}`;
 }
 
 export interface DirectCheckoutInput {
+  clientOfflineId?: string;
+  suppressPrint?: boolean;
   shiftId: string;
   tableId?: string | null;
   tableNumberFallback?: string | null;
@@ -65,6 +69,8 @@ export class OrderService {
     const client = await pool.connect();
     try {
       let {
+        clientOfflineId,
+        suppressPrint,
         shiftId,
         tableId,
         tableNumberFallback,
@@ -98,7 +104,24 @@ export class OrderService {
 
       await client.query('BEGIN');
 
-      const isOfflineSyncOrder = Boolean(notes && notes.includes('[OFFLINE SYNC]'));
+      const cleanClientOfflineId = clientOfflineId ? String(clientOfflineId).trim() : null;
+      if (cleanClientOfflineId) {
+        const dupRes = await client.query(
+          `SELECT * FROM orders WHERE client_offline_id = $1`,
+          [cleanClientOfflineId]
+        );
+        if (dupRes.rows.length > 0) {
+          await client.query('COMMIT');
+          const existingOrder = dupRes.rows[0];
+          return {
+            ...existingOrder,
+            order: existingOrder,
+            idempotentReplay: true,
+          };
+        }
+      }
+
+      const isOfflineSyncOrder = Boolean(cleanClientOfflineId || (notes && /\[OFFLINE SYNC/i.test(notes)));
       let offlineReroutedFromShiftId: string | null = null;
 
       // 1. Verify active shift (with offline sync auto-reroute to current active shift when original shift closed)
@@ -124,28 +147,22 @@ export class OrderService {
 
       if (!shiftIsOpen) {
         if (isOfflineSyncOrder) {
-          // Prefer syncing cashier's active shift first, then any open store shift
-          let rerouteRes = user?.id
+          // Only auto-reroute to an open shift owned by the SAME cashier so another cashier's drawer is never inflated
+          const rerouteRes = user?.id
             ? await client.query(
                 `SELECT id FROM cashier_shifts WHERE cashier_id = $1 AND status = 'OPEN' ORDER BY opened_at DESC LIMIT 1 FOR SHARE`,
                 [user.id]
               )
             : { rows: [] };
 
-          if (rerouteRes.rows.length === 0) {
-            rerouteRes = await client.query(
-              `SELECT id FROM cashier_shifts WHERE status = 'OPEN' ORDER BY opened_at DESC LIMIT 1 FOR SHARE`
-            );
-          }
-
           if (rerouteRes.rows.length > 0) {
             offlineReroutedFromShiftId = effectiveShiftId || shiftId || null;
             effectiveShiftId = rerouteRes.rows[0].id;
-            notes = `${notes} [Auto-Reroute: Dialihkan dari sif lama yang sudah tutup ke sif aktif]`;
+            notes = `${notes} [Auto-Reroute: Dialihkan dari sif lama yang sudah tutup ke sif aktif kasir]`;
           } else {
             throw {
               statusCode: 400,
-              message: 'Sif asal transaksi offline sudah ditutup dan belum ada sif aktif saat ini. Silakan buka sif kasir terlebih dahulu lalu tekan Sinkronkan Ulang.',
+              message: 'Sif asal transaksi offline sudah ditutup dan Anda belum membuka sif aktif. Silakan buka sif terlebih dahulu lalu tekan Sinkronkan Ulang.',
             };
           }
         } else {
@@ -258,12 +275,17 @@ export class OrderService {
           });
         }
 
-        // Apply price adjustment: use explicit unitPriceAdjustment relative to baseUnitPrice if provided, or fallback to parsed deltas
+        // Apply price adjustment: use explicit non-negative unitPriceAdjustment relative to baseUnitPrice if provided, or fallback to parsed deltas
         if (item.unitPriceAdjustment !== undefined && item.unitPriceAdjustment !== null) {
-          itemFinalUnitPrice = baseUnitPrice + Number(item.unitPriceAdjustment);
+          const adj = Number(item.unitPriceAdjustment);
+          if (!Number.isFinite(adj) || adj < 0) {
+            throw { statusCode: 400, message: 'Penyesuaian harga item tidak valid.' };
+          }
+          itemFinalUnitPrice = baseUnitPrice + adj;
         } else {
           itemFinalUnitPrice += parsedTextModifierDeltaSum;
         }
+        itemFinalUnitPrice = Math.max(0, itemFinalUnitPrice);
 
         const itemSubtotal = itemFinalUnitPrice * item.quantity;
         subtotal += itemSubtotal;
@@ -636,14 +658,15 @@ export class OrderService {
       const orderNumber = generateOrderNumber();
       const orderRes = await client.query(
         `INSERT INTO orders (
-          order_number, shift_id, cashier_id, table_id, customer_id, reservation_id, promo_id,
+          order_number, client_offline_id, shift_id, cashier_id, table_id, customer_id, reservation_id, promo_id,
           order_type, subtotal, discount_amount, redeemed_points, points_discount_amount, claimed_down_payment,
           tax_rate, tax_amount, service_charge_rate, service_charge_amount, rounding_amount,
           total_amount, total_hpp, status, notes, paid_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'PAID', $21, NOW())
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'PAID', $22, NOW())
         RETURNING *`,
         [
           orderNumber,
+          cleanClientOfflineId,
           effectiveShiftId,
           user?.id || null,
           resolvedTableId,
@@ -866,6 +889,7 @@ export class OrderService {
         items: preparedItems,
         payments: paymentsList,
         notes,
+        suppressPrint: Boolean(suppressPrint),
       });
 
       return {
@@ -1037,18 +1061,32 @@ export class OrderService {
         );
       }
 
-      // 3. Rollback earned loyalty points & restore any redeemed points on customer row lock
+      // 3. Rollback earned loyalty points, restore redeemed points, and re-evaluate customer tier
       if (order.customer_id) {
         await client.query(`SELECT id FROM customers WHERE id = $1 FOR UPDATE`, [order.customer_id]);
         const orderNetSpend = Math.max(0, Number(order.subtotal || 0) - Number(order.discount_amount || 0));
         const pointsEarnedToDeduct = Math.floor(orderNetSpend / 10000);
         const pointsRedeemedToRefund = Math.max(0, Number(order.redeemed_points || 0));
-        if (pointsEarnedToDeduct > 0 || pointsRedeemedToRefund > 0) {
-          await client.query(
-            `UPDATE customers SET loyalty_points = GREATEST(0, loyalty_points - $1 + $2) WHERE id = $3`,
-            [pointsEarnedToDeduct, pointsRedeemedToRefund, order.customer_id]
-          );
-        }
+
+        const spendRes = await client.query(
+          `SELECT COALESCE(SUM(total_amount), 0) as lifetime_spend
+           FROM orders
+           WHERE customer_id = $1 AND status = 'PAID'`,
+          [order.customer_id]
+        );
+        const lifetimeSpend = Number(spendRes.rows[0]?.lifetime_spend || 0);
+        let recalculatedTier = 'CLASSIC';
+        if (lifetimeSpend >= 2000000) recalculatedTier = 'PLATINUM';
+        else if (lifetimeSpend >= 750000) recalculatedTier = 'GOLD';
+        else if (lifetimeSpend >= 250000) recalculatedTier = 'SILVER';
+
+        await client.query(
+          `UPDATE customers
+           SET loyalty_points = GREATEST(0, loyalty_points - $1 + $2),
+               tier = $3
+           WHERE id = $4`,
+          [pointsEarnedToDeduct, pointsRedeemedToRefund, recalculatedTier, order.customer_id]
+        );
       }
 
       // 4. Restock ingredients if requested
@@ -1158,6 +1196,7 @@ export class OrderService {
             crossShiftVoid: originShiftStatus === 'CLOSED',
             cashRefundAmount: cashPaidAmount,
             refundMovementShiftId,
+            refundSource: refundMovementShiftId ? 'ACTIVE_DRAWER' : (cashPaidAmount > 0 ? 'OWNER_KAS_BESAR' : null),
             crossShiftCashNote: crossShiftCashNote || undefined,
           }),
         ]

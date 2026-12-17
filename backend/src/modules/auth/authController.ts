@@ -1,27 +1,18 @@
 import { Request, Response, NextFunction } from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import fs from 'fs';
-import path from 'path';
-import crypto from 'crypto';
 import { pool } from '../../config/database';
+import { getJwtSecret } from '../../middlewares/auth';
+import { saveValidatedBase64Image } from '../../utils/imageUpload';
 
-function saveFacePhotoBase64(base64Str: string, prefix: string): string | null {
-  const matches = base64Str.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/i);
-  if (!matches) return null;
-  const ext = matches[1].toLowerCase() === 'jpeg' ? 'jpg' : matches[1].toLowerCase();
-  const buffer = Buffer.from(matches[2], 'base64');
-  if (buffer.length > 5 * 1024 * 1024) {
-    throw { statusCode: 400, message: 'Ukuran foto wajah maksimal 5MB.' };
-  }
-  const facesDir = path.resolve(__dirname, '../../../uploads/faces');
-  if (!fs.existsSync(facesDir)) {
-    fs.mkdirSync(facesDir, { recursive: true });
-  }
-  const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const filename = `${safePrefix}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.${ext}`;
-  fs.writeFileSync(path.join(facesDir, filename), buffer);
-  return `/uploads/faces/${filename}`;
+async function saveFacePhotoBase64(base64Str: string, prefix: string): Promise<string | null> {
+  const saved = await saveValidatedBase64Image({
+    dataUrl: base64Str,
+    targetSubdir: 'faces',
+    prefix,
+    allowGif: false,
+  });
+  return saved.url;
 }
 
 function parseFaceDescriptor(raw: any): number[] | null {
@@ -70,7 +61,7 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
       role: user.role,
     };
 
-    const secret = process.env.JWT_SECRET || 'ruang_temu_production_key_38f2b8491e0a84e27f';
+    const secret = getJwtSecret();
     const token = jwt.sign(payload, secret, {
       algorithm: 'HS256',
       expiresIn: (process.env.JWT_EXPIRES_IN || '12h') as any,
@@ -178,7 +169,7 @@ export async function createUser(req: Request, res: Response, next: NextFunction
 
     let facePhotoUrl: string | null = null;
     if (typeof face_photo === 'string' && face_photo.trim().startsWith('data:image/')) {
-      facePhotoUrl = saveFacePhotoBase64(face_photo.trim(), username.trim().toLowerCase());
+      facePhotoUrl = await saveFacePhotoBase64(face_photo.trim(), username.trim().toLowerCase());
     }
 
     const salt = await bcrypt.genSalt(10);
@@ -307,7 +298,7 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
       values.push(JSON.stringify(parsedDescriptor));
 
       if (typeof face_photo === 'string' && face_photo.trim().startsWith('data:image/')) {
-        const savedUrl = saveFacePhotoBase64(face_photo.trim(), targetUser.username);
+        const savedUrl = await saveFacePhotoBase64(face_photo.trim(), targetUser.username);
         if (savedUrl) {
           updates.push(`face_photo_url = $${idx++}`);
           values.push(savedUrl);

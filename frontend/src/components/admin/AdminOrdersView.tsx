@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useOfflineSync } from '@/context/OfflineSyncContext';
 import { Order, StoreSettings } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
@@ -41,6 +42,7 @@ const formatModifiers = (modifiers: any): string => {
 const PAGE_SIZE = 100;
 
 export function AdminOrdersView() {
+  const { offlineOrders } = useOfflineSync();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -82,6 +84,7 @@ export function AdminOrdersView() {
   const [restockStock, setRestockStock] = useState(true);
   const [voidError, setVoidError] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
+  const [toastMessage, setToastMessage] = useState('');
   const [storeSettings, setStoreSettings] = useState<Partial<StoreSettings> | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -201,6 +204,33 @@ export function AdminOrdersView() {
       if (dateRange.to) params.to = dateRange.to;
 
       const res = await api.orders.getOrders(params);
+      const localPendingOrders: Order[] = !append
+        ? (offlineOrders || [])
+            .filter((o) => o.status === 'PENDING' || o.status === 'FAILED')
+            .map((o) => ({
+              id: o.id,
+              order_number: o.orderNumber,
+              order_type: o.receiptData?.orderType || o.payload?.orderType || 'DINE_IN',
+              table_number: o.receiptData?.tableNumber || o.payload?.tableNumberFallback || null,
+              cashier_name: o.receiptData?.cashierName || 'Kasir (Offline)',
+              customer_name: o.receiptData?.customerName || undefined,
+              subtotal: Number(o.receiptData?.subtotal || 0),
+              discount_amount: Number(o.receiptData?.discountAmount || 0),
+              tax_rate: Number(o.receiptData?.taxRate || 0),
+              tax_amount: Number(o.receiptData?.taxAmount || 0),
+              service_charge_rate: Number(o.receiptData?.serviceChargeRate || 0),
+              service_charge_amount: Number(o.receiptData?.serviceChargeAmount || 0),
+              rounding_amount: Number(o.receiptData?.roundingAmount || 0),
+              claimed_down_payment: Number(o.receiptData?.claimedDownPayment || 0),
+              total_amount: Number(o.receiptData?.totalAmount || 0),
+              status: 'PAID',
+              notes: `[ANTREAN OFFLINE] ${o.payload?.notes || ''}`.trim(),
+              created_at: o.createdAt,
+              items: o.receiptData?.items || [],
+              payments: o.receiptData?.payments || [],
+            })) as any
+        : [];
+
       if (res.success && res.data) {
         if (append) {
           setOrders((prev) => {
@@ -209,7 +239,7 @@ export function AdminOrdersView() {
             return [...prev, ...uniqueNext];
           });
         } else {
-          setOrders(res.data);
+          setOrders([...localPendingOrders, ...res.data]);
         }
         if (res.meta) {
           setTotalOrders(Number(res.meta.total || res.data.length));
@@ -219,6 +249,8 @@ export function AdminOrdersView() {
         } else {
           setTotalOrders((prev) => (append ? prev : res.data.length));
         }
+      } else if (!append && localPendingOrders.length > 0) {
+        setOrders(localPendingOrders);
       }
     } catch (err) {
       console.error('Failed to load orders ledger:', err);
@@ -232,6 +264,13 @@ export function AdminOrdersView() {
 
   useEffect(() => {
     loadOrders();
+  }, [dateRange.from, dateRange.to]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSynced = () => loadOrders();
+    window.addEventListener('ruang-temu:sync-completed', onSynced);
+    return () => window.removeEventListener('ruang-temu:sync-completed', onSynced);
   }, [dateRange.from, dateRange.to]);
 
   const handleExecuteVoid = async (e: React.FormEvent) => {
@@ -250,7 +289,8 @@ export function AdminOrdersView() {
       });
 
       if (res.success) {
-        alert(res.message || 'Transaksi berhasil dibatalkan (void).');
+        setToastMessage(res.message || 'Transaksi berhasil dibatalkan (void).');
+        setTimeout(() => setToastMessage(''), 3500);
         setVoidingOrder(null);
         setSelectedOrder(null);
         setManagerPin('');
@@ -482,6 +522,21 @@ export function AdminOrdersView() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {toastMessage && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderRadius: '10px',
+            background: '#edf3ee',
+            border: '1px solid #c8d6ca',
+            color: '#2e4733',
+            fontSize: '12.5px',
+            fontWeight: 600,
+          }}
+        >
+          {toastMessage}
+        </div>
+      )}
       {/* 1. TOP BAR KONTROL: Rentang Tanggal & Tombol Aksi */}
       <div
         style={{

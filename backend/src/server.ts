@@ -7,6 +7,8 @@ import { ensureCategorySchema } from './database/ensureCategorySchema';
 import { ensureVariantSchema } from './database/ensureVariantSchema';
 import { ensureAttendanceSchema } from './database/ensureAttendanceSchema';
 import { ensurePrinterSchema } from './database/ensurePrinterSchema';
+import { ensureQrisSchema } from './database/ensureQrisSchema';
+import { ensureOfflineSyncSchema } from './database/ensureOfflineSyncSchema';
 import { initializePrintListener } from './modules/printing/printListener';
 import { initializeOrderSocketListener } from './modules/orders/orderSocketListener';
 
@@ -36,6 +38,8 @@ async function bootstrap() {
   await ensureVariantSchema();
   await ensureAttendanceSchema();
   await ensurePrinterSchema();
+  await ensureQrisSchema();
+  await ensureOfflineSyncSchema();
 
   server.listen(PORT, () => {
     console.log(`====================================================`);

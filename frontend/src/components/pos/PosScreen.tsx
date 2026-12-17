@@ -2,12 +2,23 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Product, DiningTable, Customer, CartItem, CartCustomization, Order, HeldOrder } from '@/types';
-import { api } from '@/lib/api';
-import { getSocket } from '@/lib/socket';
+import { api, isAndroidApkRuntime } from '@/lib/api';
+import {
+  buildCheckerEscPos,
+  buildCustomerReceiptEscPos,
+  getApkCashierPrinterConfig,
+  printEscPosViaApkTcp,
+} from '@/lib/rawbt';
+import { useSocket } from '@/context/SocketContext';
 import { useShift } from '@/context/ShiftContext';
 import { useCart } from '@/context/CartContext';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
-import { saveOfflineOrder, cacheCatalogData, getCachedCatalogData } from '@/lib/offlineQueue';
+import {
+  saveOfflineOrder,
+  cacheCatalogData,
+  getCachedCatalogData,
+  markOfflineOrderPrintedLocally,
+} from '@/lib/offlineQueue';
 import { PosHeader } from './PosHeader';
 import { ProductCard } from './ProductCard';
 import { ProductCustomizationModal } from './ProductCustomizationModal';
@@ -30,6 +41,7 @@ interface PosScreenProps {
 export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const { shift, hasActiveShift, isLoading: shiftLoading, refreshShift } = useShift();
   const { isOnline, refreshPendingCount } = useOfflineSync();
+  const { socket } = useSocket();
 
   // State: Data from Backend
   const [products, setProducts] = useState<Product[]>([]);
@@ -93,7 +105,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   } = useCart();
 
   // State: Modals
-  const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
+  const [customizingProductId, setCustomizingProductId] = useState<string | null>(null);
+  const customizingProduct = products.find((product) => product.id === customizingProductId);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any | null>(null);
@@ -129,20 +142,27 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   };
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const catalogRequest = useRef(0);
+  const catalogLoaded = useRef(false);
 
   // Fetch initial products, tables, and pending QR count (dengan caching offline IndexedDB)
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (background = false) => {
+    const silentRefresh = background && catalogLoaded.current;
+    const requestId = ++catalogRequest.current;
     try {
-      setLoadingData(true);
+      if (!silentRefresh) setLoadingData(true);
       const [prodRes, tableRes, catRes] = await Promise.all([
         api.products.getAll(),
         api.tables.getAll(),
         api.products.getCategories().catch(() => ({ success: false, data: [] })),
       ]);
 
+      if (requestId !== catalogRequest.current) return;
+      const cacheWrites: Promise<void>[] = [];
       if (prodRes.success && prodRes.data) {
         setProducts(prodRes.data);
-        await cacheCatalogData('products', prodRes.data);
+        catalogLoaded.current = true;
+        cacheWrites.push(cacheCatalogData('products', prodRes.data));
 
         // Pre-warm / prefetch gambar katalog ke Service Worker Image Cache
         if (typeof window !== 'undefined' && 'caches' in window) {
@@ -156,20 +176,23 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       }
       if (tableRes.success && tableRes.data) {
         setTables(tableRes.data);
-        await cacheCatalogData('tables', tableRes.data);
+        cacheWrites.push(cacheCatalogData('tables', tableRes.data));
       }
       if (catRes.success && Array.isArray(catRes.data) && catRes.data.length > 0) {
         const names = catRes.data.map((c: any) => c.name).filter(Boolean);
         setCategoryNames(names);
-        await cacheCatalogData('categories', names);
+        cacheWrites.push(cacheCatalogData('categories', names));
       }
+      await Promise.allSettled(cacheWrites);
     } catch (err) {
+      if (requestId !== catalogRequest.current || silentRefresh) return;
       console.warn('Error loading master data, fallback to IndexedDB cache:', err);
       const [cachedProds, cachedTables, cachedCats] = await Promise.all([
         getCachedCatalogData<Product[]>('products'),
         getCachedCatalogData<DiningTable[]>('tables'),
         getCachedCatalogData<string[]>('categories'),
       ]);
+      if (requestId !== catalogRequest.current) return;
 
       if (cachedCats && cachedCats.length > 0) {
         setCategoryNames(cachedCats);
@@ -186,9 +209,21 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         setTables(cachedTables);
       }
     } finally {
-      setLoadingData(false);
+      if (requestId === catalogRequest.current) setLoadingData(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleSyncDone = () => {
+      void loadData(true);
+      void refreshShift();
+    };
+    window.addEventListener('ruang-temu:sync-completed', handleSyncDone);
+    return () => {
+      window.removeEventListener('ruang-temu:sync-completed', handleSyncDone);
+    };
+  }, [loadData, refreshShift]);
 
   useEffect(() => {
     loadData();
@@ -208,8 +243,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
   // WebSocket real-time updates
   useEffect(() => {
-    const socket = getSocket();
     if (!socket) return;
+
+    const refreshCatalog = () => { void loadData(true); };
 
     const handleTableChange = (data: { tableId: string; tableNumber: string; status: any }) => {
       setTables((prev) =>
@@ -230,14 +266,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     socket.on('printer:error', handlePrinterError);
     socket.on('printer:offline', handlePrinterError);
     socket.on('printer:agent_status', handleAgentStatus);
+    socket.on('catalog:products_changed', refreshCatalog);
+    socket.on('connect', refreshCatalog);
 
     return () => {
       socket.off('table:status_change', handleTableChange);
       socket.off('printer:error', handlePrinterError);
       socket.off('printer:offline', handlePrinterError);
       socket.off('printer:agent_status', handleAgentStatus);
+      socket.off('catalog:products_changed', refreshCatalog);
+      socket.off('connect', refreshCatalog);
     };
-  }, []);
+  }, [socket, loadData]);
 
   // Keyboard Shortcuts (F2: search, F4: pay, Escape: close)
   useEffect(() => {
@@ -256,7 +296,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           }
         }
       } else if (e.key === 'Escape') {
-        setCustomizingProduct(null);
+        setCustomizingProductId(null);
         setCustomerModalOpen(false);
         setPaymentModalOpen(false);
         setReceiptData(null);
@@ -308,13 +348,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
   // Cart handlers delegating to CartContext
   const handleQuickAdd = (product: Product) => {
-    const hasVariants = Boolean(product.variants && product.variants.length > 0);
-    if (hasVariants || product.category === 'Kopi' || product.category === 'Non-Kopi') {
-      setCustomizingProduct(product);
-      return;
+    if (cartQuickAdd(product, (selected) => setCustomizingProductId(selected.id))) {
+      showToast(`${product.name} ditambahkan ke pesanan.`);
     }
-    cartQuickAdd(product);
-    showToast(`${product.name} ditambahkan ke pesanan.`);
   };
 
   const handleCustomizationConfirm = (
@@ -323,7 +359,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     customization: CartCustomization
   ) => {
     cartCustomizationConfirm(product, quantity, customization);
-    showToast(`${product.name} (+pilihan) ditambahkan.`);
+    showToast(`${product.name} ditambahkan ke pesanan.`);
   };
 
   const handleUpdateQuantity = (index: number, newQty: number) => {
@@ -482,6 +518,79 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       handleClearCart();
       setPaymentModalOpen(false);
       showToast(`⚡ Mode Offline: Transaksi #${saved.orderNumber} disimpan di kasir. Struk siap dicetak!`);
+
+      // Jika berjalan di APK Android, tetap cetak langsung ke printer WiFi/LAN lokal (kasir, bar, dapur) tanpa VPS!
+      if (isAndroidApkRuntime()) {
+        void (async () => {
+          try {
+            let cachedSettings: any = null;
+            try {
+              const raw = localStorage.getItem('ruang_temu_store_settings_cache');
+              if (raw) cachedSettings = JSON.parse(raw);
+            } catch {}
+
+            const paperSize = cachedSettings?.paper_size;
+            const mode = cachedSettings?.printer_dispatch_mode || 'RELAY_AGENT';
+            const printJobs: Promise<{ station: string; success: boolean; error?: string }>[] = [];
+
+            const cashierPrinter = getApkCashierPrinterConfig();
+            if (cashierPrinter && cachedSettings?.auto_print_receipt !== false) {
+              printJobs.push(
+                printEscPosViaApkTcp(
+                  cashierPrinter.ip,
+                  cashierPrinter.port,
+                  buildCustomerReceiptEscPos(saved.receiptData, cachedSettings)
+                ).then((r) => ({ station: 'KASIR', ...r }))
+              );
+            }
+
+            const hasBar = offlineReceipt.items.some((i) => i.printTarget === 'BAR_PRINTER');
+            const hasKitchen = offlineReceipt.items.some((i) => i.printTarget === 'KITCHEN_PRINTER');
+            let stationCheckerCount = 0;
+
+            if (mode !== 'CASHIER_ONLY') {
+              if (hasBar && cachedSettings?.auto_print_bar !== false && cachedSettings?.bar_printer_ip) {
+                stationCheckerCount++;
+                printJobs.push(
+                  printEscPosViaApkTcp(
+                    cachedSettings.bar_printer_ip,
+                    Number(cachedSettings.bar_printer_port) || 9100,
+                    buildCheckerEscPos(saved.receiptData, 'BAR', paperSize)
+                  ).then((r) => ({ station: 'BAR', ...r }))
+                );
+              }
+              if (hasKitchen && cachedSettings?.auto_print_kitchen !== false && cachedSettings?.kitchen_printer_ip) {
+                stationCheckerCount++;
+                printJobs.push(
+                  printEscPosViaApkTcp(
+                    cachedSettings.kitchen_printer_ip,
+                    Number(cachedSettings.kitchen_printer_port) || 9100,
+                    buildCheckerEscPos(saved.receiptData, 'KITCHEN', paperSize)
+                  ).then((r) => ({ station: 'DAPUR', ...r }))
+                );
+              }
+            }
+
+            if (printJobs.length === 0) return;
+            const results = await Promise.all(printJobs);
+            const checkerSuccessCount = results.filter(
+              (r) => (r.station === 'BAR' || r.station === 'DAPUR') && r.success
+            ).length;
+
+            if (stationCheckerCount > 0 && checkerSuccessCount === stationCheckerCount) {
+              await markOfflineOrderPrintedLocally(saved.id);
+              showToast('Struk & checker Bar/Dapur tercetak langsung via jaringan lokal.');
+            } else {
+              const failedStations = results.filter((r) => !r.success).map((r) => r.station);
+              if (failedStations.length > 0) {
+                showToast(
+                  `Printer WiFi/LAN (${failedStations.join(', ')}) belum terjangkau — gunakan tombol Bluetooth RawBT di struk.`
+                );
+              }
+            }
+          } catch {}
+        })();
+      }
     };
 
     // Jika perangkat mendeteksi sedang offline, langsung simpan ke IndexedDB
@@ -542,11 +651,15 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     } catch (err: any) {
       // Deteksi kegagalan jaringan (Wi-Fi putus / timeout / server offline)
       const isNetworkIssue =
+        !isOnline ||
         !navigator.onLine ||
+        err.isNetworkError === true ||
         err.name === 'TypeError' ||
+        err.name === 'AbortError' ||
         err.message?.toLowerCase().includes('fetch') ||
         err.message?.toLowerCase().includes('network') ||
         err.message?.toLowerCase().includes('failed') ||
+        err.statusCode === 0 ||
         err.statusCode === 502 ||
         err.statusCode === 503 ||
         err.statusCode === 504 ||
@@ -801,14 +914,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                     key={p.id}
                     product={p}
                     quantityInCart={inCart}
-                    onSelect={(prod) => {
-                      const hasVariants = Boolean(prod.variants && prod.variants.length > 0);
-                      if (hasVariants || prod.category === 'Kopi' || prod.category === 'Non-Kopi') {
-                        setCustomizingProduct(prod);
-                      } else {
-                        handleQuickAdd(prod);
-                      }
-                    }}
+                    onSelect={handleQuickAdd}
                     onQuickAdd={handleQuickAdd}
                     onToggleFavorite={handleToggleFavorite}
                   />
@@ -939,8 +1045,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       {/* Product Customization Modal */}
       {customizingProduct && (
         <ProductCustomizationModal
+          key={customizingProduct.id}
           product={customizingProduct}
-          onClose={() => setCustomizingProduct(null)}
+          onClose={() => setCustomizingProductId(null)}
           onConfirm={handleCustomizationConfirm}
         />
       )}

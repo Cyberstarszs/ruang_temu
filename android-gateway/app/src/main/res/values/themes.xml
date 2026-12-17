@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.RuangTemuGateway" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#57695B</item>
+        <item name="colorPrimaryVariant">#3D4A40</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+    </style>
+</resources>

@@ -12,6 +12,7 @@ export function initializePrintListener() {
   // 1. ORDER PAID -> PRINT PRODUCTION CHECKERS
   eventBus.on(ORDER_EVENTS.ORDER_PAID, async (event: OrderPaidEvent) => {
     try {
+      if (event.suppressPrint) return;
       const cfg = await getActivePrinterConfig();
       if (cfg.mode === 'CASHIER_ONLY') return;
 

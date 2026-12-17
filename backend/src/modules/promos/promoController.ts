@@ -1,12 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
+import { calendarDate } from '../../middlewares/validate';
 
 export async function getPromos(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await pool.query(`
       SELECT * FROM promos 
       WHERE is_active = TRUE 
-        AND CURRENT_DATE BETWEEN start_date AND end_date
+        AND (NOW() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN start_date AND end_date
         AND (quota IS NULL OR used_count < quota)
       ORDER BY name ASC
     `);
@@ -30,8 +31,8 @@ export async function validatePromo(req: Request, res: Response, next: NextFunct
 
     const promoRes = await pool.query(`
       SELECT *, 
-        (CURRENT_DATE < start_date) as is_upcoming,
-        (CURRENT_DATE > end_date) as is_expired
+        ((NOW() AT TIME ZONE 'Asia/Jakarta')::date < start_date) as is_upcoming,
+        ((NOW() AT TIME ZONE 'Asia/Jakarta')::date > end_date) as is_expired
       FROM promos 
       WHERE UPPER(code) = $1
     `, [code.trim().toUpperCase()]);
@@ -108,10 +109,10 @@ export async function getAllPromosForAdmin(req: Request, res: Response, next: Ne
   try {
     const result = await pool.query(`
       SELECT *,
-        (CURRENT_DATE < start_date) as is_upcoming,
-        (CURRENT_DATE > end_date) as is_expired,
+        ((NOW() AT TIME ZONE 'Asia/Jakarta')::date < start_date) as is_upcoming,
+        ((NOW() AT TIME ZONE 'Asia/Jakarta')::date > end_date) as is_expired,
         (quota IS NOT NULL AND used_count >= quota) as is_quota_full,
-        (is_active = TRUE AND CURRENT_DATE BETWEEN start_date AND end_date AND (quota IS NULL OR used_count < quota)) as is_running
+        (is_active = TRUE AND (NOW() AT TIME ZONE 'Asia/Jakarta')::date BETWEEN start_date AND end_date AND (quota IS NULL OR used_count < quota)) as is_running
       FROM promos 
       ORDER BY created_at DESC
     `);
@@ -145,7 +146,11 @@ export async function createPromo(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    if (new Date(start_date) > new Date(end_date)) {
+    if (!calendarDate.safeParse(start_date).success || !calendarDate.safeParse(end_date).success) {
+      res.status(400).json({ success: false, message: 'Tanggal promo tidak valid. Gunakan YYYY-MM-DD.' });
+      return;
+    }
+    if (start_date > end_date) {
       res.status(400).json({ success: false, message: 'Tanggal mulai tidak boleh melebihi tanggal berakhir.' });
       return;
     }
@@ -210,7 +215,11 @@ export async function updatePromo(req: Request, res: Response, next: NextFunctio
       return;
     }
 
-    if (new Date(start_date) > new Date(end_date)) {
+    if (!calendarDate.safeParse(start_date).success || !calendarDate.safeParse(end_date).success) {
+      res.status(400).json({ success: false, message: 'Tanggal promo tidak valid. Gunakan YYYY-MM-DD.' });
+      return;
+    }
+    if (start_date > end_date) {
       res.status(400).json({ success: false, message: 'Tanggal mulai tidak boleh melebihi tanggal berakhir.' });
       return;
     }

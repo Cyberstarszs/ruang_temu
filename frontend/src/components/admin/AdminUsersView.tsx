@@ -70,6 +70,7 @@ export function AdminUsersView() {
   const [editFaceCapture, setEditFaceCapture] = useState<FaceCaptureResult | null>(null);
   const [editError, setEditError] = useState('');
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
+  const [isCreatingUser, setIsCreatingUser] = useState(false);
 
   // Toast / Status Notification
   const [toastMessage, setToastMessage] = useState('');
@@ -152,7 +153,7 @@ export function AdminUsersView() {
   const handleToggleActive = async (user: StaffUser) => {
     // Safety Guard 1: Prevent user from deactivating their own account
     if (currentUser?.id === user.id) {
-      alert('Tindakan Dicegah: Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.');
+      showToast('Tindakan Dicegah: Anda tidak dapat menonaktifkan akun Anda sendiri yang sedang digunakan.');
       return;
     }
 
@@ -172,14 +173,21 @@ export function AdminUsersView() {
         showToast(`Status akun ${user.name} berhasil diubah.`);
       }
     } catch (err: any) {
-      alert(err.message || 'Gagal mengubah status staf.');
+      showToast(err.message || 'Gagal mengubah status staf.');
     }
   };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreatingUser) return;
+
     if (!name.trim() || !username.trim() || !password) {
       setModalError('Nama, username, dan password wajib diisi.');
+      return;
+    }
+
+    if (password.length < 4) {
+      setModalError('Kata sandi minimal 4 karakter.');
       return;
     }
 
@@ -188,6 +196,8 @@ export function AdminUsersView() {
       return;
     }
 
+    setIsCreatingUser(true);
+    setModalError('');
     try {
       const res = await api.users.create({
         name: name.trim(),
@@ -212,6 +222,8 @@ export function AdminUsersView() {
       }
     } catch (err: any) {
       setModalError(err.message || 'Gagal mendaftarkan pengguna.');
+    } finally {
+      setIsCreatingUser(false);
     }
   };
 
@@ -1721,6 +1733,7 @@ export function AdminUsersView() {
                 </button>
                 <button
                   type="submit"
+                  disabled={isCreatingUser}
                   style={{
                     padding: '10px 20px',
                     background: '#57695b',
@@ -1729,11 +1742,12 @@ export function AdminUsersView() {
                     borderRadius: '10px',
                     fontSize: '13px',
                     fontWeight: 700,
-                    cursor: 'pointer',
+                    cursor: isCreatingUser ? 'not-allowed' : 'pointer',
+                    opacity: isCreatingUser ? 0.65 : 1,
                     boxShadow: '0 2px 5px rgba(87, 105, 91, 0.25)',
                   }}
                 >
-                  Daftarkan Staf
+                  {isCreatingUser ? 'Menyimpan...' : 'Daftarkan Staf'}
                 </button>
               </div>
             </form>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { getProductOptions } from '@/lib/productOptions';
 import { Product } from '@/types';
 import { rupiah } from '@/lib/utils';
 import { Plus, Check, Coffee, UtensilsCrossed, Star } from 'lucide-react';
@@ -63,24 +64,15 @@ export function ProductCard({
   React.useEffect(() => {
     setImageError(!resolvedImage);
   }, [resolvedImage]);
-  const isSoldOut = Boolean(product.isSoldOut || product.is_force_sold_out || product.is_auto_sold_out);
+  const options = getProductOptions(product);
+  const availableOptions = options.filter((option) => !option.soldOut);
+  const isSoldOut = availableOptions.length === 0;
+  const displayPrice = Math.min(...(isSoldOut ? options : availableOptions).map((option) => option.price));
   const isFavorite = Boolean(product.is_favorite);
 
-  // Promo calculation matching reference design (15% discount ratio)
-  const hasPromo = Boolean(
-    product.has_promo ||
-    (product.original_price && Number(product.original_price) > Number(product.price)) ||
-    product.is_favorite ||
-    ['KOP-001', 'KOP-002', 'KOP-003', 'NON-001'].includes(product.sku) ||
-    ['cappuccino', 'espresso', 'americano', 'latte', 'promo'].some((term) =>
-      (product.name || '').toLowerCase().includes(term)
-    )
-  );
-  const originalPrice = product.original_price
-    ? Number(product.original_price)
-    : hasPromo
-    ? Math.round((Number(product.price) / 0.85) / 1000) * 1000
-    : undefined;
+  const originalPrice = Number(product.original_price);
+  const hasOriginalPrice = options.length === 1 && originalPrice > displayPrice;
+  const hasPromo = Boolean(product.has_promo || hasOriginalPrice);
 
   return (
     <article
@@ -91,7 +83,8 @@ export function ProductCard({
         onSelect(product);
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !isSoldOut) {
+        if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && !isSoldOut) {
+          e.preventDefault();
           onSelect(product);
         }
       }}
@@ -346,7 +339,7 @@ export function ProductCard({
           {/* Price Container */}
           <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
             <div style={{ display: 'flex', alignItems: 'baseline', gap: '5px', minWidth: 0, overflow: 'hidden' }}>
-              {hasPromo && originalPrice && !(product.variants && product.variants.length > 0) ? (
+              {hasOriginalPrice ? (
                 <>
                   <span
                     style={{
@@ -379,13 +372,11 @@ export function ProductCard({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {product.variants && product.variants.length > 0
-                    ? rupiah(Math.min(...product.variants.map((v) => Number(v.price))))
-                    : rupiah(product.price)}
+                  {rupiah(displayPrice)}
                 </span>
               )}
             </div>
-            {product.variants && product.variants.length > 0 && (
+            {options.length > 1 && (
               <span
                 style={{
                   fontSize: '10.5px',
@@ -395,7 +386,7 @@ export function ProductCard({
                   whiteSpace: 'nowrap',
                 }}
               >
-                {product.variants.length} varian porsi
+                {options.length} pilihan porsi
               </span>
             )}
           </div>

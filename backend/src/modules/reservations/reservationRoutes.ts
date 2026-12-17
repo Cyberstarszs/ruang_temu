@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { requireAuth, requireRoles } from '../../middlewares/auth';
+import { optionalAuth, requireAuth, requireRoles } from '../../middlewares/auth';
 import { getReservations, createReservation, cancelReservation } from './reservationController';
 
 const router = Router();
 
-// Public: Customers can make online table reservations from landing page
-router.post('/', createReservation);
+// Public: Customers can make online table reservations from landing page; staff may attach DP via optionalAuth
+router.post('/', optionalAuth, createReservation);
 
 // Protected: Only logged-in staff can view & cancel reservations
 router.get('/', requireAuth, requireRoles('OWNER', 'CASHIER'), getReservations);

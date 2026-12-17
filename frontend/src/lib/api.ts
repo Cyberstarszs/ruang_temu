@@ -1,38 +1,142 @@
-/** Normalize configured NEXT_PUBLIC_API_URL (accepts origin or .../api/v1) or fall back to same-origin /api/v1 proxy. */
+import {
+  saveApiSnapshot,
+  getApiSnapshot,
+  isNetworkOrServerDownError,
+} from '@/lib/offlineQueue';
+
+const RUNTIME_API_ORIGIN_KEY = 'ruang_temu_api_origin';
+
+function getWindowGatewayOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    const lsOrigin = (localStorage.getItem(RUNTIME_API_ORIGIN_KEY) || '').trim().replace(/\/+$/, '');
+    if (lsOrigin) return lsOrigin;
+
+    const gw = (window as any).AndroidGateway;
+    if (gw && typeof gw.getServerUrl === 'function') {
+      const gwUrl = String(gw.getServerUrl() || '').trim().replace(/\/+$/, '');
+      if (gwUrl) return gwUrl;
+    }
+
+    const cfg = (window as any).__RUANG_TEMU_CONFIG__;
+    if (cfg && typeof cfg.apiOrigin === 'string' && cfg.apiOrigin.trim()) {
+      return cfg.apiOrigin.trim().replace(/\/+$/, '');
+    }
+  } catch {}
+  return '';
+}
+
+export function isAndroidApkRuntime(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    (window as any).AndroidGateway ||
+      (window as any).__RUANG_TEMU_CONFIG__?.isAndroidApk ||
+      window.location.hostname === 'appassets.androidplatform.net'
+  );
+}
+
+export function getRuntimeServerUrl(): string {
+  return resolveApiOrigin();
+}
+
+export function setRuntimeServerUrl(url: string): void {
+  if (typeof window === 'undefined') return;
+  const clean = url.trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '');
+  if (clean) {
+    localStorage.setItem(RUNTIME_API_ORIGIN_KEY, clean);
+  } else {
+    localStorage.removeItem(RUNTIME_API_ORIGIN_KEY);
+  }
+  try {
+    const gw = (window as any).AndroidGateway;
+    if (gw && typeof gw.setServerUrl === 'function') {
+      gw.setServerUrl(clean);
+    }
+  } catch {}
+}
+
+/** Normalize runtime server URL, NEXT_PUBLIC_API_URL, or fall back to same-origin /api/v1 proxy. */
 export function resolveApiBase(): string {
-  const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-  if (!configured) {
+  const origin = resolveApiOrigin();
+  if (!origin) {
     return '/api/v1';
   }
-  return configured.endsWith('/api/v1') ? configured : `${configured}/api/v1`;
+  return origin.endsWith('/api/v1') ? origin : `${origin}/api/v1`;
 }
+
+const DEFAULT_APK_API_ORIGIN = 'https://ruangtemu.cc';
 
 /** Return API origin without /api/v1 suffix (empty string when using same-origin proxy). */
 export function resolveApiOrigin(): string {
-  const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
-  if (!configured) {
-    return '';
+  const runtimeOrigin = getWindowGatewayOrigin();
+  if (runtimeOrigin) {
+    return runtimeOrigin.replace(/\/api\/v1$/, '');
   }
-  return configured.replace(/\/api\/v1$/, '');
+  const configured = (process.env.NEXT_PUBLIC_API_URL || '').trim().replace(/\/+$/, '');
+  if (configured) {
+    return configured.replace(/\/api\/v1$/, '');
+  }
+  if (isAndroidApkRuntime()) {
+    return DEFAULT_APK_API_ORIGIN;
+  }
+  return '';
 }
-
-const API_BASE = resolveApiBase();
 
 export class ApiError extends Error {
   statusCode: number;
   data?: any;
+  isNetworkError: boolean;
 
-  constructor(message: string, statusCode: number, data?: any) {
+  constructor(message: string, statusCode: number, data?: any, isNetworkError = false) {
     super(message);
     this.statusCode = statusCode;
     this.data = data;
+    this.isNetworkError = isNetworkError;
     this.name = 'ApiError';
+  }
+}
+
+function shouldUseGetSnapshotCache(endpoint: string): boolean {
+  if (endpoint.startsWith('/qris/intent/')) return false;
+  if (endpoint === '/shifts/current') return false;
+  if (endpoint.startsWith('/print/status') || endpoint.startsWith('/print/queue')) return false;
+  return true;
+}
+
+function buildSnapshotKey(endpoint: string): string {
+  let userTag = 'anon';
+  if (typeof window !== 'undefined') {
+    try {
+      const u = JSON.parse(localStorage.getItem('ruang_temu_user') || 'null');
+      if (u?.id) userTag = String(u.id);
+    } catch {}
+  }
+  return `${userTag}:${endpoint}`;
+}
+
+function notifyServerStatus(online: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent('ruang-temu:server-status', { detail: { online } }));
+  } catch {}
+}
+
+async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = 8500): Promise<Response> {
+  if (options.signal) {
+    return fetch(url, options);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
-  
+
   if (!headers.has('Content-Type') && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
@@ -45,26 +149,67 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     }
   }
 
-  const url = `${API_BASE}${endpoint}`;
+  const url = `${resolveApiBase()}${endpoint}`;
   const method = (options.method || 'GET').toUpperCase();
-  let response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  const canCacheGet = method === 'GET' && shouldUseGetSnapshotCache(endpoint);
+  const snapshotKey = canCacheGet ? buildSnapshotKey(endpoint) : '';
+
+  const fallbackFromSnapshotOrThrow = async (err: any): Promise<T> => {
+    notifyServerStatus(false);
+    if (canCacheGet && isNetworkOrServerDownError(err)) {
+      const snap = await getApiSnapshot<any>(snapshotKey);
+      if (snap && snap.data !== undefined) {
+        return {
+          ...snap.data,
+          _isCachedSnapshot: true,
+          _cachedAt: snap.cachedAt,
+        } as T;
+      }
+    }
+    throw err;
+  };
+
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(url, { ...options, headers });
+  } catch (networkErr: any) {
+    const apiErr = new ApiError(
+      'Tidak dapat terhubung ke server VPS. Beralih ke memori lokal.',
+      0,
+      null,
+      true
+    );
+    return fallbackFromSnapshotOrThrow(apiErr);
+  }
 
   let data = await response.json().catch(() => null);
 
   // Retry once on transient proxy network failure (e.g. ECONNRESET / server restart -> non-JSON 500/502/503/504) for idempotent GET calls
   if (!response.ok && !data && response.status >= 500 && method === 'GET') {
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    response = await fetch(url, {
-      ...options,
-      headers,
-    });
-    data = await response.json().catch(() => null);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      response = await fetchWithTimeout(url, { ...options, headers });
+      data = await response.json().catch(() => null);
+    } catch {
+      const apiErr = new ApiError('Koneksi server terputus.', response.status || 503, null, true);
+      return fallbackFromSnapshotOrThrow(apiErr);
+    }
   }
 
   if (!response.ok) {
+    const isProxyDown = response.status === 502 || response.status === 503 || response.status === 504 || (!data && response.status >= 500);
+    if (isProxyDown) {
+      const downErr = new ApiError(
+        `Server VPS sedang offline (${response.status}).`,
+        response.status,
+        data,
+        true
+      );
+      return fallbackFromSnapshotOrThrow(downErr);
+    }
+
+    // Server actually responded with business/auth JSON error -> VPS is reachable
+    notifyServerStatus(true);
     const message = data?.message || `Terjadi kesalahan server (${response.status})`;
     if (typeof window !== 'undefined') {
       const isLoginEndpoint = endpoint.startsWith('/auth/login');
@@ -83,7 +228,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
         );
       }
     }
-    throw new ApiError(message, response.status, data);
+    throw new ApiError(message, response.status, data, false);
+  }
+
+  notifyServerStatus(true);
+
+  if (canCacheGet && data && data.success !== false) {
+    void saveApiSnapshot(snapshotKey, data);
   }
 
   return data;
@@ -686,6 +837,51 @@ export const api = {
       request<{ success: boolean; message: string }>('/print/test', {
         method: 'POST',
         body: JSON.stringify({ station }),
+      }),
+  },
+
+  // Dynamic QRIS & Bank Notification Listener
+  qris: {
+    createIntent: (payload: { amount: number; shiftId?: string | null }) =>
+      request<{
+        success: boolean;
+        data: {
+          id: string;
+          baseAmount: number;
+          uniqueCode: number;
+          totalAmount: number;
+          qrString: string;
+          merchantName: string;
+          status: 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+          expiresAt: string;
+        };
+      }>('/qris/intent', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    getIntentStatus: (id: string) =>
+      request<{
+        success: boolean;
+        data: {
+          id: string;
+          baseAmount: number;
+          uniqueCode: number;
+          totalAmount: number;
+          status: 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+          matchedApp: string | null;
+          matchedAt: string | null;
+          expiresAt: string;
+        };
+      }>(`/qris/intent/${id}`),
+    cancelIntent: (id: string) =>
+      request<{ success: boolean; message: string }>(`/qris/intent/${id}/cancel`, {
+        method: 'POST',
+      }),
+    getLogs: () => request<{ success: boolean; data: any[] }>('/qris/logs'),
+    simulate: (payload: { appSource?: string; rawText?: string; amount?: number }) =>
+      request<{ success: boolean; matched?: boolean; ignored?: boolean; reason?: string; message?: string }>('/qris/simulate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }),
   },
 };

@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
+import { useOfflineSync } from '@/context/OfflineSyncContext';
 import { DailySummary, HourlyHeatmapItem, Ingredient, Order } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import { RotateCcw, TrendingUp } from 'lucide-react';
@@ -13,6 +14,7 @@ interface AdminDashboardViewProps {
 
 export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
   const router = useRouter();
+  const { offlineOrders } = useOfflineSync();
   const [dateRange, setDateRange] = useState<DateRange>(() => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
     return { from: today, to: today };
@@ -87,8 +89,27 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
         api.orders.getOrders({ from, to, status: 'PAID', limit: 10 }),
       ]);
 
+      const pendingLocal = (offlineOrders || []).filter(
+        (o) => o.status === 'PENDING' || o.status === 'FAILED'
+      );
+
       if (sumRes.success && sumRes.data) {
-        setSummary(sumRes.data);
+        const extraTotal = pendingLocal.reduce((acc, o) => acc + Number(o.receiptData?.totalAmount || 0), 0);
+        const extraNet = pendingLocal.reduce(
+          (acc, o) => acc + Number(o.receiptData?.subtotal || 0) - Number(o.receiptData?.discountAmount || 0),
+          0
+        );
+        setSummary(
+          pendingLocal.length > 0
+            ? {
+                ...sumRes.data,
+                totalTransactions: Number(sumRes.data.totalTransactions || 0) + pendingLocal.length,
+                grossSales: Number(sumRes.data.grossSales ?? sumRes.data.netSales ?? 0) + extraTotal,
+                netSales: Number(sumRes.data.netSales || 0) + extraNet,
+                totalCollected: Number(sumRes.data.totalCollected ?? sumRes.data.netSales ?? 0) + extraTotal,
+              }
+            : sumRes.data
+        );
       }
       if (heatRes.success && heatRes.data) {
         setHeatmap(heatRes.data);
@@ -97,7 +118,18 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
         setAllIngredients(invRes.data);
       }
       if (ordersRes.success && ordersRes.data) {
-        setOrders(ordersRes.data);
+        const localMapped = pendingLocal.map((o) => ({
+          id: o.id,
+          order_number: o.orderNumber,
+          order_type: o.receiptData?.orderType || o.payload?.orderType || 'DINE_IN',
+          table_number: o.receiptData?.tableNumber || o.payload?.tableNumberFallback || null,
+          cashier_name: o.receiptData?.cashierName || 'Kasir (Offline)',
+          total_amount: Number(o.receiptData?.totalAmount || 0),
+          status: 'PAID',
+          created_at: o.createdAt,
+          payments: o.receiptData?.payments || [],
+        })) as any[];
+        setOrders([...localMapped, ...ordersRes.data].slice(0, 10));
       }
     } catch (err) {
       console.error('Failed to load dashboard data:', err);
@@ -108,6 +140,13 @@ export function AdminDashboardView({ onNavigateTab }: AdminDashboardViewProps) {
 
   useEffect(() => {
     loadData(dateRange);
+  }, [dateRange.from, dateRange.to]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onSynced = () => loadData(dateRange);
+    window.addEventListener('ruang-temu:sync-completed', onSynced);
+    return () => window.removeEventListener('ruang-temu:sync-completed', onSynced);
   }, [dateRange.from, dateRange.to]);
 
   const criticalIngredients = useMemo(() => {
