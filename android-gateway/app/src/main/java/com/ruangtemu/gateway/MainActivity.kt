@@ -212,7 +212,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildAssetLoader(): WebViewAssetLoader {
         val assetPathHandler = WebViewAssetLoader.PathHandler { rawPath ->
-            val clean = rawPath.trimStart('/')
+            val decoded = try {
+                Uri.decode(rawPath)
+            } catch (_: Exception) {
+                rawPath
+            }
+            val clean = decoded.trimStart('/')
             if (clean.startsWith("uploads/")) {
                 return@PathHandler proxyUploadFromBackend(clean)
             }

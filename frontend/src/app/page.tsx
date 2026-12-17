@@ -11,23 +11,36 @@ export default function RootPage() {
   useEffect(() => {
     if (isLoading) return;
 
-    if (!isAuthenticated || !user) {
-      router.replace('/login');
+    let target = '/login';
+    if (isAuthenticated && user) {
+      if (user.role === 'EMPLOYEE') {
+        target = '/absensi';
+      } else if (user.role === 'CASHIER') {
+        target = '/pos';
+      } else {
+        const savedMode = localStorage.getItem('ruang_temu_view_mode');
+        target = savedMode === 'POS' ? '/pos' : '/dashboard';
+      }
+    }
+
+    const isBundledApk =
+      typeof window !== 'undefined' &&
+      window.location.hostname === 'appassets.androidplatform.net';
+
+    if (isBundledApk) {
+      window.location.replace(`${target}/`);
       return;
     }
 
-    if (user.role === 'EMPLOYEE') {
-      router.replace('/absensi');
-    } else if (user.role === 'CASHIER') {
-      router.replace('/pos');
-    } else {
-      const savedMode = localStorage.getItem('ruang_temu_view_mode');
-      if (savedMode === 'POS') {
-        router.replace('/pos');
-      } else {
-        router.replace('/dashboard');
+    router.replace(target);
+
+    const fallbackTimer = setTimeout(() => {
+      if (typeof window !== 'undefined' && window.location.pathname === '/') {
+        window.location.replace(target);
       }
-    }
+    }, 1200);
+
+    return () => clearTimeout(fallbackTimer);
   }, [user, isAuthenticated, isLoading, router]);
 
   return (
