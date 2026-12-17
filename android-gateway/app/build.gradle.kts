@@ -15,12 +15,18 @@ android {
     namespace = "com.ruangtemu.gateway"
     compileSdk = 34
 
+    androidResources {
+        // Jangan abaikan folder berawalan '_' (_next, _not-found, _offline-404, __next.*)
+        // agar seluruh bundle JS/CSS/font dan payload RSC Next.js ikut terkemas ke APK.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
+
     defaultConfig {
         applicationId = "com.ruangtemu.gateway"
         minSdk = 23
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.2.1"
     }
 
     signingConfigs {
