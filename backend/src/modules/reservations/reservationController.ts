@@ -177,7 +177,7 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
         `SELECT
            COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
            COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-         FROM cash_movements WHERE shift_id = $1`,
+         FROM cash_movements WHERE shift_id = $1 AND COALESCE(payment_channel, 'CASH') = 'CASH'`,
         [activeShift.id]
       );
 
@@ -197,8 +197,8 @@ export async function cancelReservation(req: Request, res: Response, next: NextF
       }
 
       await client.query(
-        `INSERT INTO cash_movements (shift_id, type, category, description, amount)
-         VALUES ($1, 'CASH_OUT', 'RESERVATION_REFUND', $2, $3)`,
+        `INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount)
+         VALUES ($1, 'CASH_OUT', 'CASH', 'RESERVATION_REFUND', $2, $3)`,
         [
           activeShift.id,
           `Refund DP Batal Reservasi (${resv.customer_name} - Meja ${resv.table_number}): ${reason}`,

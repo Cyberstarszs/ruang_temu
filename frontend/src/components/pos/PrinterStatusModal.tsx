@@ -5,8 +5,10 @@ import { PrintBridgeStatus, PrintJob } from '@/types';
 import { api, isAndroidApkRuntime } from '@/lib/api';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
 import {
+  buildOpenCashDrawerEscPos,
   buildTestTicketEscPos,
   getApkCashierPrinterConfig,
+  openCashDrawerViaRawBt,
   printEscPosViaApkTcp,
   sendToRawBt,
 } from '@/lib/rawbt';
@@ -31,7 +33,7 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
   const [loading, setLoading] = useState(true);
   const [actionMessage, setActionMessage] = useState<{ text: string; isError?: boolean } | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [testingStation, setTestingStation] = useState<'BAR' | 'KITCHEN' | null>(null);
+  const [testingStation, setTestingStation] = useState<'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER' | null>(null);
 
   const getCachedSettings = () => {
     if (typeof window === 'undefined') return null;
@@ -115,11 +117,35 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
     }
   };
 
-  const handleTestStation = async (station: 'BAR' | 'KITCHEN') => {
+  const handleTestStation = async (station: 'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER') => {
     try {
       setTestingStation(station);
       setActionMessage(null);
       if (!isOnline) {
+        if (station === 'CASHIER') {
+          await handleTestCashierLocal();
+          return;
+        }
+        if (station === 'DRAWER') {
+          const cashierTcp = getApkCashierPrinterConfig();
+          if (isAndroidApkRuntime() && cashierTcp) {
+            const r = await printEscPosViaApkTcp(
+              cashierTcp.ip,
+              cashierTcp.port,
+              buildOpenCashDrawerEscPos()
+            );
+            setActionMessage({
+              text: r.success
+                ? `Perintah buka laci RJ11 dikirim ke ${cashierTcp.ip}:${cashierTcp.port}.`
+                : r.error || `Gagal membuka laci kasir (${cashierTcp.ip}:${cashierTcp.port}).`,
+              isError: !r.success,
+            });
+          } else {
+            openCashDrawerViaRawBt();
+            setActionMessage({ text: 'Perintah buka laci kasir RJ11 dikirim via RawBT.' });
+          }
+          return;
+        }
         const cached = getCachedSettings();
         const ip = station === 'BAR' ? cached?.bar_printer_ip : cached?.kitchen_printer_ip;
         const port = Number(station === 'BAR' ? cached?.bar_printer_port : cached?.kitchen_printer_port) || 9100;
@@ -141,6 +167,11 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
             isError: !ok,
           });
         }
+        return;
+      }
+      if (station === 'DRAWER' && bridgeStatus?.cashierConnectionMode !== 'WIFI_BRIDGE') {
+        openCashDrawerViaRawBt();
+        setActionMessage({ text: 'Perintah buka laci kasir RJ11 dikirim via RawBT.' });
         return;
       }
       const res = await api.print.testStation(station);
@@ -282,30 +313,73 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px' }}>
                 <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: '#2d6a4f' }} />
-                <b style={{ fontSize: '13px' }}>Printer Kasir</b>
+                <b style={{ fontSize: '13px' }}>Printer Kasir ({bridgeStatus?.paperSize || '80mm'})</b>
               </div>
               <small style={{ color: '#555', display: 'block', marginBottom: '6px' }}>
-                {getApkCashierPrinterConfig()
-                  ? `WiFi/LAN (${getApkCashierPrinterConfig()!.ip})`
-                  : 'Bluetooth / RawBT'}
+                {bridgeStatus?.cashierConnectionMode === 'WIFI_BRIDGE'
+                  ? `WiFi ${bridgeStatus.cashierPrinterIp || '192.168.1.199'}:${bridgeStatus.cashierPrinterPort || 9100}`
+                  : bridgeStatus?.cashierConnectionMode === 'USB_BROWSER'
+                  ? 'USB Windows / Browser'
+                  : getApkCashierPrinterConfig()
+                  ? `WiFi/LAN Lokal (${getApkCashierPrinterConfig()!.ip})`
+                  : 'RawBT (BT / WiFi)'}
               </small>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
-                <span style={{ fontSize: '10.5px', color: '#2d6a4f', fontWeight: 700 }}>SIAP CETAK</span>
-                <button
-                  type="button"
-                  onClick={handleTestCashierLocal}
-                  style={{
-                    padding: '2px 7px',
-                    borderRadius: '5px',
-                    border: '1px solid #cbd5e1',
-                    background: '#fff',
-                    fontSize: '10.5px',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Tes
-                </button>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '10.5px', color: '#2d6a4f', fontWeight: 700 }}>STANDBY AKTIF</span>
+                <div style={{ display: 'inline-flex', gap: '4px' }}>
+                  {bridgeStatus?.cashierConnectionMode === 'WIFI_BRIDGE' && isOnline ? (
+                    <button
+                      type="button"
+                      disabled={testingStation !== null}
+                      onClick={() => handleTestStation('CASHIER')}
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: '5px',
+                        border: '1px solid #cbd5e1',
+                        background: '#fff',
+                        fontSize: '10.5px',
+                        fontWeight: 600,
+                        cursor: testingStation ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {testingStation === 'CASHIER' ? 'Tes...' : 'Tes'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleTestCashierLocal}
+                      style={{
+                        padding: '2px 7px',
+                        borderRadius: '5px',
+                        border: '1px solid #cbd5e1',
+                        background: '#fff',
+                        fontSize: '10.5px',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Tes Lokal
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={testingStation !== null}
+                    onClick={() => handleTestStation('DRAWER')}
+                    style={{
+                      padding: '2px 7px',
+                      borderRadius: '5px',
+                      border: '1px solid #fde68a',
+                      background: '#fffbeb',
+                      color: '#92400e',
+                      fontSize: '10.5px',
+                      fontWeight: 600,
+                      cursor: testingStation ? 'wait' : 'pointer',
+                    }}
+                    title="Buka Laci Kasir (RJ11)"
+                  >
+                    {testingStation === 'DRAWER' ? '...' : 'Laci'}
+                  </button>
+                </div>
               </div>
             </div>
 

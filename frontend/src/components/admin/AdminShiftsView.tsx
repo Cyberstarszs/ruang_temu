@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { ShiftAuditItem, CashMovement, CashJournalData } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
@@ -27,6 +28,7 @@ import {
 export function AdminShiftsView() {
   const [shifts, setShifts] = useState<ShiftAuditItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'SHIFTS' | 'JOURNAL'>('SHIFTS');
 
   // Cash Journal States (Total Jurnal Kas)
@@ -64,6 +66,7 @@ export function AdminShiftsView() {
   const [forceCloseNotes, setForceCloseNotes] = useState<string>('Kasir lupa tutup shift');
   const [isSubmittingForceClose, setIsSubmittingForceClose] = useState<boolean>(false);
   const [forceCloseError, setForceCloseError] = useState<string | null>(null);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const setQuickRange = (type: 'today' | '7days' | '30days') => {
     const today = new Date();
@@ -109,6 +112,7 @@ export function AdminShiftsView() {
   const loadShifts = async () => {
     setIsLoading(true);
     setIsLoadingJournal(true);
+    setLoadError(null);
     try {
       const params: { limit?: number; from?: string; to?: string } = { limit: 150 };
       if (dateRange.from) params.from = dateRange.from;
@@ -128,8 +132,9 @@ export function AdminShiftsView() {
       if (journalRes.success && journalRes.data) {
         setJournalData(journalRes.data);
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Failed to load shift history:', err);
+      setLoadError(err?.message || 'Gagal memuat data shift dari server.');
     } finally {
       setIsLoading(false);
       setIsLoadingJournal(false);
@@ -437,6 +442,44 @@ export function AdminShiftsView() {
         </div>
       </div>
 
+      {/* Error Alert Banner */}
+      {loadError && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            borderRadius: '10px',
+            background: '#fef2f2',
+            border: '1px solid #fecaca',
+            color: '#b91c1c',
+            fontSize: '12.5px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '12px',
+          }}
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadShifts}
+            style={{
+              padding: '5px 10px',
+              borderRadius: '6px',
+              border: '1px solid #fca5a5',
+              background: '#ffffff',
+              color: '#b91c1c',
+              fontSize: '11.5px',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
       {/* 2. KONTEN UTAMA BERDASARKAN TAB */}
       {activeTab === 'JOURNAL' ? (
         <>
@@ -683,6 +726,7 @@ export function AdminShiftsView() {
                   ) : (
                     filteredJournalMovements.map((m) => {
                       const isCashIn = m.type === 'CASH_IN';
+                      const isNonCash = (m.payment_channel || 'CASH') === 'NON_CASH';
                       return (
                         <tr key={m.id} style={{ borderBottom: '1px solid #f2f4ef', height: '44px' }}>
                           <td style={{ padding: '8px 12px', color: '#475569' }}>
@@ -724,6 +768,19 @@ export function AdminShiftsView() {
                             >
                               {isCashIn ? <ArrowDownLeft size={11} /> : <ArrowUpRight size={11} />}
                               {isCashIn ? 'Kas Masuk' : 'Kas Keluar'}
+                            </span>
+                            <span
+                              style={{
+                                marginLeft: '4px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                background: isNonCash ? '#e0f2fe' : '#edf3ee',
+                                color: isNonCash ? '#0369a1' : '#57695b',
+                                fontWeight: 700,
+                                fontSize: '10px',
+                              }}
+                            >
+                              {isNonCash ? 'Non-Tunai' : 'Tunai'}
                             </span>
                           </td>
                           <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1c2826' }}>{m.category}</td>
@@ -1640,10 +1697,10 @@ export function AdminShiftsView() {
                 </div>
                 <div style={{ padding: '8px 10px', borderRadius: '8px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
                   <span style={{ fontSize: '10.5px', color: '#475569', fontWeight: 600, display: 'block' }}>
-                    Non-Tunai (QRIS/Transfer)
+                    Non-Tunai Akhir (QRIS/Transfer)
                   </span>
                   <b style={{ fontSize: '13px', color: '#0369a1' }}>
-                    Rp {Number(selectedShift.non_cash_sales || 0).toLocaleString('id-ID')}
+                    Rp {(Number(selectedShift.non_cash_sales || 0) + Number(selectedShift.total_non_cash_in || 0) - Number(selectedShift.total_non_cash_out || 0)).toLocaleString('id-ID')}
                   </b>
                 </div>
               </div>
@@ -1699,6 +1756,7 @@ export function AdminShiftsView() {
                   ) : (
                     movements.map((m) => {
                       const isCashIn = m.type === 'CASH_IN';
+                      const isNonCash = (m.payment_channel || 'CASH') === 'NON_CASH';
                       return (
                         <tr key={m.id} style={{ borderBottom: '1px solid #f0f0eb', height: '38px' }}>
                           <td style={{ padding: '0 8px', verticalAlign: 'middle' }}>
@@ -1717,6 +1775,19 @@ export function AdminShiftsView() {
                             >
                               {isCashIn ? <ArrowDownLeft size={11} /> : <ArrowUpRight size={11} />}
                               {isCashIn ? 'Kas Masuk' : 'Kas Keluar'}
+                            </span>
+                            <span
+                              style={{
+                                marginLeft: '4px',
+                                padding: '2px 6px',
+                                borderRadius: '4px',
+                                background: isNonCash ? '#e0f2fe' : '#edf3ee',
+                                color: isNonCash ? '#0369a1' : '#57695b',
+                                fontWeight: 700,
+                                fontSize: '10px',
+                              }}
+                            >
+                              {isNonCash ? 'Non-Tunai' : 'Tunai'}
                             </span>
                           </td>
                           <td style={{ padding: '0 8px', verticalAlign: 'middle', fontWeight: 600, color: '#1c2826' }}>
@@ -1904,6 +1975,9 @@ export function AdminShiftsView() {
       {/* 6. FORCE CLOSE MODAL (OWNER ONLY) */}
       {forceCloseTarget && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingForceClose) triggerNudge('forceClose');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1915,7 +1989,6 @@ export function AdminShiftsView() {
             zIndex: 9999,
             padding: '16px',
           }}
-          onClick={() => setForceCloseTarget(null)}
         >
           <div
             style={{
@@ -1949,6 +2022,8 @@ export function AdminShiftsView() {
                 </div>
               </div>
               <button
+                type="button"
+                className={isNudged('forceClose') ? 'close-attention-ring' : undefined}
                 onClick={() => setForceCloseTarget(null)}
                 disabled={isSubmittingForceClose}
                 style={{

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, AlertTriangle, KeyRound } from 'lucide-react';
+import { NO_SAVE_PASSWORD_ATTRS } from '../lib/noPasswordPopup';
 import type { Order } from '../types';
 
 interface VoidModalProps {
@@ -87,12 +88,13 @@ export const VoidModal: React.FC<VoidModalProps> = ({ order, onClose, onConfirmV
             <div className="relative">
               <KeyRound size={16} className="absolute left-3.5 top-3 text-zinc-400" />
               <input
-                type="password"
+                {...NO_SAVE_PASSWORD_ATTRS}
+                inputMode="numeric"
                 maxLength={6}
                 placeholder="PIN"
                 value={managerPin}
                 onChange={(e) => setManagerPin(e.target.value)}
-                className="w-full bg-[#121316] border border-[#2e313b] rounded-xl pl-10 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-rose-400 font-mono tracking-widest"
+                className="masked-secret-input w-full bg-[#121316] border border-[#2e313b] rounded-xl pl-10 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-rose-400 font-mono tracking-widest"
                 required
                 autoFocus
               />

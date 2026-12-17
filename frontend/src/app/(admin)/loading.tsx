@@ -12,6 +12,7 @@ export default function AdminLoading() {
     >
       <div style={{ textAlign: 'center' }}>
         <div
+          className="rt-spinner"
           style={{
             width: '32px',
             height: '32px',
@@ -24,11 +25,6 @@ export default function AdminLoading() {
         />
         <p style={{ fontSize: '13px', color: '#71717a' }}>Memuat konten modul...</p>
       </div>
-      <style>{`
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
     </div>
   );
 }

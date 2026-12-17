@@ -6,6 +6,8 @@ import {
   fallbackPrintJob,
   getPrintQueue,
   getPrintStatus,
+  openCashDrawerEndpoint,
+  printCashierReceiptEndpoint,
   retryPrintJob,
   testPrinterStation,
 } from './printController';
@@ -24,5 +26,7 @@ router.get('/queue', getPrintQueue);
 router.post('/retry/:id', retryPrintJob);
 router.post('/fallback/:id', fallbackPrintJob);
 router.post('/test', testPrinterStation);
+router.post('/open-drawer', openCashDrawerEndpoint);
+router.post('/cashier-receipt', printCashierReceiptEndpoint);
 
 export default router;

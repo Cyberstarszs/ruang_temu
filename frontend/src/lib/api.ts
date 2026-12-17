@@ -1,3 +1,4 @@
+import type { ShiftSummary } from '@/types';
 import {
   saveApiSnapshot,
   getApiSnapshot,
@@ -263,7 +264,10 @@ export const api = {
 
   // Products
   products: {
-    getAll: () => request<{ success: boolean; data: any[] }>('/products'),
+    getAll: (options?: { includeInactive?: boolean }) =>
+      request<{ success: boolean; data: any[] }>(
+        options?.includeInactive ? '/products?includeInactive=true' : '/products'
+      ),
     getCategories: () => request<{ success: boolean; data: any[] }>('/products/categories'),
     createCategory: (payload: { name: string; default_print_target?: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' }) =>
       request<{ success: boolean; data: any; message: string }>('/products/categories', {
@@ -293,6 +297,10 @@ export const api = {
     delete: (id: string) =>
       request<{ success: boolean; data: any; message: string }>(`/products/${id}`, {
         method: 'DELETE',
+      }),
+    reactivate: (id: string) =>
+      request<{ success: boolean; data: any; message: string }>(`/products/${id}/reactivate`, {
+        method: 'PATCH',
       }),
     getRecipes: (id: string, variantId?: string | null) =>
       request<{ success: boolean; data: { recipes: any[]; totalHpp: number; variantId?: string | null } }>(
@@ -396,7 +404,7 @@ export const api = {
   // Shifts
   shifts: {
     getCurrent: () =>
-      request<{ success: boolean; data: { shift: any; summary: { openingCash: number; orderCount: number } } | null }>(
+      request<{ success: boolean; data: { shift: any; summary: ShiftSummary } | null }>(
         '/shifts/current'
       ),
     getHandoverInfo: () =>
@@ -430,12 +438,20 @@ export const api = {
             cashIn: number;
             cashOut: number;
             systemExpected: number;
+            openingNonCash?: number;
+            nonCashSales?: number;
+            nonCashIn?: number;
+            nonCashOut?: number;
+            expectedNonCash?: number;
             blindCountedCash: number;
             difference: number;
             status: string;
           };
         };
         requiresManagerPin?: boolean;
+        expectedCash?: number;
+        blindCountedCash?: number;
+        difference?: number;
       }>('/shifts/close', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -448,6 +464,7 @@ export const api = {
     recordMovement: (payload: {
       shiftId: string;
       type: 'CASH_IN' | 'CASH_OUT';
+      paymentChannel?: 'CASH' | 'NON_CASH';
       category: string;
       description?: string;
       amount: number;
@@ -465,6 +482,9 @@ export const api = {
           totalCashIn: number;
           totalCashOut: number;
           netMovement: number;
+          totalNonCashIn?: number;
+          totalNonCashOut?: number;
+          netNonCashMovement?: number;
           cashInCount: number;
           cashOutCount: number;
           totalCount: number;
@@ -692,12 +712,12 @@ export const api = {
       request<{ success: boolean; data: any }>('/customers/stats'),
     getById: (id: string) =>
       request<{ success: boolean; data: any }>(`/customers/${id}`),
-    create: (payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number }) =>
+    create: (payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number; referralCode?: string }) =>
       request<{ success: boolean; data: any; message: string }>('/customers', {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    update: (id: string, payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number }) =>
+    update: (id: string, payload: { name: string; phoneNumber: string; tier?: string; loyaltyPoints?: number; referralCode?: string }) =>
       request<{ success: boolean; data: any; message: string }>(`/customers/${id}`, {
         method: 'PUT',
         body: JSON.stringify(payload),
@@ -706,6 +726,36 @@ export const api = {
       request<{ success: boolean; message: string; data?: any }>(`/customers/${id}`, {
         method: 'DELETE',
       }),
+  },
+
+  // Referrals
+  referrals: {
+    getConfig: () => request<{ success: boolean; data: any }>('/referrals/config'),
+    validate: (payload: { code: string; subtotal: number; customerId?: string | null }) =>
+      request<{ success: boolean; message: string; data: any }>('/referrals/validate', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    getReport: (params?: { from?: string; to?: string; status?: string; search?: string; referrerId?: string }) => {
+      const q = new URLSearchParams();
+      if (params?.from) q.append('from', params.from);
+      if (params?.to) q.append('to', params.to);
+      if (params?.status && params.status !== 'ALL') q.append('status', params.status);
+      if (params?.search) q.append('search', params.search);
+      if (params?.referrerId) q.append('referrerId', params.referrerId);
+      const qs = q.toString();
+      return request<{ success: boolean; data: any }>(`/referrals/report${qs ? `?${qs}` : ''}`);
+    },
+  },
+
+  liveMusic: {
+    getEvents: () => request<{ success: boolean; data: any[] }>('/live-music'),
+    createEvent: (payload: { performerName: string; startsAt: string; endsAt: string; shareRate: number }) =>
+      request<{ success: boolean; data: any }>('/live-music', { method: 'POST', body: JSON.stringify(payload) }),
+    payEvent: (id: string, payload: { amount: number; paymentChannel: 'CASH' | 'NON_CASH'; receiptUrl: string }) =>
+      request<{ success: boolean; data: any }>(`/live-music/${id}/pay`, { method: 'POST', body: JSON.stringify(payload) }),
+    cancelEvent: (id: string) =>
+      request<{ success: boolean }>(`/live-music/${id}/cancel`, { method: 'POST', body: '{}' }),
   },
 
   // Reservations
@@ -821,6 +871,42 @@ export const api = {
       }),
   },
 
+  // Held Orders (Persistent DB Parked Orders)
+  heldOrders: {
+    getAll: () => request<{ success: boolean; data: any[] }>('/held-orders'),
+    create: (payload: any) =>
+      request<{ success: boolean; data: any; message: string }>('/held-orders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    update: (id: string, payload: any) =>
+      request<{ success: boolean; data: any; message: string }>(`/held-orders/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }),
+    printCheckers: (id: string) =>
+      request<{
+        success: boolean;
+        alreadyPrinted?: boolean;
+        message: string;
+        data?: {
+          heldOrder: any;
+          mode: string;
+          barCount: number;
+          kitchenCount: number;
+          isAddition: boolean;
+          printableTicket: any | null;
+        };
+      }>(`/held-orders/${id}/print-checkers`, {
+        method: 'POST',
+      }),
+    delete: (id: string, managerPin: string) =>
+      request<{ success: boolean; message: string; data?: { id: string } }>(`/held-orders/${id}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ managerPin }),
+      }),
+  },
+
   // Printing
   print: {
     getStatus: () => request<{ success: boolean; data: any }>('/print/status'),
@@ -833,10 +919,19 @@ export const api = {
       request<{ success: boolean; data: any; message: string }>(`/print/fallback/${id}`, {
         method: 'POST',
       }),
-    testStation: (station: 'BAR' | 'KITCHEN') =>
+    testStation: (station: 'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER') =>
       request<{ success: boolean; message: string }>('/print/test', {
         method: 'POST',
         body: JSON.stringify({ station }),
+      }),
+    openDrawer: () =>
+      request<{ success: boolean; message: string; data?: { rawEscPosBase64?: string } }>('/print/open-drawer', {
+        method: 'POST',
+      }),
+    printCashierReceipt: (payload: any) =>
+      request<{ success: boolean; message: string }>('/print/cashier-receipt', {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }),
   },
 

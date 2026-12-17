@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api, resolveApiOrigin } from '@/lib/api';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { StaffUser, UserRole } from '@/types';
 import { useAuth } from '@/context/AuthContext';
 import { FaceScanner, FaceCaptureResult } from '@/components/common/FaceScanner';
@@ -71,6 +73,7 @@ export function AdminUsersView() {
   const [editError, setEditError] = useState('');
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
   const [isCreatingUser, setIsCreatingUser] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Toast / Status Notification
   const [toastMessage, setToastMessage] = useState('');
@@ -1057,6 +1060,9 @@ export function AdminUsersView() {
       {/* QUICK SCAN FACE MODAL */}
       {scanningFaceUser && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSavingQuickFace) triggerNudge('face');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1098,6 +1104,9 @@ export function AdminUsersView() {
                 </div>
               </div>
               <button
+                type="button"
+                className={isNudged('face') ? 'close-attention-ring' : undefined}
+                disabled={isSavingQuickFace}
                 onClick={() => setScanningFaceUser(null)}
                 style={{
                   background: 'transparent',
@@ -1173,6 +1182,9 @@ export function AdminUsersView() {
       {/* EDIT / DETAIL USER MODAL */}
       {editingUser && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingEdit) triggerNudge('editUser');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1213,6 +1225,9 @@ export function AdminUsersView() {
                 Edit Staf
               </h3>
               <button
+                type="button"
+                className={isNudged('editUser') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingEdit}
                 onClick={() => setEditingUser(null)}
                 style={{
                   background: 'transparent',
@@ -1231,7 +1246,7 @@ export function AdminUsersView() {
               </button>
             </div>
 
-            <form onSubmit={handleUpdateUser} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <form onSubmit={handleUpdateUser} autoComplete="off" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {editError && (
                 <div
                   style={{
@@ -1277,7 +1292,7 @@ export function AdminUsersView() {
                     Username Login
                   </label>
                   <input
-                    type="text"
+                    {...NO_SAVE_PASSWORD_ATTRS}
                     required
                     placeholder="Username"
                     value={editUsername}
@@ -1401,7 +1416,9 @@ export function AdminUsersView() {
                 {editPinMode === 'change' && (
                   <div style={{ marginTop: '4px' }}>
                     <input
-                      type="password"
+                      {...NO_SAVE_PASSWORD_ATTRS}
+                      className="masked-secret-input"
+                      inputMode="numeric"
                       maxLength={6}
                       placeholder="PIN"
                       value={editPinCode}
@@ -1447,7 +1464,8 @@ export function AdminUsersView() {
                   Ganti Kata Sandi (Opsional)
                 </label>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
                   placeholder="Password"
                   value={editPassword}
                   onChange={(e) => setEditPassword(e.target.value)}
@@ -1519,6 +1537,9 @@ export function AdminUsersView() {
       {/* ADD USER MODAL */}
       {isModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) triggerNudge('addUser');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1560,6 +1581,8 @@ export function AdminUsersView() {
                 Tambah Karyawan
               </h3>
               <button
+                type="button"
+                className={isNudged('addUser') ? 'close-attention-ring' : undefined}
                 onClick={() => setIsModalOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1578,7 +1601,7 @@ export function AdminUsersView() {
               </button>
             </div>
 
-            <form onSubmit={handleCreateUser} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <form onSubmit={handleCreateUser} autoComplete="off" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {modalError && (
                 <div
                   style={{
@@ -1621,7 +1644,7 @@ export function AdminUsersView() {
                     Username Login
                   </label>
                   <input
-                    type="text"
+                    {...NO_SAVE_PASSWORD_ATTRS}
                     required
                     placeholder="Username"
                     value={username}
@@ -1660,7 +1683,8 @@ export function AdminUsersView() {
                     Kata Sandi (Password)
                   </label>
                   <input
-                    type="password"
+                    {...NO_SAVE_PASSWORD_ATTRS}
+                    className="masked-secret-input"
                     required
                     placeholder="••••••••"
                     value={password}
@@ -1680,7 +1704,9 @@ export function AdminUsersView() {
                     PIN Otorisasi (Opsional)
                   </label>
                   <input
-                    type="password"
+                    {...NO_SAVE_PASSWORD_ATTRS}
+                    className="masked-secret-input"
+                    inputMode="numeric"
                     maxLength={6}
                     placeholder="PIN"
                     value={pinCode}

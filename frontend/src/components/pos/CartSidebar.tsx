@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CartItem, Customer } from '@/types';
 import { useCart } from '@/context/CartContext';
 import { rupiah } from '@/lib/utils';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import {
   Pause,
   Trash2,
@@ -20,6 +21,7 @@ import {
   StickyNote,
   Split,
   CreditCard,
+  Printer,
 } from 'lucide-react';
 
 interface CartSidebarProps {
@@ -35,7 +37,7 @@ interface CartSidebarProps {
   onUpdateQuantity: (index: number, newQty: number) => void;
   onRemoveItem: (index: number) => void;
   onClearCart: () => void;
-  onHoldOrder: () => void;
+  onHoldOrder: (meta?: { customerName?: string; orderNote?: string; printToStations?: boolean }) => Promise<{ success: boolean; message?: string } | void> | void;
   onSetOrderType: (type: 'DINE_IN' | 'TAKEAWAY') => void;
   onSetManualTable: (tableNumber: string) => void;
   onOpenCustomerModal: () => void;
@@ -44,7 +46,8 @@ interface CartSidebarProps {
   onOpenPayment: () => void;
   onOpenSplitBill: () => void;
   tableWarningNonce?: number;
-  onTriggerTableWarning?: () => void;
+  tableWarningIntent?: 'payment' | 'split';
+  onTriggerTableWarning?: (intent?: 'payment' | 'split') => void;
   onValidatePromo: (code: string) => Promise<void>;
   onClearPromo?: () => void;
   promoError?: string;
@@ -76,6 +79,7 @@ export function CartSidebar({
   onOpenPayment,
   onOpenSplitBill,
   tableWarningNonce = 0,
+  tableWarningIntent = 'payment',
   onTriggerTableWarning,
   onValidatePromo,
   onClearPromo,
@@ -92,15 +96,29 @@ export function CartSidebar({
   const [showNoteBox, setShowNoteBox] = useState(false);
   const [showFeeDetails, setShowFeeDetails] = useState(false);
   const [tableAttentionActive, setTableAttentionActive] = useState(false);
+  const [payButtonFocused, setPayButtonFocused] = useState(false);
+  const payButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingPayAfterTableRef = useRef(false);
+  const lastHandledWarningNonceRef = useRef(tableWarningNonce);
+  const [isHoldingOrder, setIsHoldingOrder] = useState(false);
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdNameInput, setHoldNameInput] = useState('');
+  const [holdNoteInput, setHoldNoteInput] = useState('');
+  const [holdError, setHoldError] = useState<string | null>(null);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const isTableMissing = orderType === 'DINE_IN' && !selectedTable?.number?.trim();
   const showTableWarning = isTableMissing && tableAttentionActive;
 
   useEffect(() => {
-    if (tableWarningNonce > 0 && isTableMissing) {
-      setTableAttentionActive(true);
+    if (tableWarningNonce > lastHandledWarningNonceRef.current) {
+      lastHandledWarningNonceRef.current = tableWarningNonce;
+      if (isTableMissing) {
+        setTableAttentionActive(true);
+        pendingPayAfterTableRef.current = tableWarningIntent === 'payment';
+      }
     }
-  }, [tableWarningNonce, isTableMissing]);
+  }, [tableWarningNonce, isTableMissing, tableWarningIntent]);
 
   useEffect(() => {
     if (!isTableMissing) {
@@ -109,8 +127,10 @@ export function CartSidebar({
   }, [isTableMissing]);
 
   useEffect(() => {
-    setPromoInput(promoCode);
-  }, [promoCode]);
+    if (cart.length === 0 || orderType !== 'DINE_IN') {
+      pendingPayAfterTableRef.current = false;
+    }
+  }, [cart.length, orderType]);
 
   const {
     taxRate,
@@ -122,8 +142,83 @@ export function CartSidebar({
     setRedeemPoints,
     pointsDiscountAmount,
     maxRedeemablePoints,
+    loyaltyPointValueIdr,
+    activeHeldOrderId,
+    heldCustomerName,
+    referralCode,
+    referrerName,
     grandTotal: calculatedGrandTotal,
   } = useCart();
+
+  const activePromoOrReferralCode = promoCode || referralCode;
+
+  useEffect(() => {
+    setPromoInput(promoCode || referralCode);
+  }, [promoCode, referralCode]);
+
+  useEffect(() => {
+    if (!holdModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isHoldingOrder) {
+        setHoldModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [holdModalOpen, isHoldingOrder]);
+
+  const handleOpenHoldModal = () => {
+    if (cart.length === 0 || isHoldingOrder) return;
+    setHoldNameInput((heldCustomerName || customer?.name || takeawayName || '').trim());
+    setHoldNoteInput(orderNote || '');
+    setHoldError(null);
+    setHoldModalOpen(true);
+  };
+
+  const submitHoldOrder = async (printToStations: boolean) => {
+    if (isHoldingOrder) return;
+    const trimmedName = holdNameInput.trim();
+    if (!trimmedName) {
+      setHoldError('Nama pelanggan wajib diisi agar pesanan mudah dicari nanti.');
+      return;
+    }
+    setHoldError(null);
+    setIsHoldingOrder(true);
+    try {
+      const result = await onHoldOrder({
+        customerName: trimmedName,
+        orderNote: holdNoteInput.trim(),
+        printToStations,
+      });
+      if (result && typeof result === 'object' && result.success === false) {
+        setHoldError(result.message || 'Gagal menahan pesanan ke database.');
+        return;
+      }
+      setHoldModalOpen(false);
+    } finally {
+      setIsHoldingOrder(false);
+    }
+  };
+
+  const handleConfirmHoldOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitHoldOrder(false);
+  };
+
+  const holdPrintSummary = cart.reduce(
+    (acc, item) => {
+      const target = item.product.print_target || 'BAR_PRINTER';
+      if (target === 'NONE') return acc;
+      const printed = Math.min(item.quantity, Math.max(0, Number(item.printedQuantity || 0)));
+      const unprinted = Math.max(0, item.quantity - printed);
+      acc.alreadyPrinted += printed;
+      if (target === 'BAR_PRINTER') acc.unprintedBar += unprinted;
+      if (target === 'KITCHEN_PRINTER') acc.unprintedKitchen += unprinted;
+      return acc;
+    },
+    { alreadyPrinted: 0, unprintedBar: 0, unprintedKitchen: 0 }
+  );
+  const totalUnprintedStations = holdPrintSummary.unprintedBar + holdPrintSummary.unprintedKitchen;
 
   const subtotal = cart.reduce((sum, item) => sum + item.itemSubtotal, 0);
   const grandTotal = calculatedGrandTotal;
@@ -200,21 +295,38 @@ export function CartSidebar({
                 {totalItemCount}
               </span>
             )}
+            {activeHeldOrderId && (
+              <span
+                style={{
+                  background: '#fef3c7',
+                  color: '#92400e',
+                  border: '1px solid #fde68a',
+                  fontSize: '10px',
+                  fontWeight: 700,
+                  padding: '1px 6px',
+                  borderRadius: '6px',
+                  lineHeight: '15px',
+                }}
+                title="Pesanan ini dimuat dari daftar pesanan ditahan"
+              >
+                Ditahan
+              </span>
+            )}
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             <button
               type="button"
-              onClick={onHoldOrder}
-              disabled={cart.length === 0}
-              title="Tahan/parkir pesanan ini sementara"
+              onClick={handleOpenHoldModal}
+              disabled={cart.length === 0 || isHoldingOrder}
+              title={activeHeldOrderId ? 'Simpan perubahan ke pesanan ditahan' : 'Tahan/parkir pesanan ini ke database'}
               style={{
-                background: cart.length === 0 ? '#fafaf8' : '#f0f4f1',
+                background: cart.length === 0 || isHoldingOrder ? '#fafaf8' : '#f0f4f1',
                 border: '1px solid #dcdfd5',
-                color: cart.length === 0 ? '#9ca3af' : '#57695b',
+                color: cart.length === 0 || isHoldingOrder ? '#9ca3af' : '#57695b',
                 fontSize: '11px',
                 fontWeight: 600,
-                cursor: cart.length === 0 ? 'default' : 'pointer',
+                cursor: cart.length === 0 || isHoldingOrder ? 'default' : 'pointer',
                 padding: '3px 8px',
                 borderRadius: '6px',
                 display: 'flex',
@@ -223,7 +335,7 @@ export function CartSidebar({
               }}
             >
               <Pause size={11} />
-              <span>Tahan</span>
+              <span>{isHoldingOrder ? 'Menyimpan...' : activeHeldOrderId ? 'Simpan Tahan' : 'Tahan'}</span>
             </button>
 
             <div style={{ width: '1px', height: '14px', backgroundColor: '#e5e7eb' }} />
@@ -366,9 +478,32 @@ export function CartSidebar({
                       const digitsOnly = e.target.value.replace(/\D/g, '');
                       onSetManualTable(digitsOnly);
                     }}
+                    onBlur={() => {
+                      pendingPayAfterTableRef.current = false;
+                    }}
                     onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        const hasTable = Boolean(e.currentTarget.value.trim());
+                        if (!hasTable) {
+                          onTriggerTableWarning?.('payment');
+                          return;
+                        }
+                        if (cart.length === 0) {
+                          pendingPayAfterTableRef.current = false;
+                          e.currentTarget.blur();
+                          return;
+                        }
+                        if (pendingPayAfterTableRef.current) {
+                          pendingPayAfterTableRef.current = false;
+                          onOpenPayment();
+                        } else {
+                          payButtonRef.current?.focus();
+                        }
+                        return;
+                      }
                       if (
-                        ['Backspace', 'Delete', 'Tab', 'Escape', 'Enter', 'ArrowLeft', 'ArrowRight'].includes(e.key) ||
+                        ['Backspace', 'Delete', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight'].includes(e.key) ||
                         e.ctrlKey ||
                         e.metaKey
                       ) {
@@ -608,17 +743,46 @@ export function CartSidebar({
                     <div style={{ flex: '1 1 0%', minWidth: 0 }}>
                       <div
                         style={{
-                          fontSize: '12.5px',
-                          fontWeight: 700,
-                          color: '#1f2937',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                          lineHeight: '16px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          minWidth: 0,
                         }}
-                        title={item.product.name}
                       >
-                        {item.product.name}
+                        <div
+                          style={{
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            color: '#1f2937',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            lineHeight: '16px',
+                          }}
+                          title={item.product.name}
+                        >
+                          {item.product.name}
+                        </div>
+                        {item.product.print_target !== 'NONE' && Number(item.printedQuantity || 0) > 0 && (
+                          <span
+                            style={{
+                              fontSize: '9.5px',
+                              fontWeight: 700,
+                              padding: '1px 5px',
+                              borderRadius: '4px',
+                              flexShrink: 0,
+                              backgroundColor:
+                                Number(item.printedQuantity || 0) >= item.quantity ? '#dcfce7' : '#fef3c7',
+                              color:
+                                Number(item.printedQuantity || 0) >= item.quantity ? '#166534' : '#92400e',
+                            }}
+                            title="Status cetak ke Bar/Dapur"
+                          >
+                            {Number(item.printedQuantity || 0) >= item.quantity
+                              ? '✓ Tercetak'
+                              : `${item.printedQuantity} tercetak · +${item.quantity - Number(item.printedQuantity || 0)} baru`}
+                          </span>
+                        )}
                       </div>
 
                       <div
@@ -768,15 +932,15 @@ export function CartSidebar({
                 height: '30px',
                 padding: '0 9px',
                 borderRadius: '6px',
-                border: promoCode
+                border: activePromoOrReferralCode
                   ? '1.5px solid #2e7d32'
                   : showPromoBox
                   ? '1.5px solid #57695b'
                   : '1px solid #d1cfc7',
-                backgroundColor: promoCode ? '#edf7ed' : showPromoBox ? '#f3f6f3' : '#ffffff',
-                color: promoCode ? '#1e4620' : '#374151',
+                backgroundColor: activePromoOrReferralCode ? '#edf7ed' : showPromoBox ? '#f3f6f3' : '#ffffff',
+                color: activePromoOrReferralCode ? '#1e4620' : '#374151',
                 fontSize: '11.5px',
-                fontWeight: promoCode || showPromoBox ? 700 : 500,
+                fontWeight: activePromoOrReferralCode || showPromoBox ? 700 : 500,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -785,17 +949,27 @@ export function CartSidebar({
                 boxShadow: '0 1px 2px rgba(0,0,0,0.02)',
                 overflow: 'hidden',
               }}
-              title={promoCode ? `Promo Aktif: ${promoCode}` : 'Masukkan Kode Promo Diskon'}
+              title={
+                referralCode
+                  ? `Referal Aktif: ${referralCode}${referrerName ? ` (${referrerName})` : ''}`
+                  : promoCode
+                  ? `Promo Aktif: ${promoCode}`
+                  : 'Masukkan Kode Promo atau Kode Referal Member'
+              }
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '5px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                <Percent size={13} color={promoCode ? '#2e7d32' : '#57695b'} />
+                <Percent size={13} color={activePromoOrReferralCode ? '#2e7d32' : '#57695b'} />
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {promoCode ? `Promo: ${promoCode}` : '+ Promo'}
+                  {referralCode
+                    ? `Referal: ${referralCode}`
+                    : promoCode
+                    ? `Promo: ${promoCode}`
+                    : '+ Promo / Referal'}
                 </span>
               </span>
               <ChevronRight
                 size={12}
-                color={promoCode ? '#2e7d32' : '#9ca3af'}
+                color={activePromoOrReferralCode ? '#2e7d32' : '#9ca3af'}
                 style={{
                   transform: showPromoBox ? 'rotate(90deg)' : 'none',
                   transition: 'transform 0.15s ease',
@@ -901,7 +1075,7 @@ export function CartSidebar({
                   type="text"
                   value={promoInput}
                   onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                  placeholder="Promo"
+                  placeholder="Kode Promo / Referal"
                   style={{
                     flex: 1,
                     height: '32px',
@@ -941,7 +1115,7 @@ export function CartSidebar({
                 >
                   {validatingPromo ? '...' : 'Terapkan'}
                 </button>
-                {promoCode && (
+                {activePromoOrReferralCode && (
                   <button
                     type="button"
                     onClick={handleRemovePromo}
@@ -956,13 +1130,36 @@ export function CartSidebar({
                       fontWeight: 600,
                       cursor: 'pointer',
                     }}
-                    title="Hapus Promo"
+                    title="Hapus Promo / Referal"
                   >
                     Hapus
                   </button>
                 )}
               </div>
-              {promoError && <small style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 600 }}>{promoError}</small>}
+              {promoError && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                  <small style={{ color: '#b91c1c', fontSize: '11px', fontWeight: 600 }}>{promoError}</small>
+                  {promoError.toLowerCase().includes('pelanggan') && (
+                    <button
+                      type="button"
+                      onClick={onOpenCustomerModal}
+                      style={{
+                        alignSelf: 'flex-start',
+                        padding: '3px 8px',
+                        borderRadius: '5px',
+                        border: '1px solid #57695b',
+                        backgroundColor: '#ffffff',
+                        color: '#57695b',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Pilih / Daftar Pelanggan →
+                    </button>
+                  )}
+                </div>
+              )}
               {promoSuccess && <small style={{ color: '#2e7d32', fontSize: '11px', fontWeight: 600 }}>{promoSuccess}</small>}
             </div>
           )}
@@ -1037,7 +1234,7 @@ export function CartSidebar({
               }}
             >
               <span style={{ color: '#374151', fontWeight: 600 }}>
-                Poin: <strong>{customer.loyalty_points}</strong> ({rupiah(customer.loyalty_points * 100)})
+                Poin: <strong>{customer.loyalty_points}</strong> ({rupiah(customer.loyalty_points * loyaltyPointValueIdr)})
               </span>
               <button
                 type="button"
@@ -1067,7 +1264,7 @@ export function CartSidebar({
 
             {discountAmount > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#2e7d32' }}>
-                <span>Diskon Kupon:</span>
+                <span>{referralCode ? `Diskon Referal (${referralCode}):` : 'Diskon Kupon:'}</span>
                 <b>− {rupiah(discountAmount)}</b>
               </div>
             )}
@@ -1190,7 +1387,7 @@ export function CartSidebar({
               disabled={cart.length === 0}
               onClick={() => {
                 if (isTableMissing) {
-                  onTriggerTableWarning?.();
+                  onTriggerTableWarning?.('split');
                   return;
                 }
                 onOpenSplitBill();
@@ -1219,11 +1416,14 @@ export function CartSidebar({
 
               return (
                 <button
+                  ref={payButtonRef}
                   type="button"
                   disabled={isCartEmpty}
+                  onFocus={() => setPayButtonFocused(true)}
+                  onBlur={() => setPayButtonFocused(false)}
                   onClick={() => {
                     if (isTableNeeded) {
-                      onTriggerTableWarning?.();
+                      onTriggerTableWarning?.('payment');
                       onOpenPayment();
                       return;
                     }
@@ -1243,7 +1443,13 @@ export function CartSidebar({
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: '6px',
-                    boxShadow: !isCartEmpty ? '0 2px 6px rgba(87, 105, 91, 0.25)' : 'none',
+                    outline: 'none',
+                    boxShadow:
+                      payButtonFocused && !isCartEmpty
+                        ? '0 0 0 3px rgba(87, 105, 91, 0.35), 0 2px 6px rgba(87, 105, 91, 0.25)'
+                        : !isCartEmpty
+                        ? '0 2px 6px rgba(87, 105, 91, 0.25)'
+                        : 'none',
                     transition: 'all 0.15s ease',
                   }}
                 >
@@ -1262,12 +1468,21 @@ export function CartSidebar({
 
       {/* Clear Cart Confirmation Dialog */}
       {clearConfirm && (
-        <div className="bo-modal-layer">
-          <div className="bo-confirm" role="alertdialog">
+        <div
+          className="bo-modal-layer"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) triggerNudge('clear');
+          }}
+        >
+          <div className="bo-confirm" role="alertdialog" onClick={(e) => e.stopPropagation()}>
             <h2>Kosongkan Keranjang?</h2>
             <p>Semua item dalam keranjang saat ini akan dihapus.</p>
             <div>
-              <button type="button" onClick={() => setClearConfirm(false)}>
+              <button
+                type="button"
+                className={isNudged('clear') ? 'close-attention-ring' : undefined}
+                onClick={() => setClearConfirm(false)}
+              >
                 Batal
               </button>
               <button
@@ -1281,6 +1496,299 @@ export function CartSidebar({
                 Kosongkan
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Input Nama Pelanggan Saat Tahan Pesanan */}
+      {holdModalOpen && (
+        <div
+          className="bo-modal-layer"
+          style={{ zIndex: 1050 }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isHoldingOrder) triggerNudge('hold');
+          }}
+        >
+          <div
+            className="bo-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="hold-order-modal-title"
+            style={{ maxWidth: '430px', width: '92%' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="bo-modal-head">
+              <div>
+                <h2 id="hold-order-modal-title">
+                  {activeHeldOrderId ? 'Perbarui Pesanan Ditahan' : 'Tahan Pesanan'}
+                </h2>
+                <p style={{ fontSize: '11.5px', color: '#64748b', margin: '2px 0 0' }}>
+                  Masukkan nama pelanggan agar pesanan mudah ditemukan saat membayar nanti.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={isNudged('hold') ? 'close-attention-ring' : undefined}
+                disabled={isHoldingOrder}
+                onClick={() => setHoldModalOpen(false)}
+                aria-label="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <form onSubmit={handleConfirmHoldOrder} style={{ padding: '16px 20px 20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#f6f8f6',
+                  border: '1px solid #e2e8e3',
+                  fontSize: '12px',
+                  color: '#334155',
+                }}
+              >
+                <div style={{ fontWeight: 600 }}>
+                  {orderType === 'DINE_IN'
+                    ? selectedTable?.number
+                      ? `Dine-In · Meja ${selectedTable.number}`
+                      : 'Dine-In'
+                    : 'Takeaway'}{' '}
+                  · {totalItemCount} item
+                </div>
+                <div style={{ fontWeight: 700, color: '#1c2826', fontSize: '13.5px' }}>
+                  {rupiah(grandTotal)}
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="hold-customer-name-input"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    color: '#1c2826',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <User size={13} />
+                  <span>Nama Pelanggan</span>
+                  <span style={{ color: '#dc2626' }}>*</span>
+                </label>
+                <input
+                  id="hold-customer-name-input"
+                  type="text"
+                  autoFocus
+                  maxLength={100}
+                  disabled={isHoldingOrder}
+                  value={holdNameInput}
+                  onChange={(e) => {
+                    setHoldNameInput(e.target.value);
+                    if (holdError) setHoldError(null);
+                  }}
+                  placeholder="Contoh: Pak Budi / Meja 4 / PT Maju"
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: holdError ? '1.5px solid #dc2626' : '1.5px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#1c2826',
+                    fontSize: '13.5px',
+                    fontWeight: 500,
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.04)',
+                  }}
+                />
+                <p style={{ fontSize: '11px', color: '#64748b', margin: '5px 0 0' }}>
+                  Disimpan ke database PostgreSQL — tetap aman meski berganti kasir, hari, atau perangkat.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="hold-order-note-input"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: '#475569',
+                    marginBottom: '6px',
+                  }}
+                >
+                  <StickyNote size={13} />
+                  <span>Catatan Tambahan (Opsional)</span>
+                </label>
+                <input
+                  id="hold-order-note-input"
+                  type="text"
+                  maxLength={255}
+                  disabled={isHoldingOrder}
+                  value={holdNoteInput}
+                  onChange={(e) => setHoldNoteInput(e.target.value)}
+                  placeholder="Contoh: Bayar akhir bulan / tanpa gula"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1.5px solid #cbd5e1',
+                    backgroundColor: '#ffffff',
+                    color: '#1c2826',
+                    fontSize: '12.5px',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                  }}
+                />
+              </div>
+
+              {(holdPrintSummary.alreadyPrinted > 0 || totalUnprintedStations > 0) && (
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: totalUnprintedStations > 0 ? '#f0fdf4' : '#f8fafc',
+                    border: `1px solid ${totalUnprintedStations > 0 ? '#bbf7d0' : '#e2e8f0'}`,
+                    color: totalUnprintedStations > 0 ? '#166534' : '#475569',
+                    fontSize: '11.5px',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {holdPrintSummary.alreadyPrinted > 0 && totalUnprintedStations > 0 ? (
+                    <>
+                      <strong>{holdPrintSummary.alreadyPrinted} item</strong> sudah tercetak sebelumnya. Klik{' '}
+                      <strong>Simpan &amp; Cetak</strong> untuk mencetak{' '}
+                      <strong>{totalUnprintedStations} item tambahan</strong> ke{' '}
+                      {[
+                        holdPrintSummary.unprintedBar > 0 ? `Bar (${holdPrintSummary.unprintedBar})` : '',
+                        holdPrintSummary.unprintedKitchen > 0 ? `Dapur (${holdPrintSummary.unprintedKitchen})` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' & ')}
+                      .
+                    </>
+                  ) : holdPrintSummary.alreadyPrinted > 0 ? (
+                    <>Semua item Bar &amp; Dapur ({holdPrintSummary.alreadyPrinted} item) sudah pernah dicetak.</>
+                  ) : (
+                    <>
+                      Siap cetak ke{' '}
+                      <strong>
+                        {[
+                          holdPrintSummary.unprintedBar > 0 ? `Bar (${holdPrintSummary.unprintedBar} item)` : '',
+                          holdPrintSummary.unprintedKitchen > 0
+                            ? `Dapur (${holdPrintSummary.unprintedKitchen} item)`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' & ')}
+                      </strong>{' '}
+                      bila ingin langsung diproses sebelum dibayar.
+                    </>
+                  )}
+                </div>
+              )}
+
+              {holdError && (
+                <div
+                  role="alert"
+                  style={{
+                    padding: '8px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#b91c1c',
+                    fontSize: '12px',
+                    fontWeight: 500,
+                  }}
+                >
+                  {holdError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: '8px', marginTop: '4px' }}>
+                <button
+                  type="button"
+                  disabled={isHoldingOrder}
+                  onClick={() => setHoldModalOpen(false)}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #dcdfd5',
+                    backgroundColor: '#ffffff',
+                    color: '#475569',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                    cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={isHoldingOrder}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #57695b',
+                    backgroundColor: totalUnprintedStations > 0 ? '#ffffff' : '#57695b',
+                    color: totalUnprintedStations > 0 ? '#57695b' : '#ffffff',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
+                    opacity: isHoldingOrder ? 0.7 : 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <Pause size={13} />
+                  <span>
+                    {isHoldingOrder
+                      ? 'Menyimpan...'
+                      : activeHeldOrderId
+                      ? 'Simpan Perubahan'
+                      : 'Simpan Saja'}
+                  </span>
+                </button>
+                {totalUnprintedStations > 0 && (
+                  <button
+                    type="button"
+                    disabled={isHoldingOrder}
+                    onClick={() => submitHoldOrder(true)}
+                    style={{
+                      padding: '9px 14px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      backgroundColor: '#57695b',
+                      color: '#ffffff',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: isHoldingOrder ? 'not-allowed' : 'pointer',
+                      opacity: isHoldingOrder ? 0.7 : 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                    title="Simpan pesanan ditahan lalu cetak item yang belum tercetak ke Bar & Dapur"
+                  >
+                    <Printer size={13} />
+                    <span>
+                      {isHoldingOrder
+                        ? 'Memproses...'
+                        : `Simpan & Cetak Bar/Dapur (${totalUnprintedStations})`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </form>
           </div>
         </div>
       )}

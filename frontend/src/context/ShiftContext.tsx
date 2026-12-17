@@ -35,10 +35,13 @@ interface ShiftContextType {
     success: boolean;
     message?: string;
     requiresManagerPin?: boolean;
+    expectedCash?: number;
+    difference?: number;
     reconciliation?: any;
   }>;
   recordCashMovement: (payload: {
     type: 'CASH_IN' | 'CASH_OUT';
+    paymentChannel?: 'CASH' | 'NON_CASH';
     category: string;
     description?: string;
     amount: number;
@@ -319,25 +322,6 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
       const counted = Number(payload.blindCountedCash || 0);
       const diff = counted - systemExpected;
 
-      if (diff !== 0) {
-        const cleanPin = payload.managerPin ? String(payload.managerPin).trim() : '';
-        if (!cleanPin || cleanPin.length < 4) {
-          return {
-            success: false,
-            requiresManagerPin: true,
-            message:
-              'Terdeteksi selisih kas fisik dengan sistem. Panggil Owner untuk memasukkan PIN otorisasi dan isi catatan selisih.',
-          };
-        }
-        if (!payload.notes || !String(payload.notes).trim()) {
-          return {
-            success: false,
-            requiresManagerPin: true,
-            message: 'Catatan alasan selisih kas wajib diisi sebelum menutup sif.',
-          };
-        }
-      }
-
       await enqueueOfflineShiftOp({
         type: 'CLOSE_SHIFT',
         userId: user?.id || '',
@@ -393,6 +377,8 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
         success: false,
         message: res.message,
         requiresManagerPin: res.requiresManagerPin,
+        expectedCash: res.expectedCash,
+        difference: res.difference,
       };
     } catch (err: any) {
       if (isNetworkOrServerDownError(err)) {
@@ -402,12 +388,15 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
         success: false,
         message: err.message,
         requiresManagerPin: err.data?.requiresManagerPin,
+        expectedCash: err.data?.expectedCash,
+        difference: err.data?.difference,
       };
     }
   };
 
   const recordCashMovement = async (payload: {
     type: 'CASH_IN' | 'CASH_OUT';
+    paymentChannel?: 'CASH' | 'NON_CASH';
     category: string;
     description?: string;
     amount: number;

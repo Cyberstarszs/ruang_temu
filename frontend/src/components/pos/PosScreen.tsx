@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Product, DiningTable, Customer, CartItem, CartCustomization, Order, HeldOrder } from '@/types';
+import { Product, DiningTable, Customer, CartItem, CartCustomization, Order, HeldOrder, HeldOrderPrintResult } from '@/types';
 import { api, isAndroidApkRuntime } from '@/lib/api';
 import {
   buildCheckerEscPos,
@@ -36,6 +36,26 @@ import { rupiah } from '@/lib/utils';
 
 interface PosScreenProps {
   onSwitchToAdmin?: () => void;
+}
+
+/** Maps POS product category labels (exact or keyword) to domain-specific icons. */
+function getCategoryIconName(category: string): string {
+  const key = category.trim().toLowerCase();
+  if (key === 'semua' || key === 'all') return 'grid';
+  if (key === 'favorit' || key === 'favorite') return 'star';
+  if (key.includes('non-kopi') || key.includes('non coffee') || key.includes('non-coffee')) return 'cupSoda';
+  if (key.includes('cold') || key.includes('ice') || key.startsWith('es ')) return 'snowflake';
+  if (key.includes('hot') || key.includes('kopi') || key.includes('coffee') || key.includes('espresso')) return 'coffee';
+  if (key.includes('matcha')) return 'sprout';
+  if (key.includes('tea') || key.includes('teh')) return 'leaf';
+  if (key.includes('milk') || key.includes('susu') || key.includes('choco') || key.includes('coklat')) return 'milk';
+  if (key.includes('refresh') || key.includes('mojito') || key.includes('mocktail') || key.includes('juice') || key.includes('jus')) return 'citrus';
+  if (key.includes('main') || key.includes('makan') || key.includes('food') || key.includes('rice') || key.includes('nasi')) return 'utensils';
+  if (key.includes('dessert') || key.includes('cake') || key.includes('pastry')) return 'cakeSlice';
+  if (key.includes('snack') || key.includes('camil')) return 'cookie';
+  if (key.includes('add-on') || key.includes('addon') || key.includes('extra') || key.includes('topping')) return 'circlePlus';
+  if (key.includes('drink') || key.includes('minum')) return 'cupSoda';
+  return 'grid';
 }
 
 export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
@@ -73,6 +93,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     setPromoId,
     promoCode,
     setPromoCode,
+    referralCode,
+    setReferralCode,
+    referrerName,
+    setReferrerName,
     promoError,
     setPromoError,
     promoSuccess,
@@ -82,7 +106,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     effectiveDownPayment,
     reservationId,
     setReservationId,
+    activeHeldOrderId,
+    heldCustomerName,
     heldOrders,
+    isLoadingHeldOrders,
+    refreshHeldOrders,
     updateHeldOrders,
     subtotal,
     redeemPoints,
@@ -99,6 +127,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     handleRemoveItem: cartRemoveItem,
     handleClearCart: cartClearCart,
     handleHoldOrder: cartHoldOrder,
+    handlePrintHeldOrder: cartPrintHeldOrder,
     handleRecallHeldOrder: cartRecallHeldOrder,
     handleDeleteHeldOrder: cartDeleteHeldOrder,
     handleSetManualTable: cartSetManualTable,
@@ -110,6 +139,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [paymentModalOpen, setPaymentModalOpen] = useState(false);
   const [receiptData, setReceiptData] = useState<any | null>(null);
+  const [receiptCheckerOnly, setReceiptCheckerOnly] = useState(false);
+  const [receiptAutoPrint, setReceiptAutoPrint] = useState(false);
   const [activeShiftModal, setActiveShiftModal] = useState<'open' | 'recap' | 'cash' | 'close' | null>(null);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
   const [printerStatusOpen, setPrinterStatusOpen] = useState(false);
@@ -120,9 +151,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [splitBillOpen, setSplitBillOpen] = useState(false);
   const [splitCount, setSplitCount] = useState(2);
   const [tableWarningNonce, setTableWarningNonce] = useState(0);
+  const [tableWarningIntent, setTableWarningIntent] = useState<'payment' | 'split'>('payment');
 
-  const triggerTableWarning = () => {
+  const triggerTableWarning = (intent: 'payment' | 'split' = 'payment') => {
     setIsCartOpen(true);
+    setTableWarningIntent(intent);
     setTableWarningNonce((n) => n + 1);
     setTimeout(() => {
       const el = document.getElementById('pos-table-number-input') as HTMLInputElement | null;
@@ -290,7 +323,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           e.preventDefault();
           setIsCartOpen(true);
           if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-            triggerTableWarning();
+            triggerTableWarning('payment');
           } else {
             setPaymentModalOpen(true);
           }
@@ -313,38 +346,68 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [cart.length, paymentModalOpen, orderType, selectedTable]);
 
-  // Auto-revalidate promo if cart items change or subtotal changes
+  // Auto-revalidate promo or referral code if cart items, subtotal, or buyer change
   useEffect(() => {
-    if (!promoCode || subtotal === 0) return;
+    if (subtotal === 0) return;
 
     let isMounted = true;
-    api.promos
-      .validate(promoCode, subtotal)
-      .then((res) => {
-        if (!isMounted) return;
-        if (res.success && res.data) {
-          setDiscountAmount(res.data.discountAmount);
-          setPromoSuccess(`${res.data.name}: Potongan ${rupiah(res.data.discountAmount)}`);
-          setPromoError('');
-        } else {
+    if (promoCode) {
+      api.promos
+        .validate(promoCode, subtotal)
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.success && res.data) {
+            setDiscountAmount(res.data.discountAmount);
+            setPromoSuccess(`${res.data.name}: Potongan ${rupiah(res.data.discountAmount)}`);
+            setPromoError('');
+          } else {
+            setDiscountAmount(0);
+            setPromoCode('');
+            setPromoSuccess('');
+            setPromoError(res.message || 'Promo dibatalkan karena syarat minimum belanja tidak terpenuhi.');
+          }
+        })
+        .catch((err) => {
+          if (!isMounted) return;
           setDiscountAmount(0);
           setPromoCode('');
           setPromoSuccess('');
-          setPromoError(res.message || 'Promo dibatalkan karena syarat minimum belanja tidak terpenuhi.');
-        }
-      })
-      .catch((err) => {
-        if (!isMounted) return;
-        setDiscountAmount(0);
-        setPromoCode('');
-        setPromoSuccess('');
-        setPromoError(err.message || 'Syarat kupon promo tidak lagi terpenuhi.');
-      });
+          setPromoError(err.message || 'Syarat kupon promo tidak lagi terpenuhi.');
+        });
+    } else if (referralCode) {
+      api.referrals
+        .validate({ code: referralCode, subtotal, customerId: customer?.id || null })
+        .then((res) => {
+          if (!isMounted) return;
+          if (res.success && res.data) {
+            setDiscountAmount(res.data.discountAmount);
+            setReferrerName(res.data.referrerName || '');
+            setPromoSuccess(
+              `Referal ${res.data.referralCode} (${res.data.referrerName}): Hemat ${rupiah(res.data.discountAmount)} · +${res.data.estimatedReferrerPoints} pts untuk referrer`
+            );
+            setPromoError('');
+          } else {
+            setDiscountAmount(0);
+            setReferralCode('');
+            setReferrerName('');
+            setPromoSuccess('');
+            setPromoError(res.message || 'Syarat kode referal tidak terpenuhi.');
+          }
+        })
+        .catch((err) => {
+          if (!isMounted) return;
+          setDiscountAmount(0);
+          setReferralCode('');
+          setReferrerName('');
+          setPromoSuccess('');
+          setPromoError(err.message || 'Syarat kode referal tidak terpenuhi.');
+        });
+    }
 
     return () => {
       isMounted = false;
     };
-  }, [subtotal, promoCode]);
+  }, [subtotal, promoCode, referralCode, customer?.id]);
 
   // Cart handlers delegating to CartContext
   const handleQuickAdd = (product: Product) => {
@@ -375,25 +438,52 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     showToast('Keranjang belanja dikosongkan.');
   };
 
-  // Tahan Pesanan (Park Order)
-  const handleHoldOrder = () => {
-    const res = cartHoldOrder();
+  const handleHeldPrintFeedback = (res?: HeldOrderPrintResult) => {
+    if (res?.success && !res.alreadyPrinted && res.data?.mode === 'CASHIER_ONLY' && res.data?.printableTicket) {
+      setReceiptCheckerOnly(true);
+      setReceiptData(res.data.printableTicket);
+    }
+  };
+
+  // Tahan Pesanan (Park Order to Database) + opsional langsung cetak ke Bar & Dapur
+  const handleHoldOrder = async (holdMeta?: {
+    customerName?: string;
+    orderNote?: string;
+    printToStations?: boolean;
+  }) => {
+    const res = await cartHoldOrder(holdMeta);
     showToast(res.message);
+    if (res.printResult) {
+      handleHeldPrintFeedback(res.printResult);
+    }
+    return { success: res.success, message: res.message };
+  };
+
+  // Cetak Checker Bar & Dapur untuk Pesanan Ditahan (Hanya item tambahan / belum tercetak)
+  const handlePrintHeldOrderCheckers = async (id: string) => {
+    const res = await cartPrintHeldOrder(id);
+    showToast(res.message);
+    handleHeldPrintFeedback(res);
+    return res;
   };
 
   // Muat Pesanan Tahanan (Recall Held Order)
   const handleRecallHeldOrder = (heldOrder: HeldOrder) => {
-    const ok = cartRecallHeldOrder(heldOrder, true);
+    const ok = cartRecallHeldOrder(heldOrder, true, products);
     if (ok) {
+      setIsCartOpen(true);
       setHeldOrdersModalOpen(false);
-      showToast(`Pesanan #${heldOrder.id} dimuat kembali ke kasir.`);
+      showToast(`Pesanan ${heldOrder.holdCode || '#' + heldOrder.id.slice(0, 8)} dimuat ke kasir.`);
     }
   };
 
-  // Hapus Pesanan Tahanan
-  const handleDeleteHeldOrder = (id: string) => {
-    cartDeleteHeldOrder(id);
-    showToast('Pesanan tahanan dihapus.');
+  // Hapus Pesanan Tahanan (Memerlukan PIN Otorisasi Owner)
+  const handleDeleteHeldOrder = async (id: string, managerPin: string) => {
+    const res = await cartDeleteHeldOrder(id, managerPin);
+    if (res?.success) {
+      showToast(res.message || 'Pesanan ditahan dihapus.');
+    }
+    return res;
   };
 
   // Input Manual Nomor Meja (Hanya Angka)
@@ -416,24 +506,64 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     }
   };
 
-  // Promo code validation
+  // Promo or Referral code validation
   const handleValidatePromo = async (code: string) => {
     setPromoError('');
     setPromoSuccess('');
     try {
       const res = await api.promos.validate(code, subtotal);
       if (res.success && res.data) {
+        setReferralCode('');
+        setReferrerName('');
         setDiscountAmount(res.data.discountAmount);
         setPromoId(res.data.id || null);
         setPromoCode(res.data.code);
         setPromoSuccess(`${res.data.name} diterapkan: Potongan ${rupiah(res.data.discountAmount)}`);
+        return;
+      }
+    } catch (promoErr: any) {
+      if (promoErr?.statusCode !== 404) {
+        setPromoId(null);
+        setPromoCode('');
+        setReferralCode('');
+        setReferrerName('');
+        setDiscountAmount(0);
+        setPromoError(promoErr.message || 'Kode promo tidak valid.');
+        return;
+      }
+    }
+
+    // Fallback: Check if entered code is a customer referral code
+    try {
+      const refRes = await api.referrals.validate({
+        code,
+        subtotal,
+        customerId: customer?.id || null,
+      });
+      if (refRes.success && refRes.data) {
+        setPromoId(null);
+        setPromoCode('');
+        setDiscountAmount(refRes.data.discountAmount);
+        setReferralCode(refRes.data.referralCode);
+        setReferrerName(refRes.data.referrerName || '');
+        setPromoSuccess(
+          `Referal ${refRes.data.referralCode} (${refRes.data.referrerName}): Hemat ${rupiah(refRes.data.discountAmount)} · +${refRes.data.estimatedReferrerPoints} pts untuk referrer`
+        );
       } else {
         setPromoId(null);
-        setPromoError(res.message || 'Kode promo tidak valid.');
+        setPromoCode('');
+        setReferralCode('');
+        setReferrerName('');
+        setDiscountAmount(0);
+        setPromoError(refRes.message || 'Kode promo atau referal tidak valid.');
       }
-    } catch (err: any) {
+    } catch (refErr: any) {
       setPromoId(null);
-      setPromoError(err.message || 'Kode promo tidak valid.');
+      setPromoCode('');
+      setReferralCode('');
+      setReferrerName('');
+      setDiscountAmount(0);
+      setPromoError(refErr.message || 'Kode promo atau referal tidak valid.');
     }
   };
 
@@ -467,9 +597,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       referenceNumber: paymentData.referenceNumber,
       promoId: promoId || null,
       promoCode: promoCode || null,
+      referralCode: referralCode || null,
       discountAmount,
       redeemPoints,
       claimedDownPayment: effectiveDownPayment,
+      heldOrderId: activeHeldOrderId || null,
       notes: orderNote.trim() || (orderType === 'TAKEAWAY' && takeawayName ? `Takeaway: ${takeawayName}` : undefined),
     };
 
@@ -480,7 +612,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         orderType,
         tableNumber: selectedTable?.number || null,
         cashierName: shift?.cashier_name || 'Kasir',
-        customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName : undefined),
+        customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName || heldCustomerName : heldCustomerName || undefined),
         createdAt: new Date().toISOString(),
         items: cart.map((item) => ({
           productName: item.customization?.variantName
@@ -514,6 +646,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       const saved = await saveOfflineOrder(payload, offlineReceipt);
       await refreshPendingCount();
 
+      setReceiptCheckerOnly(false);
+      setReceiptAutoPrint(true);
       setReceiptData(saved.receiptData);
       handleClearCart();
       setPaymentModalOpen(false);
@@ -604,12 +738,15 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
       if (res.success && res.data) {
         const createdOrder = res.data.order;
+        setReceiptCheckerOnly(false);
+        setReceiptAutoPrint(true);
         setReceiptData({
+          orderId: createdOrder.id,
           orderNumber: createdOrder.order_number,
           orderType: createdOrder.order_type,
           tableNumber: selectedTable?.number || null,
           cashierName: shift.cashier_name || 'Kasir',
-          customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName : undefined),
+          customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName || heldCustomerName : heldCustomerName || undefined),
           createdAt: createdOrder.created_at,
           items: cart.map((item) => ({
             productName: item.customization?.variantName
@@ -625,6 +762,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           })),
           subtotal: Number(createdOrder.subtotal ?? subtotal),
           discountAmount: Number(createdOrder.discount_amount ?? discountAmount),
+          referralCodeUsed: createdOrder.referral_code_used || referralCode || null,
           taxRate: Number(createdOrder.tax_rate ?? taxRate),
           taxAmount: Number(createdOrder.tax_amount ?? taxAmount),
           serviceChargeRate: Number(createdOrder.service_charge_rate ?? serviceChargeRate),
@@ -640,11 +778,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           notes: createdOrder.notes || orderNote.trim() || (orderType === 'TAKEAWAY' && takeawayName ? `Takeaway: ${takeawayName}` : undefined),
         });
 
-        // Clear cart
+        // Clear cart & refresh held orders
         handleClearCart();
         setPaymentModalOpen(false);
         showToast('Transaksi Berhasil! Tiket otomatis dikirim ke stasiun cetak.');
-        await Promise.all([loadData(), refreshShift()]);
+        await Promise.all([loadData(), refreshShift(), refreshHeldOrders()]);
       } else {
         throw new Error(res.message || 'Gagal menyelesaikan checkout.');
       }
@@ -677,7 +815,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   // Reprint Receipt from Order History
   const handleReprintReceipt = (order: Order) => {
     const payment = order.payments?.[0];
+    setReceiptCheckerOnly(false);
+    setReceiptAutoPrint(false);
     setReceiptData({
+      orderId: order.id,
       orderNumber: order.order_number,
       orderType: order.order_type,
       tableNumber: order.table_number || null,
@@ -694,6 +835,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       })),
       subtotal: Number(order.subtotal),
       discountAmount: Number(order.discount_amount),
+      referralCodeUsed: order.referral_code_used || null,
       taxRate: Number(order.tax_rate || 0),
       taxAmount: Number(order.tax_amount || 0),
       serviceChargeRate: Number(order.service_charge_rate || 0),
@@ -762,7 +904,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         onOpenPrinter={() => setPrinterStatusOpen(true)}
         onOpenMatrix={() => setMenuMatrixOpen(true)}
         onOpenShiftModal={(modal) => setActiveShiftModal(modal)}
-        onOpenHeldOrders={() => setHeldOrdersModalOpen(true)}
+        onOpenHeldOrders={() => {
+          refreshHeldOrders();
+          setHeldOrdersModalOpen(true);
+        }}
         onSwitchToAdmin={onSwitchToAdmin}
         heldOrdersCount={heldOrders.length}
         printerOnline={printerOnline}
@@ -858,22 +1003,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                   className={activeCategory === cat ? 'active' : ''}
                   onClick={() => setActiveCategory(cat)}
                 >
-                  <Icon
-                    name={
-                      cat === 'Favorit'
-                        ? 'star'
-                        : cat === 'Kopi'
-                        ? 'coffee'
-                        : cat === 'Non-Kopi'
-                        ? 'cupSoda'
-                        : cat === 'Makanan'
-                        ? 'utensils'
-                        : cat === 'Camilan'
-                        ? 'cookie'
-                        : 'grid'
-                    }
-                    size={16}
-                  />
+                  <Icon name={getCategoryIconName(cat)} size={16} />
                   <span>{cat}</span>
                 </button>
               ))}
@@ -946,17 +1076,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             onSetOrderNote={setOrderNote}
             onSetTakeawayName={setTakeawayName}
             tableWarningNonce={tableWarningNonce}
+            tableWarningIntent={tableWarningIntent}
             onTriggerTableWarning={triggerTableWarning}
             onOpenPayment={() => {
               if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                triggerTableWarning();
+                triggerTableWarning('payment');
               } else {
                 setPaymentModalOpen(true);
               }
             }}
             onOpenSplitBill={() => {
               if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                triggerTableWarning();
+                triggerTableWarning('split');
               } else {
                 setSplitBillOpen(true);
               }
@@ -965,6 +1096,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             onClearPromo={() => {
               setPromoId(null);
               setPromoCode('');
+              setReferralCode('');
+              setReferrerName('');
               setDiscountAmount(0);
               setPromoSuccess('');
               setPromoError('');
@@ -1078,11 +1211,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         />
       )}
 
-      {/* Thermal Receipt Preview Modal */}
+      {/* Thermal Receipt / Checker Preview Modal */}
       {receiptData && (
         <ReceiptModal
           orderData={receiptData}
-          onClose={() => setReceiptData(null)}
+          checkerOnly={receiptCheckerOnly}
+          autoPrintOnCheckout={receiptAutoPrint}
+          zIndex={receiptCheckerOnly ? 1150 : undefined}
+          onClose={() => {
+            setReceiptData(null);
+            setReceiptCheckerOnly(false);
+            setReceiptAutoPrint(false);
+          }}
         />
       )}
 
@@ -1107,7 +1247,12 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       {heldOrdersModalOpen && (
         <HeldOrdersModal
           heldOrders={heldOrders}
+          activeHeldOrderId={activeHeldOrderId}
+          hasActiveUnsavedCart={cart.length > 0 && !activeHeldOrderId}
+          isLoading={isLoadingHeldOrders}
+          onRefresh={refreshHeldOrders}
           onRecall={handleRecallHeldOrder}
+          onPrintCheckers={handlePrintHeldOrderCheckers}
           onDelete={handleDeleteHeldOrder}
           onClose={() => setHeldOrdersModalOpen(false)}
         />
@@ -1118,7 +1263,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         <OrderHistoryModal
           onClose={() => setOrderHistoryOpen(false)}
           onReprintReceipt={handleReprintReceipt}
-          onRefreshOrders={loadData}
+          onRefreshOrders={() => Promise.all([loadData(), refreshShift()])}
         />
       )}
 

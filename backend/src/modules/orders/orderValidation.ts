@@ -47,7 +47,9 @@ export const directCheckoutSchema = z.object({
   claimedDownPayment: z.number().nonnegative().default(0),
   promoId: z.string().uuid().nullable().optional(),
   promoCode: z.string().nullable().optional(),
+  referralCode: z.string().nullable().optional(),
   redeemPoints: z.number().int().nonnegative().default(0).optional(),
+  heldOrderId: z.string().uuid().nullable().optional(),
   notes: z.string().optional(),
 });
 

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Promo } from '@/types';
 import {
   Select,
@@ -53,6 +54,7 @@ export function AdminPromosView() {
   const [deletingPromo, setDeletingPromo] = useState<Promo | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Toast Feedback
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -815,6 +817,9 @@ export function AdminPromosView() {
       {/* MODAL 1: TAMBAH / EDIT VOUCHER PROMO */}
       {isModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) triggerNudge('promoForm');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -855,6 +860,9 @@ export function AdminPromosView() {
                 {editingPromo ? 'Edit Voucher Promo' : 'Buat Voucher Promo'}
               </h3>
               <button
+                type="button"
+                className={isNudged('promoForm') ? 'close-attention-ring' : undefined}
+                disabled={isSubmitting}
                 onClick={() => setIsModalOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1135,6 +1143,9 @@ export function AdminPromosView() {
       {/* MODAL 2: KONFIRMASI HAPUS PROMO */}
       {deletingPromo && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) triggerNudge('deletePromo');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1197,6 +1208,8 @@ export function AdminPromosView() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
+                type="button"
+                className={isNudged('deletePromo') ? 'close-attention-ring' : undefined}
                 disabled={isDeleting}
                 onClick={() => setDeletingPromo(null)}
                 style={{

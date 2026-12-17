@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Ingredient } from '@/types';
 import {
   Select,
@@ -78,6 +79,7 @@ export function AdminInventoryView() {
   const [deleteIngTarget, setDeleteIngTarget] = useState<Ingredient | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [isDeletingIng, setIsDeletingIng] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Memoized options for Combobox
   const ingredientOptions = useMemo(() => {
@@ -973,6 +975,9 @@ export function AdminInventoryView() {
       {/* MODAL: TAMBAH / EDIT BAHAN BAKU (SUPER SIMPLE & MINIMALIS) */}
       {isIngModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingIng) triggerNudge('ing');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1014,6 +1019,8 @@ export function AdminInventoryView() {
               </h3>
               <button
                 type="button"
+                className={isNudged('ing') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingIng}
                 onClick={() => setIsIngModalOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1333,6 +1340,9 @@ export function AdminInventoryView() {
       {/* MODAL: STOK OPNAME FISIK (MINIMALIS) */}
       {isOpnameModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingOpname) triggerNudge('opname');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1373,6 +1383,8 @@ export function AdminInventoryView() {
               </h3>
               <button
                 type="button"
+                className={isNudged('opname') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingOpname}
                 onClick={() => setIsOpnameModalOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1521,6 +1533,8 @@ export function AdminInventoryView() {
             >
               <button
                 type="button"
+                className={isNudged('opname') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingOpname}
                 onClick={() => setIsOpnameModalOpen(false)}
                 style={{
                   padding: '7px 14px',
@@ -1560,6 +1574,9 @@ export function AdminInventoryView() {
       {/* MODAL: PENCATATAN LIMBAH (MINIMALIS) */}
       {isWastageModalOpen && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmittingWastage) triggerNudge('wastage');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1600,6 +1617,8 @@ export function AdminInventoryView() {
               </h3>
               <button
                 type="button"
+                className={isNudged('wastage') ? 'close-attention-ring' : undefined}
+                disabled={isSubmittingWastage}
                 onClick={() => setIsWastageModalOpen(false)}
                 style={{
                   background: 'transparent',
@@ -1725,6 +1744,9 @@ export function AdminInventoryView() {
       {/* MODAL: KONFIRMASI HAPUS */}
       {deleteIngTarget && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeletingIng) triggerNudge('deleteIng');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1778,6 +1800,8 @@ export function AdminInventoryView() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button
                 type="button"
+                className={isNudged('deleteIng') ? 'close-attention-ring' : undefined}
+                disabled={isDeletingIng}
                 onClick={() => {
                   setDeleteIngTarget(null);
                   setDeleteError('');

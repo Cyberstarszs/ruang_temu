@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, resolveApiOrigin } from '@/lib/api';
 import { buildTestTicketEscPos, sendToRawBt } from '@/lib/rawbt';
-import { PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
+import { CashierConnectionMode, PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
 import {
   Select,
   SelectContent,
@@ -27,6 +27,7 @@ import {
   RefreshCw,
   QrCode,
   BellRing,
+  Gift,
 } from 'lucide-react';
 
 const DEFAULT_JASHUB_QRIS_STATIC =
@@ -36,7 +37,7 @@ export function AdminSettingsView() {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<'PROFILE' | 'CASHIER' | 'PRINTERS' | 'ATTENDANCE' | 'QRIS'>('PROFILE');
+  const [activeTab, setActiveTab] = useState<'PROFILE' | 'CASHIER' | 'PRINTERS' | 'ATTENDANCE' | 'REFERRAL' | 'QRIS'>('PROFILE');
   const [previewStation, setPreviewStation] = useState<'CASHIER' | 'BAR' | 'KITCHEN'>('CASHIER');
 
   // Form Fields: Profil
@@ -55,11 +56,15 @@ export function AdminSettingsView() {
   const [serviceChargeRate, setServiceChargeRate] = useState('0');
 
   // Form Fields: Printer Stasion
-  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('58mm');
+  const [paperSize, setPaperSize] = useState<'58mm' | '80mm'>('80mm');
   const [autoPrintReceipt, setAutoPrintReceipt] = useState(true);
   const [autoPrintBar, setAutoPrintBar] = useState(true);
   const [autoPrintKitchen, setAutoPrintKitchen] = useState(true);
-  const [cashierPrinterName, setCashierPrinterName] = useState('Printer Kasir');
+  const [cashierPrinterName, setCashierPrinterName] = useState('VSC TM-80UW 80mm');
+  const [cashierConnectionMode, setCashierConnectionMode] = useState<CashierConnectionMode>('RAWBT');
+  const [cashierPrinterIp, setCashierPrinterIp] = useState('192.168.1.199');
+  const [cashierPrinterPort, setCashierPrinterPort] = useState('9100');
+  const [openCashDrawerOnCash, setOpenCashDrawerOnCash] = useState(true);
   const [barPrinterName, setBarPrinterName] = useState('Printer Bar Checker');
   const [kitchenPrinterName, setKitchenPrinterName] = useState('Printer Dapur Checker');
   const [printerDispatchMode, setPrinterDispatchMode] = useState<PrinterDispatchMode>('RELAY_AGENT');
@@ -70,7 +75,7 @@ export function AdminSettingsView() {
   const [printWebhookUrl, setPrintWebhookUrl] = useState('');
   const [printAgentToken, setPrintAgentToken] = useState('');
   const [bridgeStatus, setBridgeStatus] = useState<PrintBridgeStatus | null>(null);
-  const [testingRemoteStation, setTestingRemoteStation] = useState<'BAR' | 'KITCHEN' | null>(null);
+  const [testingRemoteStation, setTestingRemoteStation] = useState<'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER' | null>(null);
 
   // Form Fields: Absensi & GPS
   const [attendanceLat, setAttendanceLat] = useState('-7.160500');
@@ -97,6 +102,17 @@ export function AdminSettingsView() {
   const [simAmount, setSimAmount] = useState('');
   const [simText, setSimText] = useState('');
   const [isSimulatingQris, setIsSimulatingQris] = useState(false);
+
+  // Form Fields: Program Referal Member
+  const [referralEnabled, setReferralEnabled] = useState(true);
+  const [referralDiscountType, setReferralDiscountType] = useState<'PERCENT' | 'FIXED_AMOUNT'>('PERCENT');
+  const [referralDiscountValue, setReferralDiscountValue] = useState('10');
+  const [referralMaxDiscount, setReferralMaxDiscount] = useState('15000');
+  const [referralMinSpend, setReferralMinSpend] = useState('30000');
+  const [referralPointsPer10k, setReferralPointsPer10k] = useState('1');
+  const [referralMaxPointsPerOrder, setReferralMaxPointsPerOrder] = useState('');
+  const [loyaltyEarnSpendUnit, setLoyaltyEarnSpendUnit] = useState('10000');
+  const [loyaltyPointValueIdr, setLoyaltyPointValueIdr] = useState('100');
 
   // Feedback Toast
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
@@ -126,11 +142,15 @@ export function AdminSettingsView() {
         setRoundingRule(d.rounding_rule?.toString() || '100');
         setTaxRate(d.tax_rate?.toString() || '0');
         setServiceChargeRate(d.service_charge_rate?.toString() || '0');
-        setPaperSize(d.paper_size || '58mm');
+        setPaperSize(d.paper_size || '80mm');
         setAutoPrintReceipt(d.auto_print_receipt !== false);
         setAutoPrintBar(d.auto_print_bar !== false);
         setAutoPrintKitchen(d.auto_print_kitchen !== false);
-        setCashierPrinterName(d.cashier_printer_name || 'Printer Kasir');
+        setCashierPrinterName(d.cashier_printer_name || 'VSC TM-80UW 80mm');
+        setCashierConnectionMode((d.cashier_connection_mode as CashierConnectionMode) || 'RAWBT');
+        setCashierPrinterIp(d.cashier_printer_ip || '192.168.1.199');
+        setCashierPrinterPort(String(d.cashier_printer_port || 9100));
+        setOpenCashDrawerOnCash(d.open_cash_drawer_on_cash !== false);
         setBarPrinterName(d.bar_printer_name || 'Printer Bar Checker');
         setKitchenPrinterName(d.kitchen_printer_name || 'Printer Dapur Checker');
         setPrinterDispatchMode((d.printer_dispatch_mode as PrinterDispatchMode) || 'RELAY_AGENT');
@@ -186,6 +206,43 @@ export function AdminSettingsView() {
             if (lr?.success && Array.isArray(lr.data)) setQrisLogs(lr.data);
           })
           .catch(() => {});
+        setReferralEnabled(d.referral_enabled !== false);
+        setReferralDiscountType(d.referral_discount_type === 'FIXED_AMOUNT' ? 'FIXED_AMOUNT' : 'PERCENT');
+        setReferralDiscountValue(
+          d.referral_discount_value !== null && d.referral_discount_value !== undefined
+            ? String(d.referral_discount_value)
+            : '10'
+        );
+        setReferralMaxDiscount(
+          d.referral_max_discount !== null && d.referral_max_discount !== undefined
+            ? String(d.referral_max_discount)
+            : ''
+        );
+        setReferralMinSpend(
+          d.referral_min_spend !== null && d.referral_min_spend !== undefined
+            ? String(d.referral_min_spend)
+            : '30000'
+        );
+        setReferralPointsPer10k(
+          d.referral_points_per_10k !== null && d.referral_points_per_10k !== undefined
+            ? String(d.referral_points_per_10k)
+            : '1'
+        );
+        setReferralMaxPointsPerOrder(
+          d.referral_max_points_per_order !== null && d.referral_max_points_per_order !== undefined
+            ? String(d.referral_max_points_per_order)
+            : ''
+        );
+        setLoyaltyEarnSpendUnit(
+          d.loyalty_earn_spend_unit !== null && d.loyalty_earn_spend_unit !== undefined
+            ? String(d.loyalty_earn_spend_unit)
+            : '10000'
+        );
+        setLoyaltyPointValueIdr(
+          d.loyalty_point_value_idr !== null && d.loyalty_point_value_idr !== undefined
+            ? String(d.loyalty_point_value_idr)
+            : '100'
+        );
         if (res.meta) {
           setDetectedNetwork(res.meta);
         }
@@ -224,6 +281,10 @@ export function AdminSettingsView() {
         auto_print_bar: autoPrintBar,
         auto_print_kitchen: autoPrintKitchen,
         cashier_printer_name: cashierPrinterName.trim(),
+        cashier_connection_mode: cashierConnectionMode,
+        cashier_printer_ip: cashierPrinterIp.trim() || '192.168.1.199',
+        cashier_printer_port: Number(cashierPrinterPort) || 9100,
+        open_cash_drawer_on_cash: openCashDrawerOnCash,
         bar_printer_name: barPrinterName.trim(),
         kitchen_printer_name: kitchenPrinterName.trim(),
         printer_dispatch_mode: printerDispatchMode,
@@ -245,6 +306,21 @@ export function AdminSettingsView() {
         qris_static_string: qrisStaticString.trim() || DEFAULT_JASHUB_QRIS_STATIC,
         qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
         qris_use_unique_code: qrisUseUniqueCode,
+        referral_enabled: referralEnabled,
+        referral_discount_type: referralDiscountType,
+        referral_discount_value: Math.max(0, Number(referralDiscountValue) || 0),
+        referral_max_discount:
+          referralDiscountType === 'PERCENT' && referralMaxDiscount.trim() !== ''
+            ? Math.max(0, Number(referralMaxDiscount) || 0)
+            : null,
+        referral_min_spend: Math.max(0, Number(referralMinSpend) || 0),
+        referral_points_per_10k: Math.max(0, Math.floor(Number(referralPointsPer10k) || 0)),
+        referral_max_points_per_order:
+          referralMaxPointsPerOrder.trim() !== ''
+            ? Math.max(1, Math.floor(Number(referralMaxPointsPerOrder) || 1))
+            : null,
+        loyalty_earn_spend_unit: Math.max(0, Number(loyaltyEarnSpendUnit) || 0),
+        loyalty_point_value_idr: Math.max(0, Number(loyaltyPointValueIdr) || 0),
       };
 
       const res = await api.settings.update(payload);
@@ -319,9 +395,15 @@ export function AdminSettingsView() {
     }
   };
 
-  const handleRemoteStationTest = async (station: 'BAR' | 'KITCHEN') => {
+  const handleRemoteStationTest = async (station: 'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER') => {
     setTestingRemoteStation(station);
     try {
+      if (station === 'DRAWER' && cashierConnectionMode !== 'WIFI_BRIDGE') {
+        const { openCashDrawerViaRawBt } = await import('@/lib/rawbt');
+        openCashDrawerViaRawBt();
+        showToast('Perintah buka laci kasir RJ11 dikirim via RawBT.');
+        return;
+      }
       const res = await api.print.testStation(station);
       showToast(res.message, res.success ? 'success' : 'error');
     } catch (err: any) {
@@ -510,6 +592,7 @@ export function AdminSettingsView() {
               [
                 { id: 'PROFILE', label: 'Profil Kafe', icon: Store },
                 { id: 'CASHIER', label: 'Kasir & Struk', icon: Receipt },
+                { id: 'REFERRAL', label: 'Poin & Referal', icon: Gift },
                 { id: 'PRINTERS', label: 'Stasion Printer', icon: Printer },
                 { id: 'ATTENDANCE', label: 'Absensi & GPS', icon: MapPin },
                 { id: 'QRIS', label: 'QRIS Bank', icon: QrCode },
@@ -784,6 +867,231 @@ export function AdminSettingsView() {
               </div>
             )}
 
+            {/* TAB 2B: POIN LOYALITAS & PROGRAM REFERAL MEMBER */}
+            {activeTab === 'REFERRAL' && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div
+                  style={{
+                    padding: '12px',
+                    borderRadius: '10px',
+                    background: '#f8faf8',
+                    border: '1px solid #e7e8e3',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                  }}
+                >
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#1c2826' }}>
+                    Aturan Poin Loyalitas Umum
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                        Belanja per 1 Poin (Rp)
+                      </label>
+                      <NumberInput
+                        value={loyaltyEarnSpendUnit}
+                        onChange={(e) => setLoyaltyEarnSpendUnit(e.target.value)}
+                        placeholder="10000"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #d1d5db',
+                          fontSize: '12.5px',
+                          outline: 'none',
+                          background: '#ffffff',
+                        }}
+                      />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                        Default Rp 10.000 = 1 poin pembeli (isi 0 untuk menonaktifkan)
+                      </span>
+                    </div>
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                        Nilai Tukar 1 Poin (Rp)
+                      </label>
+                      <NumberInput
+                        value={loyaltyPointValueIdr}
+                        onChange={(e) => setLoyaltyPointValueIdr(e.target.value)}
+                        placeholder="100"
+                        style={{
+                          width: '100%',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          border: '1px solid #d1d5db',
+                          fontSize: '12.5px',
+                          outline: 'none',
+                          background: '#ffffff',
+                        }}
+                      />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                        Default 1 poin = Rp 100 potongan saat ditukar di kasir
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: referralEnabled ? '1px solid #bbf7d0' : '1px solid #e7e8e3',
+                    background: referralEnabled ? '#f0fdf4' : '#fafaf8',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1c2826' }}>
+                      Aktifkan Program Kode Referal
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64746b', marginTop: '2px' }}>
+                      Pembeli mendapat diskon & pemilik kode referal mendapat poin otomatis
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={referralEnabled}
+                    onChange={(e) => setReferralEnabled(e.target.checked)}
+                    style={{ width: '18px', height: '18px', accentColor: '#57695b', cursor: 'pointer' }}
+                  />
+                </label>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Jenis Diskon Pelanggan
+                    </label>
+                    <Select
+                      value={referralDiscountType}
+                      onValueChange={(v) => setReferralDiscountType(v === 'FIXED_AMOUNT' ? 'FIXED_AMOUNT' : 'PERCENT')}
+                    >
+                      <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
+                        <SelectValue placeholder="Pilih tipe" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="PERCENT">Persentase (%)</SelectItem>
+                        <SelectItem value="FIXED_AMOUNT">Nominal Tetap (Rp)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      {referralDiscountType === 'PERCENT' ? 'Besaran Diskon (%)' : 'Nominal Diskon (Rp)'}
+                    </label>
+                    <NumberInput
+                      allowDecimal={referralDiscountType === 'PERCENT'}
+                      value={referralDiscountValue}
+                      onChange={(e) => setReferralDiscountValue(e.target.value)}
+                      placeholder={referralDiscountType === 'PERCENT' ? '10' : '5000'}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Minimal Belanja (Rp)
+                    </label>
+                    <NumberInput
+                      value={referralMinSpend}
+                      onChange={(e) => setReferralMinSpend(e.target.value)}
+                      placeholder="30000"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Maks. Diskon (Rp, opsional)
+                    </label>
+                    <NumberInput
+                      value={referralMaxDiscount}
+                      disabled={referralDiscountType !== 'PERCENT'}
+                      onChange={(e) => setReferralMaxDiscount(e.target.value)}
+                      placeholder={referralDiscountType === 'PERCENT' ? '15000' : 'Hanya untuk %'}
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                        opacity: referralDiscountType === 'PERCENT' ? 1 : 0.6,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Poin Referrer per Rp 10.000
+                    </label>
+                    <NumberInput
+                      value={referralPointsPer10k}
+                      onChange={(e) => setReferralPointsPer10k(e.target.value)}
+                      placeholder="1"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                      <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                        1 poin bernilai Rp {Math.max(0, Number(loyaltyPointValueIdr) || 0).toLocaleString('id-ID')} saat ditukar kasir
+                      </span>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                      Batas Maks. Poin / Transaksi
+                    </label>
+                    <NumberInput
+                      value={referralMaxPointsPerOrder}
+                      onChange={(e) => setReferralMaxPointsPerOrder(e.target.value)}
+                      placeholder="Kosong = tanpa batas"
+                      style={{
+                        width: '100%',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12.5px',
+                        outline: 'none',
+                      }}
+                    />
+                    <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '3px' }}>
+                      Kosongkan jika tidak perlu pembatasan poin per order
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* TAB 3: STASION PRINTER & CHECKER */}
             {activeTab === 'PRINTERS' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -811,40 +1119,158 @@ export function AdminSettingsView() {
                             cursor: 'pointer',
                           }}
                         >
-                          {sz === '58mm' ? '58 mm (Struk Kecil POS)' : '80 mm (Struk Lebar / Meja)'}
+                          {sz === '58mm' ? '58 mm (32 Kolom POS)' : '80 mm (VSC TM-80UW · 48 Kolom)'}
                         </button>
                       );
                     })}
                   </div>
                 </div>
 
-                {/* Stasion 1: Kasir */}
-                <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Kasir (Customer Bill)</strong>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={autoPrintReceipt}
-                        onChange={(e) => setAutoPrintReceipt(e.target.checked)}
-                      />
-                      Auto-Cetak
-                    </label>
+                {/* Stasion 1: Kasir (VSC TM-80UW 80mm + RJ11 Cash Drawer) */}
+                <div style={{ background: '#fbfbf9', padding: '12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Kasir (VSC TM-80UW 80mm)</strong>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      {cashierConnectionMode === 'WIFI_BRIDGE' && printerDispatchMode !== 'CASHIER_ONLY' && (
+                        <button
+                          type="button"
+                          disabled={testingRemoteStation !== null}
+                          onClick={() => handleRemoteStationTest('CASHIER')}
+                          style={{
+                            padding: '3px 8px',
+                            borderRadius: '5px',
+                            border: '1px solid #cbd5e1',
+                            background: '#fff',
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            cursor: testingRemoteStation ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {testingRemoteStation === 'CASHIER' ? 'Menguji...' : 'Tes Kasir WiFi'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={testingRemoteStation !== null}
+                        onClick={() => handleRemoteStationTest('DRAWER')}
+                        style={{
+                          padding: '3px 8px',
+                          borderRadius: '5px',
+                          border: '1px solid #fde68a',
+                          background: '#fffbeb',
+                          color: '#92400e',
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          cursor: testingRemoteStation ? 'wait' : 'pointer',
+                        }}
+                        title="Uji pulsa RJ11 pembuka laci uang"
+                      >
+                        {testingRemoteStation === 'DRAWER' ? 'Menguji...' : 'Tes Buka Laci'}
+                      </button>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={autoPrintReceipt}
+                          onChange={(e) => setAutoPrintReceipt(e.target.checked)}
+                        />
+                        Auto-Cetak
+                      </label>
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    value={cashierPrinterName}
-                    onChange={(e) => setCashierPrinterName(e.target.value)}
-                    placeholder="Printer"
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #d1d5db',
-                      fontSize: '12px',
-                      outline: 'none',
-                    }}
-                  />
+
+                  <div style={{ display: 'grid', gridTemplateColumns: cashierConnectionMode === 'WIFI_BRIDGE' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
+                    <input
+                      type="text"
+                      value={cashierPrinterName}
+                      onChange={(e) => setCashierPrinterName(e.target.value)}
+                      placeholder="Nama Printer Kasir (VSC TM-80UW)"
+                      style={{
+                        width: '100%',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        border: '1px solid #d1d5db',
+                        fontSize: '12px',
+                        outline: 'none',
+                      }}
+                    />
+                    {cashierConnectionMode === 'WIFI_BRIDGE' && (
+                      <>
+                        <input
+                          type="text"
+                          value={cashierPrinterIp}
+                          onChange={(e) => setCashierPrinterIp(e.target.value)}
+                          placeholder="IP: 192.168.1.199"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                        <input
+                          type="number"
+                          value={cashierPrinterPort}
+                          onChange={(e) => setCashierPrinterPort(e.target.value)}
+                          placeholder="9100"
+                          style={{
+                            width: '100%',
+                            padding: '6px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid #d1d5db',
+                            fontSize: '12px',
+                            outline: 'none',
+                          }}
+                        />
+                      </>
+                    )}
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#4b5563', marginBottom: '4px' }}>
+                      Koneksi Printer Kasir (VSC TM-80UW mendukung Bluetooth, WiFi &amp; USB)
+                    </label>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
+                      {(
+                        [
+                          { id: 'RAWBT', label: 'RawBT (Android BT/WiFi)', hint: 'Tablet Android via BT / IP' },
+                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'Otomatis lewat Print Bridge' },
+                          { id: 'USB_BROWSER', label: 'USB Windows (Browser)', hint: 'Via driver Windows 80mm' },
+                        ] as const
+                      ).map((cm) => {
+                        const active = cashierConnectionMode === cm.id;
+                        return (
+                          <button
+                            key={cm.id}
+                            type="button"
+                            onClick={() => setCashierConnectionMode(cm.id)}
+                            style={{
+                              textAlign: 'left',
+                              padding: '7px 8px',
+                              borderRadius: '7px',
+                              border: `1px solid ${active ? '#57695b' : '#d1d5db'}`,
+                              background: active ? '#f2f5f1' : '#ffffff',
+                              color: active ? '#1c2826' : '#4b5563',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ fontSize: '11px', fontWeight: active ? 700 : 600 }}>{cm.label}</div>
+                            <div style={{ fontSize: '9.5px', color: '#6b7280', marginTop: '2px' }}>{cm.hint}</div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11.5px', color: '#374151', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={openCashDrawerOnCash}
+                      onChange={(e) => setOpenCashDrawerOnCash(e.target.checked)}
+                    />
+                    <span>Otomatis buka laci uang (RJ11) saat transaksi <b>Tunai</b></span>
+                  </label>
                 </div>
 
                 {/* Mode Pengiriman Checker Bar & Dapur */}
@@ -1689,7 +2115,7 @@ export function AdminSettingsView() {
           </form>
         </div>
 
-        {/* RIGHT COLUMN: INTERACTIVE PRINT PREVIEWS OR ATTENDANCE / QRIS SUMMARY */}
+        {/* RIGHT COLUMN: INTERACTIVE PRINT PREVIEWS, REFERRAL SIMULATION, OR ATTENDANCE / QRIS SUMMARY */}
         {activeTab === 'QRIS' ? (
           <div
             style={{
@@ -1804,6 +2230,98 @@ export function AdminSettingsView() {
                   ))
                 )}
               </div>
+            </div>
+          </div>
+        ) : activeTab === 'REFERRAL' ? (
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '12px',
+              border: '1px solid #e7e8e3',
+              boxShadow: '0 1px 3px rgba(0,0,0,0.02)',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                padding: '12px 16px',
+                borderBottom: '1px solid #e7e8e3',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <strong style={{ fontSize: '13px', color: '#1c2826' }}>Simulasi &amp; Aturan Referal</strong>
+              <span
+                style={{
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: referralEnabled ? '#dcfce7' : '#f4f4f5',
+                  color: referralEnabled ? '#15803d' : '#71717a',
+                }}
+              >
+                {referralEnabled ? 'Aktif' : 'Nonaktif'}
+              </span>
+            </div>
+            <div style={{ padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '12.5px' }}>
+              {(() => {
+                const sampleSubtotal = 100000;
+                const dVal = Math.max(0, Number(referralDiscountValue) || 0);
+                const dMax = referralMaxDiscount.trim() !== '' ? Math.max(0, Number(referralMaxDiscount) || 0) : null;
+                const ptsPer10k = Math.max(0, Math.floor(Number(referralPointsPer10k) || 0));
+                const maxPts = referralMaxPointsPerOrder.trim() !== '' ? Math.max(1, Math.floor(Number(referralMaxPointsPerOrder) || 1)) : null;
+                const spendUnit = Math.max(0, Number(loyaltyEarnSpendUnit) || 0);
+                const ptValIdr = Math.max(0, Number(loyaltyPointValueIdr) || 0);
+
+                let sampleDiscount =
+                  referralDiscountType === 'PERCENT'
+                    ? (dVal / 100) * sampleSubtotal
+                    : Math.min(dVal, sampleSubtotal);
+                if (referralDiscountType === 'PERCENT' && dMax && dMax > 0) {
+                  sampleDiscount = Math.min(sampleDiscount, dMax);
+                }
+                sampleDiscount = Math.round(sampleDiscount);
+                const netSpend = Math.max(0, sampleSubtotal - sampleDiscount);
+                let samplePoints = Math.floor(netSpend / 10000) * ptsPer10k;
+                if (maxPts && maxPts > 0) samplePoints = Math.min(samplePoints, maxPts);
+                const pointsRupiahValue = samplePoints * ptValIdr;
+                const buyerEarnedSamplePts = spendUnit > 0 ? Math.floor(netSpend / spendUnit) : 0;
+                const buyerEarnedValue = buyerEarnedSamplePts * ptValIdr;
+
+                return (
+                  <>
+                    <div style={{ fontSize: '11.5px', fontWeight: 700, color: '#57695b' }}>
+                      Contoh Simulasi Transaksi Rp 100.000
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Potongan Pelanggan Baru</span>
+                      <b style={{ color: '#15803d' }}>Rp {sampleDiscount.toLocaleString('id-ID')}</b>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Belanja Bersih Setelah Diskon</span>
+                      <b style={{ color: '#1c2826' }}>Rp {netSpend.toLocaleString('id-ID')}</b>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#fbfbf9', borderRadius: '8px', border: '1px solid #efeee8' }}>
+                      <span style={{ color: '#64746b' }}>Poin Loyalitas Pembeli</span>
+                      <b style={{ color: '#1c2826' }}>+{buyerEarnedSamplePts} pts (senilai Rp {buyerEarnedValue.toLocaleString('id-ID')})</b>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#f0fdf4', borderRadius: '8px', border: '1px solid #bbf7d0' }}>
+                      <span style={{ color: '#166534' }}>Poin Bonus Pemilik Kode Referal</span>
+                      <b style={{ color: '#15803d' }}>+{samplePoints} pts (senilai Rp {pointsRupiahValue.toLocaleString('id-ID')})</b>
+                    </div>
+                    <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#f8faf8', border: '1px solid #e7e8e3', fontSize: '11.5px', color: '#4b5563', lineHeight: 1.55 }}>
+                      <strong style={{ color: '#1c2826', display: 'block', marginBottom: '4px' }}>Aturan Keamanan Aktif:</strong>
+                      • Pelanggan pembeli wajib dipilih/didaftarkan di kasir.<br />
+                      • Tidak bisa dipakai oleh pemilik kode sendiri (blokir self-referral).<br />
+                      • Berlaku maksimal 1x per pelanggan pembeli.<br />
+                      • Tidak dapat digabung dengan kupon promo lain.<br />
+                      • Jika pesanan di-Void, poin referal otomatis ditarik kembali.
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         ) : activeTab === 'ATTENDANCE' ? (
@@ -1988,7 +2506,7 @@ export function AdminSettingsView() {
             <div
               id="thermal-ticket-preview"
               style={{
-                width: paperSize === '80mm' ? '320px' : '260px',
+                width: paperSize === '80mm' ? '340px' : '260px',
                 background: '#ffffff',
                 border: '1px solid #e2e4dc',
                 borderRadius: '4px',

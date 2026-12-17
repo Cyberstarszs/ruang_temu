@@ -3,6 +3,8 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Order, StoreSettings } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
@@ -85,6 +87,7 @@ export function AdminOrdersView() {
   const [voidError, setVoidError] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
   const [storeSettings, setStoreSettings] = useState<Partial<StoreSettings> | null>(() => {
     if (typeof window === 'undefined') return null;
     try {
@@ -1958,7 +1961,11 @@ export function AdminOrdersView() {
                 </div>
                 {Number(receiptOrder.discount_amount) > 0 && (
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Diskon Promo:</span>
+                    <span>
+                      {receiptOrder.referral_code_used
+                        ? `Diskon Referal (${receiptOrder.referral_code_used}):`
+                        : 'Diskon Promo:'}
+                    </span>
                     <span>-Rp {Number(receiptOrder.discount_amount).toLocaleString('id-ID')}</span>
                   </div>
                 )}
@@ -2103,6 +2110,9 @@ export function AdminOrdersView() {
       {/* 7. VOID CONFIRMATION MODAL */}
       {voidingOrder && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isVoiding) triggerNudge('void');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -2114,7 +2124,6 @@ export function AdminOrdersView() {
             zIndex: 10000,
             padding: '16px',
           }}
-          onClick={() => setVoidingOrder(null)}
         >
           <div
             style={{
@@ -2147,6 +2156,9 @@ export function AdminOrdersView() {
                 </div>
               </div>
               <button
+                type="button"
+                className={isNudged('void') ? 'close-attention-ring' : undefined}
+                disabled={isVoiding}
                 onClick={() => setVoidingOrder(null)}
                 style={{
                   background: 'transparent',
@@ -2165,7 +2177,7 @@ export function AdminOrdersView() {
               </button>
             </div>
 
-            <form onSubmit={handleExecuteVoid} style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <form onSubmit={handleExecuteVoid} autoComplete="off" style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
 
               {voidError && (
                 <div
@@ -2187,7 +2199,9 @@ export function AdminOrdersView() {
                   PIN Owner (4 - 6 Digit)
                 </label>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
+                  inputMode="numeric"
                   required
                   minLength={4}
                   maxLength={6}
@@ -2252,6 +2266,7 @@ export function AdminOrdersView() {
               >
                 <button
                   type="button"
+                  disabled={isVoiding}
                   onClick={() => setVoidingOrder(null)}
                   style={{
                     padding: '8px 16px',

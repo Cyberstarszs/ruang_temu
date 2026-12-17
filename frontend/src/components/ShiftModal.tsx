@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { rupiah, formatThousands, parseThousands } from '../utils/formatters';
+import { NO_SAVE_PASSWORD_ATTRS } from '../lib/noPasswordPopup';
 import { X, ShieldAlert, ArrowDownRight, ArrowUpRight, DollarSign } from 'lucide-react';
 import type { CashierShift } from '../types';
 
@@ -81,7 +82,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               <div>
                 <label className="block text-xs font-medium text-zinc-300 mb-1">
                   Modal Awal Kasir (Kas di Laci):
@@ -140,7 +141,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               <div className="p-3 bg-amber-500/5 border border-amber-500/20 rounded-xl text-xs text-amber-300/90 leading-relaxed">
                 💡 <strong>Blind Cash Drop:</strong> Anda diminta memasukkan hasil hitungan fisik riil. Sistem di backend akan memvalidasi selisih kas secara objektif demi pencegahan manipulasi.
               </div>
@@ -182,12 +183,13 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
                   PIN Otorisasi Owner (Diperlukan jika terdapat selisih kas):
                 </label>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  inputMode="numeric"
                   maxLength={6}
                   placeholder="PIN"
                   value={managerPin}
                   onChange={(e) => setManagerPin(e.target.value)}
-                  className="w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono tracking-widest"
+                  className="masked-secret-input w-full bg-[#121316] border border-[#2e313b] rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-zinc-500 font-mono tracking-widest"
                 />
               </div>
 
@@ -216,7 +218,7 @@ export const ShiftModal: React.FC<ShiftModalProps> = ({
               </div>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"

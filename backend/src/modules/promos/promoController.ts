@@ -158,13 +158,23 @@ export async function createPromo(req: Request, res: Response, next: NextFunctio
     const minSpendNum = min_spend !== undefined && min_spend !== '' ? Math.max(0, Number(min_spend)) : 0;
     const maxDiscountNum = max_discount !== undefined && max_discount !== null && max_discount !== '' ? Math.max(0, Number(max_discount)) : null;
     const quotaNum = quota !== undefined && quota !== null && quota !== '' ? Math.max(1, parseInt(quota, 10)) : null;
+    const normalizedCode = code.trim().toUpperCase();
+
+    const refConflict = await pool.query(
+      `SELECT id FROM customers WHERE UPPER(referral_code) = $1 LIMIT 1`,
+      [normalizedCode]
+    );
+    if (refConflict.rows.length > 0) {
+      res.status(409).json({ success: false, message: 'Kode promo tidak boleh sama dengan kode referal pelanggan.' });
+      return;
+    }
 
     const result = await pool.query(`
       INSERT INTO promos (code, name, discount_type, discount_value, min_spend, max_discount, quota, start_date, end_date, is_active)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, TRUE)
       RETURNING *
     `, [
-      code.trim().toUpperCase(),
+      normalizedCode,
       name.trim(),
       discount_type,
       val,
@@ -227,6 +237,16 @@ export async function updatePromo(req: Request, res: Response, next: NextFunctio
     const minSpendNum = min_spend !== undefined && min_spend !== '' ? Math.max(0, Number(min_spend)) : 0;
     const maxDiscountNum = max_discount !== undefined && max_discount !== null && max_discount !== '' ? Math.max(0, Number(max_discount)) : null;
     const quotaNum = quota !== undefined && quota !== null && quota !== '' ? Math.max(1, parseInt(quota, 10)) : null;
+    const normalizedCode = code.trim().toUpperCase();
+
+    const refConflict = await pool.query(
+      `SELECT id FROM customers WHERE UPPER(referral_code) = $1 LIMIT 1`,
+      [normalizedCode]
+    );
+    if (refConflict.rows.length > 0) {
+      res.status(409).json({ success: false, message: 'Kode promo tidak boleh sama dengan kode referal pelanggan.' });
+      return;
+    }
 
     const result = await pool.query(`
       UPDATE promos 
@@ -244,7 +264,7 @@ export async function updatePromo(req: Request, res: Response, next: NextFunctio
       WHERE id = $11
       RETURNING *
     `, [
-      code.trim().toUpperCase(),
+      normalizedCode,
       name.trim(),
       discount_type,
       val,

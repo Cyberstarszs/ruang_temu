@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import QRCode from 'qrcode';
 import { rupiah, formatThousands, parseThousands } from '@/lib/utils';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Icon } from '@/components/common/Icons';
 import { api } from '@/lib/api';
 import { useSocket } from '@/context/SocketContext';
@@ -67,6 +68,7 @@ export function PaymentModal({
   const { socket } = useSocket();
   const { isOnline } = useOfflineSync();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
   const [errorMessage, setErrorMessage] = useState('');
   const [qrisIntent, setQrisIntent] = useState<QrisIntentState | null>(null);
   const [qrisImageUrl, setQrisImageUrl] = useState('');
@@ -436,7 +438,12 @@ export function PaymentModal({
   };
 
   return (
-    <div className="bo-modal-layer" onClick={onClose}>
+    <div
+      className="bo-modal-layer"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSubmitting) triggerNudge();
+      }}
+    >
       <div
         className="bo-modal"
         role="dialog"
@@ -446,7 +453,13 @@ export function PaymentModal({
       >
         <header className="bo-modal-head">
           <h2>Pembayaran</h2>
-          <button onClick={onClose} aria-label="Tutup">
+          <button
+            type="button"
+            className={isNudged() ? 'close-attention-ring' : undefined}
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Tutup"
+          >
             <Icon name="close" size={18} />
           </button>
         </header>

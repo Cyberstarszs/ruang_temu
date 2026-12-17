@@ -12,6 +12,17 @@ export const VALID_PRINTER_DISPATCH_MODES = [
 ] as const;
 export type PrinterDispatchMode = (typeof VALID_PRINTER_DISPATCH_MODES)[number];
 
+export const VALID_CASHIER_CONNECTION_MODES = [
+  'RAWBT',
+  'WIFI_BRIDGE',
+  'USB_BROWSER',
+] as const;
+export type CashierConnectionMode = (typeof VALID_CASHIER_CONNECTION_MODES)[number];
+
+function isValidCashierConnectionMode(val: unknown): val is CashierConnectionMode {
+  return typeof val === 'string' && (VALID_CASHIER_CONNECTION_MODES as readonly string[]).includes(val);
+}
+
 function isValidPrinterMode(val: unknown): val is PrinterDispatchMode {
   return typeof val === 'string' && (VALID_PRINTER_DISPATCH_MODES as readonly string[]).includes(val);
 }
@@ -103,6 +114,35 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
       paper_size: row.paper_size,
       receipt_footer: row.receipt_footer,
       wifi_ssid: row.wifi_ssid,
+      cashier_printer_name: row.cashier_printer_name,
+      cashier_connection_mode: row.cashier_connection_mode || 'RAWBT',
+      cashier_printer_ip: row.cashier_printer_ip || '192.168.1.199',
+      cashier_printer_port: Number(row.cashier_printer_port || 9100),
+      open_cash_drawer_on_cash: row.open_cash_drawer_on_cash !== false,
+      bar_printer_name: row.bar_printer_name,
+      kitchen_printer_name: row.kitchen_printer_name,
+      printer_dispatch_mode: row.printer_dispatch_mode,
+      referral_enabled: row.referral_enabled !== false,
+      referral_discount_type: row.referral_discount_type || 'PERCENT',
+      referral_discount_value: Number(row.referral_discount_value ?? 10),
+      referral_max_discount:
+        row.referral_max_discount !== null && row.referral_max_discount !== undefined
+          ? Number(row.referral_max_discount)
+          : null,
+      referral_min_spend: Number(row.referral_min_spend ?? 30000),
+      referral_points_per_10k: Number(row.referral_points_per_10k ?? 1),
+      referral_max_points_per_order:
+        row.referral_max_points_per_order !== null && row.referral_max_points_per_order !== undefined
+          ? Number(row.referral_max_points_per_order)
+          : null,
+      loyalty_earn_spend_unit:
+        row.loyalty_earn_spend_unit !== null && row.loyalty_earn_spend_unit !== undefined
+          ? Number(row.loyalty_earn_spend_unit)
+          : 10000,
+      loyalty_point_value_idr:
+        row.loyalty_point_value_idr !== null && row.loyalty_point_value_idr !== undefined
+          ? Number(row.loyalty_point_value_idr)
+          : 100,
     };
 
     if (role === 'CASHIER') {
@@ -112,6 +152,10 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
         auto_print_bar: row.auto_print_bar,
         auto_print_kitchen: row.auto_print_kitchen,
         cashier_printer_name: row.cashier_printer_name,
+        cashier_connection_mode: row.cashier_connection_mode || 'RAWBT',
+        cashier_printer_ip: row.cashier_printer_ip || '192.168.1.199',
+        cashier_printer_port: Number(row.cashier_printer_port || 9100),
+        open_cash_drawer_on_cash: row.open_cash_drawer_on_cash !== false,
         bar_printer_name: row.bar_printer_name,
         kitchen_printer_name: row.kitchen_printer_name,
         printer_dispatch_mode: row.printer_dispatch_mode,
@@ -160,6 +204,10 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       attendance_min_face_match_pct,
       attendance_max_gps_accuracy_meters,
       printer_dispatch_mode,
+      cashier_connection_mode,
+      cashier_printer_ip,
+      cashier_printer_port,
+      open_cash_drawer_on_cash,
       bar_printer_ip,
       bar_printer_port,
       kitchen_printer_ip,
@@ -170,6 +218,15 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       qris_allowed_apps,
       qris_use_unique_code,
       regenerate_qris_secret,
+      referral_enabled,
+      referral_discount_type,
+      referral_discount_value,
+      referral_max_discount,
+      referral_min_spend,
+      referral_points_per_10k,
+      referral_max_points_per_order,
+      loyalty_earn_spend_unit,
+      loyalty_point_value_idr,
     } = req.body;
     const userId = req.user?.id;
 
@@ -198,12 +255,24 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       return;
     }
 
+    if (cashier_connection_mode !== undefined && !isValidCashierConnectionMode(cashier_connection_mode)) {
+      res.status(400).json({
+        success: false,
+        message: `Mode koneksi printer kasir harus salah satu dari: ${VALID_CASHIER_CONNECTION_MODES.join(', ')}.`,
+      });
+      return;
+    }
+
+    let parsedCashierIp: string | undefined;
+    let parsedCashierPort: number | undefined;
     let parsedBarIp: string | undefined;
     let parsedBarPort: number | undefined;
     let parsedKitchenIp: string | undefined;
     let parsedKitchenPort: number | undefined;
     let parsedWebhookUrl: string | null | undefined;
     try {
+      parsedCashierIp = parsePrinterIp(cashier_printer_ip, 'Printer Kasir');
+      parsedCashierPort = parsePrinterPort(cashier_printer_port);
       parsedBarIp = parsePrinterIp(bar_printer_ip, 'Printer Bar');
       parsedBarPort = parsePrinterPort(bar_printer_port);
       parsedKitchenIp = parsePrinterIp(kitchen_printer_ip, 'Printer Dapur');
@@ -267,8 +336,102 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       }
     }
 
+    // Validate referral settings if provided
+    let parsedRefDiscountType: 'PERCENT' | 'FIXED_AMOUNT' | undefined;
+    if (referral_discount_type !== undefined) {
+      if (referral_discount_type !== 'PERCENT' && referral_discount_type !== 'FIXED_AMOUNT') {
+        res.status(400).json({ success: false, message: 'Tipe diskon referal harus PERCENT atau FIXED_AMOUNT.' });
+        return;
+      }
+      parsedRefDiscountType = referral_discount_type;
+    }
+
+    let parsedRefDiscountVal: number | undefined;
+    if (referral_discount_value !== undefined) {
+      const n = Number(referral_discount_value);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Nilai diskon referal tidak valid.' });
+        return;
+      }
+      if ((parsedRefDiscountType || 'PERCENT') === 'PERCENT' && n > 100) {
+        res.status(400).json({ success: false, message: 'Diskon referal persentase maksimal 100%.' });
+        return;
+      }
+      parsedRefDiscountVal = n;
+    }
+
+    let parsedRefMaxDiscount: number | null | undefined;
+    if (referral_max_discount !== undefined) {
+      if (referral_max_discount === null || referral_max_discount === '') {
+        parsedRefMaxDiscount = null;
+      } else {
+        const n = Number(referral_max_discount);
+        if (!Number.isFinite(n) || n < 0) {
+          res.status(400).json({ success: false, message: 'Batas maksimal diskon referal tidak valid.' });
+          return;
+        }
+        parsedRefMaxDiscount = n;
+      }
+    }
+
+    let parsedRefMinSpend: number | undefined;
+    if (referral_min_spend !== undefined) {
+      const n = Number(referral_min_spend);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Minimal belanja referal tidak valid.' });
+        return;
+      }
+      parsedRefMinSpend = n;
+    }
+
+    let parsedRefPointsPer10k: number | undefined;
+    if (referral_points_per_10k !== undefined) {
+      const n = Math.floor(Number(referral_points_per_10k));
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Poin referal per Rp 10.000 harus >= 0.' });
+        return;
+      }
+      parsedRefPointsPer10k = n;
+    }
+
+    let parsedRefMaxPoints: number | null | undefined;
+    if (referral_max_points_per_order !== undefined) {
+      if (referral_max_points_per_order === null || referral_max_points_per_order === '') {
+        parsedRefMaxPoints = null;
+      } else {
+        const n = Math.floor(Number(referral_max_points_per_order));
+        if (!Number.isFinite(n) || n < 1) {
+          res.status(400).json({ success: false, message: 'Batas maksimal poin referal per transaksi harus >= 1 atau dikosongkan.' });
+          return;
+        }
+        parsedRefMaxPoints = n;
+      }
+    }
+
+    let parsedLoyaltyEarnSpendUnit: number | undefined;
+    if (loyalty_earn_spend_unit !== undefined) {
+      const n = Number(loyalty_earn_spend_unit);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Nominal belanja per 1 poin harus >= 0.' });
+        return;
+      }
+      parsedLoyaltyEarnSpendUnit = n;
+    }
+
+    let parsedLoyaltyPointValueIdr: number | undefined;
+    if (loyalty_point_value_idr !== undefined) {
+      const n = Number(loyalty_point_value_idr);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ success: false, message: 'Nilai tukar 1 poin (Rp) harus >= 0.' });
+        return;
+      }
+      parsedLoyaltyPointValueIdr = n;
+    }
+
     // Check if exists
-    let existing = await pool.query(`SELECT id, print_webhook_url FROM store_settings LIMIT 1`);
+    let existing = await pool.query(
+      `SELECT id, print_webhook_url, referral_discount_type, referral_max_discount, referral_max_points_per_order FROM store_settings LIMIT 1`
+    );
     let result;
 
     if (existing.rows.length === 0) {
@@ -285,9 +448,14 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
           attendance_min_face_match_pct, attendance_max_gps_accuracy_meters,
           printer_dispatch_mode, bar_printer_ip, bar_printer_port,
           kitchen_printer_ip, kitchen_printer_port, print_webhook_url, print_agent_token,
+          referral_enabled, referral_discount_type, referral_discount_value,
+          referral_max_discount, referral_min_spend, referral_points_per_10k,
+          referral_max_points_per_order, loyalty_earn_spend_unit, loyalty_point_value_idr,
+          cashier_connection_mode, cashier_printer_ip, cashier_printer_port, open_cash_drawer_on_cash,
+          qris_static_string, qris_allowed_apps, qris_use_unique_code, qris_notify_secret,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, CURRENT_TIMESTAMP)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43, $44, $45, $46, $47, $48, $49, $50, $51, $52, CURRENT_TIMESTAMP)
         RETURNING *
       `, [
         store_name || 'RUANG TEMU',
@@ -296,13 +464,13 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         phone || '',
         receipt_footer || '',
         Number(rounding_rule) || 100,
-        paper_size || '58mm',
+        paper_size || '80mm',
         tax_rate !== undefined ? Number(tax_rate) : 0,
         service_charge_rate !== undefined ? Number(service_charge_rate) : 0,
         auto_print_receipt !== undefined ? Boolean(auto_print_receipt) : true,
         auto_print_bar !== undefined ? Boolean(auto_print_bar) : true,
         auto_print_kitchen !== undefined ? Boolean(auto_print_kitchen) : true,
-        cashier_printer_name || 'Printer Kasir',
+        cashier_printer_name || 'VSC TM-80UW 80mm',
         bar_printer_name || 'Printer Bar Checker',
         kitchen_printer_name || 'Printer Dapur Checker',
         wifi_ssid || 'Ruang Temu Cafe',
@@ -327,10 +495,44 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         parsedKitchenPort ?? 9100,
         parsedWebhookUrl ?? null,
         nextAgentToken ?? crypto.randomBytes(24).toString('hex'),
+        referral_enabled !== undefined ? Boolean(referral_enabled) : true,
+        parsedRefDiscountType ?? 'PERCENT',
+        parsedRefDiscountVal ?? 10,
+        parsedRefMaxDiscount !== undefined ? parsedRefMaxDiscount : 15000,
+        parsedRefMinSpend ?? 30000,
+        parsedRefPointsPer10k ?? 1,
+        parsedRefMaxPoints !== undefined ? parsedRefMaxPoints : null,
+        parsedLoyaltyEarnSpendUnit ?? 10000,
+        parsedLoyaltyPointValueIdr ?? 100,
+        isValidCashierConnectionMode(cashier_connection_mode) ? cashier_connection_mode : 'RAWBT',
+        parsedCashierIp ?? '192.168.1.199',
+        parsedCashierPort ?? 9100,
+        open_cash_drawer_on_cash !== undefined ? Boolean(open_cash_drawer_on_cash) : true,
+        validatedQrisStatic ?? DEFAULT_QRIS_STATIC,
+        typeof qris_allowed_apps === 'string' && qris_allowed_apps.trim()
+          ? qris_allowed_apps.trim()
+          : 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
+        qris_use_unique_code !== undefined ? Boolean(qris_use_unique_code) : true,
+        nextQrisSecret ?? crypto.randomBytes(20).toString('hex'),
       ]);
     } else {
       const effectiveWebhookUrl =
         parsedWebhookUrl === undefined ? existing.rows[0].print_webhook_url : parsedWebhookUrl;
+      const effectiveRefMaxDiscount =
+        parsedRefMaxDiscount === undefined ? existing.rows[0].referral_max_discount : parsedRefMaxDiscount;
+      const effectiveRefMaxPoints =
+        parsedRefMaxPoints === undefined ? existing.rows[0].referral_max_points_per_order : parsedRefMaxPoints;
+
+      if (
+        parsedRefDiscountType === undefined &&
+        existing.rows[0].referral_discount_type === 'PERCENT' &&
+        parsedRefDiscountVal !== undefined &&
+        parsedRefDiscountVal > 100
+      ) {
+        res.status(400).json({ success: false, message: 'Diskon referal persentase maksimal 100%.' });
+        return;
+      }
+
       result = await pool.query(`
         UPDATE store_settings
         SET store_name = COALESCE($1, store_name),
@@ -372,8 +574,21 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
             qris_allowed_apps = COALESCE($37, qris_allowed_apps),
             qris_use_unique_code = COALESCE($38, qris_use_unique_code),
             qris_notify_secret = COALESCE($39, qris_notify_secret),
+            referral_enabled = COALESCE($40, referral_enabled),
+            referral_discount_type = COALESCE($41, referral_discount_type),
+            referral_discount_value = COALESCE($42, referral_discount_value),
+            referral_max_discount = $43,
+            referral_min_spend = COALESCE($44, referral_min_spend),
+            referral_points_per_10k = COALESCE($45, referral_points_per_10k),
+            referral_max_points_per_order = $46,
+            loyalty_earn_spend_unit = COALESCE($47, loyalty_earn_spend_unit),
+            loyalty_point_value_idr = COALESCE($48, loyalty_point_value_idr),
+            cashier_connection_mode = COALESCE($49, cashier_connection_mode),
+            cashier_printer_ip = COALESCE($50, cashier_printer_ip),
+            cashier_printer_port = COALESCE($51, cashier_printer_port),
+            open_cash_drawer_on_cash = COALESCE($52, open_cash_drawer_on_cash),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $40
+        WHERE id = $53
         RETURNING *
       `, [
         store_name,
@@ -415,6 +630,19 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         typeof qris_allowed_apps === 'string' && qris_allowed_apps.trim() ? qris_allowed_apps.trim() : undefined,
         qris_use_unique_code !== undefined ? Boolean(qris_use_unique_code) : undefined,
         nextQrisSecret,
+        referral_enabled !== undefined ? Boolean(referral_enabled) : undefined,
+        parsedRefDiscountType,
+        parsedRefDiscountVal,
+        effectiveRefMaxDiscount,
+        parsedRefMinSpend,
+        parsedRefPointsPer10k,
+        effectiveRefMaxPoints,
+        parsedLoyaltyEarnSpendUnit,
+        parsedLoyaltyPointValueIdr,
+        isValidCashierConnectionMode(cashier_connection_mode) ? cashier_connection_mode : undefined,
+        parsedCashierIp,
+        parsedCashierPort,
+        open_cash_drawer_on_cash !== undefined ? Boolean(open_cash_drawer_on_cash) : undefined,
         existing.rows[0].id,
       ]);
     }

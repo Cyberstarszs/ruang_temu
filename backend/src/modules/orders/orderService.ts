@@ -2,6 +2,11 @@ import { pool } from '../../config/database';
 import { eventBus } from '../../core/eventBus';
 import { ORDER_EVENTS, PreparedOrderItem } from './orderEvents';
 import { AuthUser } from '../../middlewares/auth';
+import {
+  calculateReferralPoints,
+  ReferralConfig,
+  validateReferralEligibility,
+} from '../referrals/referralService';
 
 function toJakartaYmd(val: string | Date): string {
   if (typeof val === 'string') {
@@ -59,7 +64,9 @@ export interface DirectCheckoutInput {
   claimedDownPayment?: number;
   promoId?: string | null;
   promoCode?: string | null;
+  referralCode?: string | null;
   redeemPoints?: number;
+  heldOrderId?: string | null;
   notes?: string;
 }
 
@@ -88,7 +95,9 @@ export class OrderService {
         claimedDownPayment = 0,
         promoId,
         promoCode,
+        referralCode,
         redeemPoints = 0,
+        heldOrderId,
         notes,
       } = input;
 
@@ -123,6 +132,53 @@ export class OrderService {
 
       const isOfflineSyncOrder = Boolean(cleanClientOfflineId || (notes && /\[OFFLINE SYNC/i.test(notes)));
       let offlineReroutedFromShiftId: string | null = null;
+      let settledHeldOrderId: string | null = null;
+      const heldPrintPool: Array<{
+        productId: string;
+        variantId: string;
+        notes: string;
+        modifiersKey: string;
+        remainingPrinted: number;
+      }> = [];
+
+      if (heldOrderId) {
+        const heldCheck = await client.query(
+          `SELECT id, status, items FROM held_orders WHERE id = $1 FOR UPDATE`,
+          [heldOrderId]
+        );
+        if (heldCheck.rows.length > 0) {
+          const heldRow = heldCheck.rows[0];
+          if (heldRow.status === 'PAID') {
+            if (isOfflineSyncOrder) {
+              // Offline duplicate safety: order already marked PAID, do not block unrelated retry unless needed, or settle cleanly
+              settledHeldOrderId = null;
+            } else {
+              throw {
+                statusCode: 409,
+                message: 'Pesanan ditahan ini sudah dibayar pada transaksi lain.',
+              };
+            }
+          } else if (heldRow.status === 'HELD') {
+            settledHeldOrderId = heldRow.id;
+            const heldItems = Array.isArray(heldRow.items) ? heldRow.items : [];
+            for (const hItem of heldItems) {
+              const printedQty = Math.max(0, Math.floor(Number(hItem?.printedQuantity || 0)));
+              if (printedQty > 0 && hItem?.product?.id) {
+                const modArr = Array.isArray(hItem?.customization?.selectedOptions)
+                  ? [...hItem.customization.selectedOptions].map((s: any) => String(s)).sort()
+                  : [];
+                heldPrintPool.push({
+                  productId: String(hItem.product.id),
+                  variantId: hItem?.customization?.variantId ? String(hItem.customization.variantId) : '',
+                  notes: String(hItem?.customization?.notes || '').trim(),
+                  modifiersKey: modArr.join('|'),
+                  remainingPrinted: printedQty,
+                });
+              }
+            }
+          }
+        }
+      }
 
       // 1. Verify active shift (with offline sync auto-reroute to current active shift when original shift closed)
       let effectiveShiftId = shiftId;
@@ -327,12 +383,55 @@ export class OrderService {
 
         totalHpp += itemBaseHpp * item.quantity;
 
+        let pendingPrintQuantity = item.quantity;
+        if (heldPrintPool.length > 0) {
+          const targetVarId = resolvedVariantId || '';
+          const targetNotes = String(item.notes || '').trim();
+          const targetModKey = Array.isArray(item.modifiers)
+            ? [...item.modifiers].map((m: any) => String(m)).sort().join('|')
+            : '';
+
+          let remainingToSubtract = item.quantity;
+          // Prefer exact match (product + variant + notes + modifiers)
+          for (const poolItem of heldPrintPool) {
+            if (remainingToSubtract <= 0) break;
+            if (
+              poolItem.remainingPrinted > 0 &&
+              poolItem.productId === product.id &&
+              poolItem.variantId === targetVarId &&
+              poolItem.notes === targetNotes &&
+              poolItem.modifiersKey === targetModKey
+            ) {
+              const used = Math.min(poolItem.remainingPrinted, remainingToSubtract);
+              poolItem.remainingPrinted -= used;
+              remainingToSubtract -= used;
+            }
+          }
+          // Fallback match by product + variant if notes/modifiers changed subtly
+          if (remainingToSubtract > 0) {
+            for (const poolItem of heldPrintPool) {
+              if (remainingToSubtract <= 0) break;
+              if (
+                poolItem.remainingPrinted > 0 &&
+                poolItem.productId === product.id &&
+                poolItem.variantId === targetVarId
+              ) {
+                const used = Math.min(poolItem.remainingPrinted, remainingToSubtract);
+                poolItem.remainingPrinted -= used;
+                remainingToSubtract -= used;
+              }
+            }
+          }
+          pendingPrintQuantity = remainingToSubtract;
+        }
+
         preparedItems.push({
           productId: product.id,
           variantId: resolvedVariantId,
           variantName: resolvedVariantName,
           productName: product.name,
           quantity: item.quantity,
+          pendingPrintQuantity,
           unitPrice: itemFinalUnitPrice,
           unitHpp: itemBaseHpp,
           subtotal: itemSubtotal,
@@ -386,8 +485,20 @@ export class OrderService {
       let verifiedDiscountAmount = 0;
       let verifiedPromoId: string | null = null;
       let manualDiscountAuthorizer: { id: string; name: string } | null = null;
+      let verifiedReferrerId: string | null = null;
+      let verifiedReferralCode: string | null = null;
+      let verifiedReferralDiscountAmount = 0;
+      let verifiedReferrerName = '';
+      let verifiedBuyerName = '';
+      let referralConfig: ReferralConfig | null = null;
 
       if (promoId || promoCode) {
+        if (referralCode && String(referralCode).trim() && !isOfflineSyncOrder) {
+          throw {
+            statusCode: 422,
+            message: 'Kode referal tidak dapat digabungkan dengan kode promo lain.',
+          };
+        }
         const promoRes = await client.query(
           `SELECT * FROM promos 
            WHERE (id = $1 OR UPPER(code) = UPPER($2))
@@ -454,6 +565,30 @@ export class OrderService {
         } else {
           throw { statusCode: 404, message: 'Kode promo tidak ditemukan di sistem.' };
         }
+      } else if (referralCode && String(referralCode).trim()) {
+        try {
+          const refValidated = await validateReferralEligibility({
+            db: client,
+            referralCode: String(referralCode),
+            buyerCustomerId: customerId || null,
+            subtotal,
+            lockRows: true,
+          });
+          verifiedDiscountAmount = refValidated.discountAmount;
+          verifiedReferralDiscountAmount = refValidated.discountAmount;
+          verifiedReferrerId = refValidated.referrer.id;
+          verifiedReferralCode = refValidated.referrer.referral_code;
+          verifiedReferrerName = refValidated.referrer.name;
+          verifiedBuyerName = refValidated.buyer.name;
+          referralConfig = refValidated.config;
+        } catch (refErr: any) {
+          if (isOfflineSyncOrder) {
+            verifiedDiscountAmount = Math.min(Math.max(0, Number(discountAmount || 0)), subtotal);
+            notes = `${notes ? notes + ' ' : ''}[Offline Sync: Diskon referal ${String(referralCode).trim().toUpperCase()} disetujui toleransi offline (${refErr?.message || 'validasi offline'})]`;
+          } else {
+            throw refErr;
+          }
+        }
       } else if (Number(discountAmount) > 0) {
         // Direct manual discount MUST be authorized by an active Owner PIN
         const pinToVerify = String(discountAuthorizerPin || managerPin || '').trim();
@@ -472,7 +607,21 @@ export class OrderService {
         verifiedDiscountAmount = Math.min(Math.round(Number(discountAmount)), subtotal);
       }
 
-      // 3b. Verify & apply loyalty point redemption (1 point = Rp 100)
+      // Fetch store settings early for loyalty rates, tax, service charge, and rounding
+      const settingsRes = await client.query(
+        `SELECT tax_rate, service_charge_rate, rounding_rule, loyalty_earn_spend_unit, loyalty_point_value_idr FROM store_settings LIMIT 1`
+      );
+      const storeSettings = settingsRes.rows[0] || {
+        tax_rate: 0,
+        service_charge_rate: 0,
+        rounding_rule: 1,
+        loyalty_earn_spend_unit: 10000,
+        loyalty_point_value_idr: 100,
+      };
+      const loyaltyEarnSpendUnit = Math.max(0, Number(storeSettings.loyalty_earn_spend_unit ?? 10000));
+      const loyaltyPointValueIdr = Math.max(0, Number(storeSettings.loyalty_point_value_idr ?? 100));
+
+      // 3b. Verify & apply loyalty point redemption (configurable point value in IDR)
       let verifiedRedeemPoints = 0;
       let pointsDiscountAmount = 0;
       const requestedPoints = Math.max(0, Math.floor(Number(redeemPoints || 0)));
@@ -482,6 +631,13 @@ export class OrderService {
           throw {
             statusCode: 400,
             message: 'Penukaran poin loyalitas memerlukan data member pelanggan.',
+          };
+        }
+
+        if (loyaltyPointValueIdr <= 0 && !isOfflineSyncOrder) {
+          throw {
+            statusCode: 400,
+            message: 'Penukaran poin loyalitas sedang dinonaktifkan (nilai tukar 1 poin = Rp 0).',
           };
         }
 
@@ -505,16 +661,12 @@ export class OrderService {
 
         const usableByBalance = Math.min(requestedPoints, availablePoints);
         const remainingAfterPromo = Math.max(0, subtotal - verifiedDiscountAmount);
-        const maxPointsForBill = Math.floor(remainingAfterPromo / 100);
+        const maxPointsForBill = loyaltyPointValueIdr > 0 ? Math.floor(remainingAfterPromo / loyaltyPointValueIdr) : 0;
         verifiedRedeemPoints = Math.min(usableByBalance, maxPointsForBill);
-        pointsDiscountAmount = verifiedRedeemPoints * 100;
+        pointsDiscountAmount = verifiedRedeemPoints * loyaltyPointValueIdr;
       }
 
       const totalOrderDiscount = Math.min(subtotal, verifiedDiscountAmount + pointsDiscountAmount);
-
-      // Fetch store settings for tax, service charge, and rounding
-      const settingsRes = await client.query(`SELECT tax_rate, service_charge_rate, rounding_rule FROM store_settings LIMIT 1`);
-      const storeSettings = settingsRes.rows[0] || { tax_rate: 0, service_charge_rate: 0, rounding_rule: 1 };
 
       const taxRateNum = Number(storeSettings.tax_rate) || 0;
       const serviceChargeRateNum = Number(storeSettings.service_charge_rate) || 0;
@@ -522,6 +674,14 @@ export class OrderService {
 
       // Dasar Pengenaan Pajak (DPP / Net Revenue) = Subtotal - Total Diskon (TIDAK dikurangi DP karena DP adalah pelunasan muka)
       const afterDiscountSubtotal = Math.max(0, subtotal - totalOrderDiscount);
+      const buyerPointsEarned =
+        customerId && loyaltyEarnSpendUnit > 0 && afterDiscountSubtotal > 0
+          ? Math.floor(afterDiscountSubtotal / loyaltyEarnSpendUnit)
+          : 0;
+      const referralPointsAwarded =
+        verifiedReferrerId && referralConfig
+          ? calculateReferralPoints(afterDiscountSubtotal, referralConfig)
+          : 0;
 
       const serviceChargeAmount = serviceChargeRateNum > 0
         ? Math.round((afterDiscountSubtotal * serviceChargeRateNum) / 100)
@@ -659,10 +819,11 @@ export class OrderService {
       const orderRes = await client.query(
         `INSERT INTO orders (
           order_number, client_offline_id, shift_id, cashier_id, table_id, customer_id, reservation_id, promo_id,
+          referrer_customer_id, referral_code_used, referral_discount_amount, referral_points_awarded, loyalty_points_earned,
           order_type, subtotal, discount_amount, redeemed_points, points_discount_amount, claimed_down_payment,
           tax_rate, tax_amount, service_charge_rate, service_charge_amount, rounding_amount,
           total_amount, total_hpp, status, notes, paid_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 'PAID', $22, NOW())
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'PAID', $27, NOW())
         RETURNING *`,
         [
           orderNumber,
@@ -673,6 +834,11 @@ export class OrderService {
           customerId || null,
           reservationId || null,
           verifiedPromoId,
+          verifiedReferrerId,
+          verifiedReferralCode,
+          verifiedReferralDiscountAmount,
+          referralPointsAwarded,
+          buyerPointsEarned,
           orderType,
           subtotal,
           totalOrderDiscount,
@@ -802,16 +968,17 @@ export class OrderService {
         );
       }
 
-      // 11. Customer Loyalty Points (+1 point per Rp 10.000 of pre-tax net spend, -redeemedPoints, and auto tier upgrade)
+      // 11. Customer Loyalty Points (+earned based on store_settings, -redeemedPoints, and auto tier upgrade)
+      let resolvedBuyerName: string | null = verifiedBuyerName || null;
       if (customerId) {
         const custRes = await client.query(
-          `SELECT id, tier, loyalty_points FROM customers WHERE id = $1 FOR UPDATE`,
+          `SELECT id, name, tier, loyalty_points FROM customers WHERE id = $1 FOR UPDATE`,
           [customerId]
         );
         if (custRes.rows.length > 0) {
           const cust = custRes.rows[0];
-          const pointsEarned = afterDiscountSubtotal > 0 ? Math.floor(afterDiscountSubtotal / 10000) : 0;
-          const netPointChange = pointsEarned - verifiedRedeemPoints;
+          resolvedBuyerName = cust.name || resolvedBuyerName;
+          const netPointChange = buyerPointsEarned - verifiedRedeemPoints;
 
           const spendRes = await client.query(
             `SELECT COALESCE(SUM(total_amount), 0) as lifetime_spend
@@ -833,11 +1000,45 @@ export class OrderService {
           await client.query(
             `UPDATE customers
              SET loyalty_points = GREATEST(0, loyalty_points + $1),
-                 tier = $2
-             WHERE id = $3`,
-            [netPointChange, finalTier, customerId]
+                 tier = $2,
+                 referred_by_customer_id = COALESCE(referred_by_customer_id, $3)
+             WHERE id = $4`,
+            [netPointChange, finalTier, verifiedReferrerId, customerId]
           );
         }
+      }
+
+      // 11a. Award Referral Points & Insert Referral Ledger Entry
+      if (verifiedReferrerId) {
+        if (referralPointsAwarded > 0) {
+          await client.query(
+            `UPDATE customers
+             SET loyalty_points = GREATEST(0, loyalty_points + $1)
+             WHERE id = $2`,
+            [referralPointsAwarded, verifiedReferrerId]
+          );
+        }
+
+        await client.query(
+          `INSERT INTO referral_transactions (
+             order_id, order_number, referrer_customer_id, referrer_name_snapshot,
+             referred_customer_id, referred_name_snapshot, referral_code,
+             order_subtotal, net_spend, discount_amount, points_awarded, status
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'AWARDED')`,
+          [
+            order.id,
+            order.order_number,
+            verifiedReferrerId,
+            verifiedReferrerName || 'Member',
+            customerId || null,
+            verifiedBuyerName || null,
+            verifiedReferralCode,
+            subtotal,
+            afterDiscountSubtotal,
+            verifiedReferralDiscountAmount,
+            referralPointsAwarded,
+          ]
+        );
       }
 
       // 11b. Audit log for authorized manual discount outside promo code
@@ -876,6 +1077,19 @@ export class OrderService {
         );
       }
 
+      // 11d. Mark held order as PAID if settled from held_orders
+      if (settledHeldOrderId) {
+        await client.query(
+          `UPDATE held_orders
+           SET status = 'PAID',
+               paid_order_id = $1,
+               paid_at = NOW(),
+               updated_at = NOW()
+           WHERE id = $2 AND status = 'HELD'`,
+          [order.id, settledHeldOrderId]
+        );
+      }
+
       await client.query('COMMIT');
 
       // 12. Dispatch Domain Event to In-Process EventBus
@@ -886,6 +1100,19 @@ export class OrderService {
         displayTableNumber,
         totalAmount: order.total_amount,
         tableId: resolvedTableId,
+        heldOrderId: settledHeldOrderId,
+        cashierName: user?.name || 'Kasir',
+        customerName: resolvedBuyerName,
+        createdAt: order.created_at instanceof Date ? order.created_at.toISOString() : order.created_at,
+        subtotal,
+        discountAmount: totalOrderDiscount,
+        referralCodeUsed: verifiedReferralCode,
+        claimedDownPayment: verifiedDownPayment,
+        taxRate: taxRateNum,
+        taxAmount,
+        serviceChargeRate: serviceChargeRateNum,
+        serviceChargeAmount,
+        roundingAmount,
         items: preparedItems,
         payments: paymentsList,
         notes,
@@ -909,6 +1136,10 @@ export class OrderService {
           subtotal,
           discountAmount: totalOrderDiscount,
           promoDiscountAmount: verifiedDiscountAmount,
+          referralCodeUsed: verifiedReferralCode,
+          referralDiscountAmount: verifiedReferralDiscountAmount,
+          referralPointsAwarded,
+          referrerName: verifiedReferrerName || null,
           redeemedPoints: verifiedRedeemPoints,
           pointsDiscountAmount,
           netSalesAmount: afterDiscountSubtotal,
@@ -1003,7 +1234,7 @@ export class OrderService {
             `SELECT
                COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
                COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-             FROM cash_movements WHERE shift_id = $1`,
+             FROM cash_movements WHERE shift_id = $1 AND COALESCE(payment_channel, 'CASH') = 'CASH'`,
             [activeShift.id]
           );
           const drawerBalance =
@@ -1014,8 +1245,8 @@ export class OrderService {
 
           if (drawerBalance >= cashPaidAmount) {
             await client.query(
-              `INSERT INTO cash_movements (shift_id, type, category, description, amount)
-               VALUES ($1, 'CASH_OUT', 'VOID_REFUND', $2, $3)`,
+              `INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount)
+               VALUES ($1, 'CASH_OUT', 'CASH', 'VOID_REFUND', $2, $3)`,
               [
                 activeShift.id,
                 `Refund tunai VOID lintas sif (${order.order_number}): ${reason}`,
@@ -1061,11 +1292,23 @@ export class OrderService {
         );
       }
 
-      // 3. Rollback earned loyalty points, restore redeemed points, and re-evaluate customer tier
+      // 3. Rollback earned loyalty points, restore redeemed points, re-evaluate customer tier, and reverse referral rewards
+      const customerIdsToLock = Array.from(
+        new Set([order.customer_id, order.referrer_customer_id].filter(Boolean))
+      ).sort((a: string, b: string) => a.localeCompare(b));
+
+      if (customerIdsToLock.length > 0) {
+        await client.query(`SELECT id FROM customers WHERE id = ANY($1::uuid[]) ORDER BY id ASC FOR UPDATE`, [
+          customerIdsToLock,
+        ]);
+      }
+
       if (order.customer_id) {
-        await client.query(`SELECT id FROM customers WHERE id = $1 FOR UPDATE`, [order.customer_id]);
         const orderNetSpend = Math.max(0, Number(order.subtotal || 0) - Number(order.discount_amount || 0));
-        const pointsEarnedToDeduct = Math.floor(orderNetSpend / 10000);
+        const pointsEarnedToDeduct =
+          order.loyalty_points_earned !== null && order.loyalty_points_earned !== undefined
+            ? Math.max(0, Number(order.loyalty_points_earned))
+            : Math.floor(orderNetSpend / 10000);
         const pointsRedeemedToRefund = Math.max(0, Number(order.redeemed_points || 0));
 
         const spendRes = await client.query(
@@ -1086,6 +1329,38 @@ export class OrderService {
                tier = $3
            WHERE id = $4`,
           [pointsEarnedToDeduct, pointsRedeemedToRefund, recalculatedTier, order.customer_id]
+        );
+
+        if (order.referrer_customer_id) {
+          const otherPaidRefRes = await client.query(
+            `SELECT referrer_customer_id FROM orders
+             WHERE customer_id = $1 AND id <> $2 AND status = 'PAID' AND referrer_customer_id IS NOT NULL
+             ORDER BY created_at ASC LIMIT 1`,
+            [order.customer_id, order.id]
+          );
+          const fallbackReferrerId = otherPaidRefRes.rows[0]?.referrer_customer_id || null;
+          await client.query(
+            `UPDATE customers
+             SET referred_by_customer_id = $1
+             WHERE id = $2 AND referred_by_customer_id = $3`,
+            [fallbackReferrerId, order.customer_id, order.referrer_customer_id]
+          );
+        }
+      }
+
+      if (order.referrer_customer_id) {
+        const refPtsToDeduct = Math.max(0, Number(order.referral_points_awarded || 0));
+        if (refPtsToDeduct > 0) {
+          await client.query(
+            `UPDATE customers SET loyalty_points = GREATEST(0, loyalty_points - $1) WHERE id = $2`,
+            [refPtsToDeduct, order.referrer_customer_id]
+          );
+        }
+        await client.query(
+          `UPDATE referral_transactions
+           SET status = 'REVERSED', reversed_at = NOW(), reversed_reason = $1
+           WHERE order_id = $2`,
+          [reason, order.id]
         );
       }
 
@@ -1242,6 +1517,7 @@ export class OrderService {
       LEFT JOIN dining_tables t ON o.table_id = t.id
       LEFT JOIN users u ON o.cashier_id = u.id
       LEFT JOIN customers c ON o.customer_id = c.id
+      LEFT JOIN customers c_ref ON o.referrer_customer_id = c_ref.id
     `;
     const params: any[] = [];
     const conditions: string[] = [];
@@ -1283,7 +1559,7 @@ export class OrderService {
     );
 
     const query = `
-      SELECT o.*, t.table_number, u.name as cashier_name, c.name as customer_name,
+      SELECT o.*, t.table_number, u.name as cashier_name, c.name as customer_name, c_ref.name as referrer_name,
         COALESCE(
           (SELECT json_agg(json_build_object(
             'id', oi.id,

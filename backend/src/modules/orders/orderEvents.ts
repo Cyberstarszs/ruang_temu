@@ -11,6 +11,7 @@ export interface PreparedOrderItem {
   variantName?: string | null;
   productName: string;
   quantity: number;
+  pendingPrintQuantity?: number;
   unitPrice: number;
   unitHpp: number;
   subtotal: number;
@@ -26,6 +27,19 @@ export interface OrderPaidEvent {
   displayTableNumber: string;
   totalAmount: number;
   tableId?: string | null;
+  heldOrderId?: string | null;
+  cashierName?: string;
+  customerName?: string | null;
+  createdAt?: string;
+  subtotal?: number;
+  discountAmount?: number;
+  referralCodeUsed?: string | null;
+  claimedDownPayment?: number;
+  taxRate?: number;
+  taxAmount?: number;
+  serviceChargeRate?: number;
+  serviceChargeAmount?: number;
+  roundingAmount?: number;
   items: PreparedOrderItem[];
   payments: any[];
   notes?: string | null;

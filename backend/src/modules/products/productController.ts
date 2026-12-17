@@ -80,6 +80,7 @@ export async function createCategory(req: Request, res: Response, next: NextFunc
 
 export async function getProducts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
+    const includeInactive = req.query.includeInactive === 'true' && req.user?.role === 'OWNER';
     const productsRes = await pool.query(`
       SELECT 
         p.*,
@@ -196,9 +197,9 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
           '[]'::json
         ) as modifiers
       FROM products p
-      WHERE p.is_active = TRUE
-      ORDER BY p.category ASC, p.name ASC
-    `);
+      WHERE ($1::boolean = TRUE OR p.is_active = TRUE)
+      ORDER BY p.is_active DESC, p.category ASC, p.name ASC
+    `, [includeInactive]);
 
     const products = productsRes.rows.map((row) => {
       const baseSoldOut = Boolean(row.is_base_auto_sold_out);
@@ -218,11 +219,13 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
 
       return {
         ...row,
+        is_active: Boolean(row.is_active),
         price: Number(row.price),
         recipe_hpp: Math.round(Number(row.recipe_hpp) || 0),
         recipe_count: Number(row.recipe_count) || 0,
         recipes: row.recipes || [],
         variants,
+        is_base_auto_sold_out: baseSoldOut,
         is_auto_sold_out: soldOut,
         isSoldOut: Boolean(row.is_force_sold_out || soldOut),
       };
@@ -421,6 +424,29 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
   }
 }
 
+export async function reactivateProduct(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = req.params;
+    const result = await pool.query(`
+      UPDATE products SET is_active = TRUE, updated_at = NOW()
+      WHERE id = $1 RETURNING *
+    `, [id]);
+
+    if (result.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: `Produk ${result.rows[0].name} berhasil diaktifkan kembali.`,
+      data: result.rows[0],
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getProductRecipes(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id } = req.params;
@@ -474,12 +500,19 @@ export async function getProductRecipes(req: Request, res: Response, next: NextF
           [id]
         );
 
-    const totalHpp = result.rows.reduce((sum, r) => sum + Number(r.item_hpp), 0);
+    const normalizedRecipes = result.rows.map((r) => ({
+      ...r,
+      quantity: Number(r.quantity || 0),
+      unit_cost: Number(r.unit_cost || 0),
+      item_hpp: Number(r.item_hpp || 0),
+    }));
+
+    const totalHpp = normalizedRecipes.reduce((sum, r) => sum + r.item_hpp, 0);
 
     res.json({
       success: true,
       data: {
-        recipes: result.rows,
+        recipes: normalizedRecipes,
         totalHpp,
         variantId,
       },

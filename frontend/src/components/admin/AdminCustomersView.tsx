@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo, useCallback } from 'react';
 import { api } from '@/lib/api';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { useAuth } from '@/context/AuthContext';
 import { Customer, CustomerStats, CustomerDetail, CustomerTier } from '@/types';
 import {
@@ -21,11 +22,15 @@ import {
   X,
   AlertCircle,
   MessageCircle,
+  Copy,
+  Award,
 } from 'lucide-react';
+import { AdminReferralReportPanel } from './AdminReferralReportPanel';
 
 export function AdminCustomersView() {
   const { user } = useAuth();
   const canDeleteCustomer = user?.role === 'OWNER';
+  const [activeSubView, setActiveSubView] = useState<'CUSTOMERS' | 'REFERRAL_REPORT'>('CUSTOMERS');
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [stats, setStats] = useState<CustomerStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -47,12 +52,14 @@ export function AdminCustomersView() {
   const [formPhone, setFormPhone] = useState('');
   const [formTier, setFormTier] = useState<CustomerTier>('CLASSIC');
   const [formPoints, setFormPoints] = useState<number>(0);
+  const [formReferralCode, setFormReferralCode] = useState('');
   const [formError, setFormError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Delete Confirmation state
   const [deletingCustomer, setDeletingCustomer] = useState<Customer | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   // Toast notification
   const [toastMessage, setToastMessage] = useState('');
@@ -124,6 +131,7 @@ export function AdminCustomersView() {
     setFormPhone('');
     setFormTier('CLASSIC');
     setFormPoints(0);
+    setFormReferralCode('');
     setFormError('');
     setIsAddModalOpen(true);
   };
@@ -135,6 +143,7 @@ export function AdminCustomersView() {
     setFormPhone(customer.phone_number);
     setFormTier(customer.tier || 'CLASSIC');
     setFormPoints(customer.loyalty_points || 0);
+    setFormReferralCode(customer.referral_code || '');
     setFormError('');
   };
 
@@ -161,6 +170,7 @@ export function AdminCustomersView() {
           phoneNumber: cleanPhone,
           tier: formTier,
           loyaltyPoints: formPoints,
+          referralCode: formReferralCode.trim() || undefined,
         });
         if (res.success) {
           showToast(`Pelanggan "${formName}" berhasil diperbarui!`);
@@ -176,6 +186,7 @@ export function AdminCustomersView() {
           phoneNumber: cleanPhone,
           tier: formTier,
           loyaltyPoints: formPoints,
+          referralCode: formReferralCode.trim() || undefined,
         });
         if (res.success) {
           showToast(`Pelanggan "${formName}" berhasil didaftarkan!`);
@@ -218,12 +229,15 @@ export function AdminCustomersView() {
       return;
     }
 
-    const headers = ['ID', 'Nama', 'Nomor Telepon', 'Tier', 'Poin Loyalitas', 'Total Pesanan', 'Total Belanja (Rp)', 'Kunjungan Terakhir', 'Terdaftar Pada'];
+    const headers = ['ID', 'Nama', 'Nomor Telepon', 'Tier', 'Kode Referal', 'Jumlah Mengajak', 'Poin Referal', 'Poin Loyalitas', 'Total Pesanan', 'Total Belanja (Rp)', 'Kunjungan Terakhir', 'Terdaftar Pada'];
     const rows = customers.map((c) => [
       c.id,
       `"${c.name.replace(/"/g, '""')}"`,
       `"${c.phone_number}"`,
       c.tier,
+      `"${c.referral_code || ''}"`,
+      c.referral_count || 0,
+      c.referral_points_earned || 0,
       c.loyalty_points,
       c.total_orders || 0,
       Number(c.total_spent) || 0,
@@ -315,13 +329,24 @@ export function AdminCustomersView() {
     return (name.substring(0, 2) || 'RT').toUpperCase();
   };
 
-  const getWhatsAppLink = (phone: string, customerName: string) => {
+  const getWhatsAppLink = (phone: string, customerName: string, referralCode?: string | null) => {
     let clean = phone.replace(/\D/g, '');
     if (clean.startsWith('0')) {
       clean = '62' + clean.slice(1);
     }
-    const message = encodeURIComponent(`Halo Kak ${customerName}, terima kasih telah menjadi pelanggan setia Ruang Temu! ☕`);
-    return `https://wa.me/${clean}?text=${message}`;
+    const text = referralCode
+      ? `Halo Kak ${customerName}! Gunakan kode referal *${referralCode}* untuk teman yang berkunjung ke Ruang Temu agar dapat potongan harga, dan Kakak otomatis mendapat bonus poin loyalitas!`
+      : `Halo Kak ${customerName}, terima kasih telah menjadi pelanggan setia Ruang Temu! ☕`;
+    return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+  };
+
+  const handleCopyReferralCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast(`Kode referal ${code} disalin.`);
+    } catch {
+      showToast('Gagal menyalin kode referal.');
+    }
   };
 
   return (
@@ -346,6 +371,61 @@ export function AdminCustomersView() {
           <span>{toastMessage}</span>
         </div>
       )}
+
+      {/* Sub-view Switcher: Data Pelanggan vs Laporan & Riwayat Referal */}
+      <div
+        style={{
+          display: 'inline-flex',
+          alignSelf: 'flex-start',
+          gap: '4px',
+          padding: '4px',
+          background: '#ffffff',
+          borderRadius: '10px',
+          border: '1px solid #e7e8e3',
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setActiveSubView('CUSTOMERS')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '7px',
+            border: 'none',
+            background: activeSubView === 'CUSTOMERS' ? '#57695b' : 'transparent',
+            color: activeSubView === 'CUSTOMERS' ? '#ffffff' : '#64746b',
+            fontSize: '12.5px',
+            fontWeight: 700,
+            cursor: 'pointer',
+          }}
+        >
+          Data Pelanggan & Kode Referal
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSubView('REFERRAL_REPORT')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '7px',
+            border: 'none',
+            background: activeSubView === 'REFERRAL_REPORT' ? '#57695b' : 'transparent',
+            color: activeSubView === 'REFERRAL_REPORT' ? '#ffffff' : '#64746b',
+            fontSize: '12.5px',
+            fontWeight: 700,
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
+          }}
+        >
+          <Award size={14} />
+          Laporan & Riwayat Referal
+        </button>
+      </div>
+
+      {activeSubView === 'REFERRAL_REPORT' ? (
+        <AdminReferralReportPanel onNotify={showToast} />
+      ) : (
+        <>
 
       {/* 4 KPI Cards Minimalis */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: '12px' }}>
@@ -458,7 +538,7 @@ export function AdminCustomersView() {
               <Search size={14} color="#71717a" style={{ flexShrink: 0 }} />
               <input
                 type="text"
-                placeholder="Cari"
+                placeholder="Cari nama, HP, atau kode referal..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 style={{
@@ -637,6 +717,9 @@ export function AdminCustomersView() {
                 <th style={{ padding: '0 12px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
                   Tier
                 </th>
+                <th style={{ padding: '0 12px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+                  Kode Referal
+                </th>
                 <th style={{ padding: '0 12px', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.03em', textAlign: 'right' }}>
                   Poin
                 </th>
@@ -657,7 +740,7 @@ export function AdminCustomersView() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#64746b' }}>
+                  <td colSpan={9} style={{ padding: '40px', textAlign: 'center', color: '#64746b' }}>
                     <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                       <RotateCcw size={16} className="animate-spin" color="#57695b" />
                       <span style={{ fontSize: '12.5px', fontWeight: 600 }}>Memuat data...</span>
@@ -666,7 +749,7 @@ export function AdminCustomersView() {
                 </tr>
               ) : customers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '40px 20px', textAlign: 'center', color: '#64746b', whiteSpace: 'normal' }}>
+                  <td colSpan={9} style={{ padding: '40px 20px', textAlign: 'center', color: '#64746b', whiteSpace: 'normal' }}>
                     <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
                       <span style={{ fontSize: '12.5px', fontWeight: 600 }}>
                         {searchQuery || tierFilter !== 'ALL' ? 'Pelanggan tidak ditemukan.' : 'Belum ada data pelanggan.'}
@@ -769,6 +852,53 @@ export function AdminCustomersView() {
                         >
                           {badge.label}
                         </span>
+                      </td>
+
+                      {/* Kode Referal */}
+                      <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
+                        {c.referral_code ? (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                padding: '2px 7px',
+                                borderRadius: '6px',
+                                background: '#f2f4ef',
+                                border: '1px solid #dcdfd5',
+                                fontFamily: 'monospace',
+                                fontSize: '11px',
+                                fontWeight: 700,
+                                color: '#374151',
+                              }}
+                            >
+                              {c.referral_code}
+                              <button
+                                type="button"
+                                onClick={() => handleCopyReferralCode(c.referral_code!)}
+                                style={{
+                                  border: 'none',
+                                  background: 'transparent',
+                                  padding: 0,
+                                  cursor: 'pointer',
+                                  color: '#57695b',
+                                  display: 'inline-flex',
+                                }}
+                                title="Salin kode referal"
+                              >
+                                <Copy size={11} />
+                              </button>
+                            </span>
+                            {Number(c.referral_count || 0) > 0 && (
+                              <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#b45309' }}>
+                                {c.referral_count}x
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span style={{ color: '#9ca3af', fontSize: '11px' }}>—</span>
+                        )}
                       </td>
 
                       {/* Poin */}
@@ -894,6 +1024,8 @@ export function AdminCustomersView() {
           </table>
         </div>
       </div>
+        </>
+      )}
 
       {/* Drawer / Modal Detail Pelanggan & Riwayat Transaksi */}
       {(selectedCustomer || isLoadingDetail) && (
@@ -1025,7 +1157,7 @@ export function AdminCustomersView() {
                       </span>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', paddingTop: '8px', borderTop: '1px solid #e7e8e3' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', paddingTop: '8px', borderTop: '1px solid #e7e8e3' }}>
                       <div>
                         <span style={{ fontSize: '11px', color: '#64746b' }}>Poin Reward</span>
                         <div style={{ fontSize: '14px', fontWeight: 800, color: '#b45309', marginTop: '2px' }}>
@@ -1044,9 +1176,64 @@ export function AdminCustomersView() {
                           {formatRupiah(selectedCustomer.total_spent)}
                         </div>
                       </div>
+                      <div>
+                        <span style={{ fontSize: '11px', color: '#64746b' }}>Bonus Poin Referal</span>
+                        <div style={{ fontSize: '14px', fontWeight: 800, color: '#57695b', marginTop: '2px' }}>
+                          +{selectedCustomer.referralSummary?.totalPointsEarned || 0} pts ({selectedCustomer.referralSummary?.totalReferrals || 0} ajak)
+                        </div>
+                      </div>
                     </div>
 
-                    <div style={{ paddingTop: '6px' }}>
+                    {/* Referral Code Card & Attribution */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '8px 10px',
+                        borderRadius: '8px',
+                        background: '#ffffff',
+                        border: '1px solid #e7e8e3',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '10.5px', color: '#64746b', fontWeight: 600 }}>
+                          Kode Referal Member
+                        </div>
+                        <div style={{ fontSize: '13px', fontWeight: 800, fontFamily: 'monospace', color: '#1c2826' }}>
+                          {selectedCustomer.referral_code || '—'}
+                        </div>
+                        {selectedCustomer.referred_by_name && (
+                          <div style={{ fontSize: '10.5px', color: '#64746b', marginTop: '2px' }}>
+                            Diajak oleh: <b>{selectedCustomer.referred_by_name}</b>
+                          </div>
+                        )}
+                      </div>
+                      {selectedCustomer.referral_code && (
+                        <button
+                          type="button"
+                          onClick={() => handleCopyReferralCode(selectedCustomer.referral_code!)}
+                          style={{
+                            padding: '5px 10px',
+                            borderRadius: '6px',
+                            border: '1px solid #dcdfd5',
+                            background: '#f7f7f5',
+                            color: '#1c2826',
+                            fontSize: '11px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                          }}
+                        >
+                          <Copy size={12} /> Salin Kode
+                        </button>
+                      )}
+                    </div>
+
+                    <div style={{ paddingTop: '2px', display: 'grid', gridTemplateColumns: selectedCustomer.referral_code ? '1fr 1fr' : '1fr', gap: '8px' }}>
                       <a
                         href={getWhatsAppLink(selectedCustomer.phone_number, selectedCustomer.name)}
                         target="_blank"
@@ -1067,7 +1254,87 @@ export function AdminCustomersView() {
                       >
                         Chat WhatsApp
                       </a>
+                      {selectedCustomer.referral_code && (
+                        <a
+                          href={getWhatsAppLink(selectedCustomer.phone_number, selectedCustomer.name, selectedCustomer.referral_code)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '7px 12px',
+                            background: '#f8faf8',
+                            color: '#57695b',
+                            border: '1px solid #dcdfd5',
+                            borderRadius: '8px',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            textDecoration: 'none',
+                          }}
+                        >
+                          Kirim Kode Referal
+                        </a>
+                      )}
                     </div>
+                  </div>
+
+                  {/* Referral Point History Timeline */}
+                  <div>
+                    <h3 style={{ fontSize: '13.5px', fontWeight: 800, color: '#1c2826', marginBottom: '10px' }}>
+                      Riwayat Poin Referal ({selectedCustomer.referralHistory?.length || 0})
+                    </h3>
+
+                    {!selectedCustomer.referralHistory || selectedCustomer.referralHistory.length === 0 ? (
+                      <div style={{ padding: '16px', textAlign: 'center', background: '#fafafa', borderRadius: '10px', color: '#71717a', fontSize: '12px' }}>
+                        Belum ada poin referal yang masuk.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                        {selectedCustomer.referralHistory.map((refItem) => {
+                          const isReversed = refItem.status === 'REVERSED';
+                          return (
+                            <div
+                              key={refItem.id}
+                              style={{
+                                background: '#ffffff',
+                                border: '1px solid #e8e8e4',
+                                borderRadius: '9px',
+                                padding: '10px 12px',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: '10px',
+                              }}
+                            >
+                              <div>
+                                <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#1c2826' }}>
+                                  Dipakai oleh {refItem.referredName}
+                                </div>
+                                <div style={{ fontSize: '11px', color: '#71717a', marginTop: '2px' }}>
+                                  #{refItem.orderNumber} · {formatDate(refItem.createdAt)} · Belanja {formatRupiah(refItem.netSpend)}
+                                </div>
+                              </div>
+                              <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                                <div
+                                  style={{
+                                    fontSize: '13px',
+                                    fontWeight: 800,
+                                    color: isReversed ? '#9ca3af' : '#b45309',
+                                    textDecoration: isReversed ? 'line-through' : 'none',
+                                  }}
+                                >
+                                  +{refItem.pointsAwarded} pts
+                                </div>
+                                <div style={{ fontSize: '10px', fontWeight: 700, color: isReversed ? '#dc2626' : '#16a34a' }}>
+                                  {isReversed ? 'Dibatalkan' : 'Masuk'}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Order History Timeline */}
@@ -1144,6 +1411,9 @@ export function AdminCustomersView() {
       {/* Modal Tambah / Edit Pelanggan */}
       {(isAddModalOpen || editingCustomer) && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isSubmitting) triggerNudge('form');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1154,12 +1424,6 @@ export function AdminCustomersView() {
             zIndex: 1000,
             padding: '16px',
             backdropFilter: 'blur(2px)',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isSubmitting) {
-              setIsAddModalOpen(false);
-              setEditingCustomer(null);
-            }
           }}
         >
           <div
@@ -1189,6 +1453,7 @@ export function AdminCustomersView() {
               </h2>
               <button
                 type="button"
+                className={isNudged('form') ? 'close-attention-ring' : undefined}
                 onClick={() => {
                   setIsAddModalOpen(false);
                   setEditingCustomer(null);
@@ -1313,6 +1578,29 @@ export function AdminCustomersView() {
                 </div>
               </div>
 
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <label style={{ fontSize: '12px', fontWeight: 700, color: '#3f3f46' }}>
+                  Kode Referal (Opsional)
+                </label>
+                <input
+                  type="text"
+                  placeholder={editingCustomer ? 'Kode referal member' : 'Otomatis dibuat (mis. RT-XXXXXX) jika dikosongkan'}
+                  value={formReferralCode}
+                  onChange={(e) => setFormReferralCode(e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''))}
+                  maxLength={20}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #e4e4e7',
+                    fontSize: '13px',
+                    fontFamily: 'monospace',
+                    fontWeight: 700,
+                    outline: 'none',
+                    color: '#1c2826',
+                  }}
+                />
+              </div>
+
               {/* Submit Buttons */}
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', marginTop: '10px' }}>
                 <button
@@ -1371,6 +1659,9 @@ export function AdminCustomersView() {
       {/* Modal Konfirmasi Hapus Pelanggan */}
       {deletingCustomer && (
         <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isDeleting) triggerNudge('delete');
+          }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -1381,9 +1672,6 @@ export function AdminCustomersView() {
             zIndex: 1000,
             padding: '16px',
             backdropFilter: 'blur(2px)',
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget && !isDeleting) setDeletingCustomer(null);
           }}
         >
           <div
@@ -1413,6 +1701,7 @@ export function AdminCustomersView() {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
               <button
                 type="button"
+                className={isNudged('delete') ? 'close-attention-ring' : undefined}
                 onClick={() => setDeletingCustomer(null)}
                 disabled={isDeleting}
                 style={{

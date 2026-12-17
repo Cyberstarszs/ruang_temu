@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { Order } from '@/types';
 import { api } from '@/lib/api';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
+import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
+import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 
@@ -34,6 +36,7 @@ export function OrderHistoryModal({
   const [voiding, setVoiding] = useState(false);
   const [voidError, setVoidError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const { isNudged, triggerNudge } = useCloseButtonNudge();
 
   const fetchOrders = async () => {
     try {
@@ -408,7 +411,14 @@ export function OrderHistoryModal({
 
       {/* Void Authorization Dialog */}
       {voidDialogOpen && orderToVoid && (
-        <div className="bo-modal-layer" style={{ zIndex: 1100 }}>
+        <div
+          className="bo-modal-layer"
+          style={{ zIndex: 1100 }}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget && !voiding) triggerNudge();
+          }}
+        >
           <div
             className="bo-modal"
             role="dialog"
@@ -421,7 +431,13 @@ export function OrderHistoryModal({
                 <h2 style={{ color: '#b91c1c' }}>Void #{orderToVoid.order_number}</h2>
                 <p>Masukkan PIN Owner (4–6 digit) untuk otorisasi.</p>
               </div>
-              <button onClick={() => setVoidDialogOpen(false)} aria-label="Tutup">
+              <button
+                type="button"
+                className={isNudged() ? 'close-attention-ring' : undefined}
+                onClick={() => setVoidDialogOpen(false)}
+                disabled={voiding}
+                aria-label="Tutup"
+              >
                 <Icon name="close" size={18} />
               </button>
             </header>
@@ -468,7 +484,8 @@ export function OrderHistoryModal({
                   PIN Otorisasi Owner (6 Digit)
                 </span>
                 <input
-                  type="password"
+                  {...NO_SAVE_PASSWORD_ATTRS}
+                  className="masked-secret-input"
                   inputMode="numeric"
                   maxLength={6}
                   value={voidPin}

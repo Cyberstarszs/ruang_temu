@@ -23,6 +23,9 @@ import attendanceRoutes from './modules/attendance/attendanceRoutes';
 import settingsRoutes from './modules/settings/settingsRoutes';
 import notificationRoutes from './modules/notifications/notificationRoutes';
 import qrisRoutes from './modules/qris/qrisRoutes';
+import heldOrderRoutes from './modules/heldOrders/heldOrderRoutes';
+import referralRoutes from './modules/referrals/referralRoutes';
+import liveMusicRoutes from './modules/liveMusic/liveMusicRoutes';
 
 export function createApp(): Application {
   const app = express();
@@ -106,6 +109,9 @@ export function createApp(): Application {
   app.use('/api/v1/settings', settingsRoutes);
   app.use('/api/v1/notifications', notificationRoutes);
   app.use('/api/v1/qris', qrisRoutes);
+  app.use('/api/v1/held-orders', heldOrderRoutes);
+  app.use('/api/v1/referrals', referralRoutes);
+  app.use('/api/v1/live-music', liveMusicRoutes);
 
   // Global Error Handler
   app.use(errorHandler);

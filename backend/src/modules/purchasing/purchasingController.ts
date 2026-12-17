@@ -490,7 +490,7 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
         `SELECT
            COALESCE(SUM(CASE WHEN type = 'CASH_IN' THEN amount ELSE 0 END), 0) as cash_in,
            COALESCE(SUM(CASE WHEN type = 'CASH_OUT' THEN amount ELSE 0 END), 0) as cash_out
-         FROM cash_movements WHERE shift_id = $1`,
+         FROM cash_movements WHERE shift_id = $1 AND COALESCE(payment_channel, 'CASH') = 'CASH'`,
         [activeShift.id]
       );
       const available =
@@ -509,8 +509,8 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
       }
 
       await client.query(
-        `INSERT INTO cash_movements (shift_id, type, category, description, amount, receipt_url)
-         VALUES ($1, 'CASH_OUT', 'PEMBELIAN_PO', $2, $3, $4)`,
+        `INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount, receipt_url)
+         VALUES ($1, 'CASH_OUT', 'CASH', 'PEMBELIAN_PO', $2, $3, $4)`,
         [activeShift.id, `Pelunasan ${po.po_number}${notes ? `: ${notes}` : ''}`, totalAmount, receipt_url || null]
       );
       linkedShiftId = activeShift.id;

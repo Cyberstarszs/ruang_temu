@@ -25,6 +25,7 @@ import {
   ChevronDown,
   TrendingUp,
   UserCheck,
+  Music2,
 } from 'lucide-react';
 
 import { AdminDashboardView } from './AdminDashboardView';
@@ -54,6 +55,7 @@ export type AdminTab =
   | 'matrix'
   | 'inventory'
   | 'purchasing'
+  | 'liveMusic'
   | 'promos'
   | 'users'
   | 'audit'
@@ -74,6 +76,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'matrix', label: 'Matriks Menu', icon: TrendingUp },
   { id: 'inventory', label: 'Stok', icon: Boxes },
   { id: 'purchasing', label: 'Pengadaan', icon: Truck },
+  { id: 'liveMusic', label: 'Live Music', icon: Music2 },
   { id: 'promos', label: 'Promo', icon: BadgePercent },
   { id: 'users', label: 'Karyawan', icon: Users },
   { id: 'audit', label: 'Audit', icon: ShieldAlert },
@@ -89,6 +92,7 @@ const TAB_SLUG_MAP: Record<AdminTab, string> = {
   matrix: 'matriks',
   inventory: 'stok',
   purchasing: 'pengadaan',
+  liveMusic: 'live-music',
   promos: 'promo',
   users: 'karyawan',
   audit: 'audit',
@@ -115,6 +119,7 @@ const SLUG_TAB_MAP: Record<string, AdminTab> = {
   inventory: 'inventory',
   pengadaan: 'purchasing',
   purchasing: 'purchasing',
+  'live-music': 'liveMusic',
   promo: 'promos',
   promos: 'promos',
   karyawan: 'users',

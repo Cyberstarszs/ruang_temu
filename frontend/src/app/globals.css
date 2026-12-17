@@ -16185,10 +16185,10 @@ textarea:focus-visible {
     position: fixed !important;
     left: 0 !important;
     top: 0 !important;
-    width: 100% !important;
-    max-width: 80mm !important;
+    width: var(--receipt-paper-width, 80mm) !important;
+    max-width: var(--receipt-paper-width, 80mm) !important;
     margin: 0 !important;
-    padding: 10px !important;
+    padding: 4mm 3mm !important;
     background: #ffffff !important;
     color: #000000 !important;
     box-shadow: none !important;
@@ -18408,7 +18408,7 @@ textarea:focus-visible {
   align-items: center !important;
 }
 
-/* Offline Sync Spin Helper */
+/* Offline Sync & Global Loading Spin Helpers */
 .spin {
   animation: pos-spin 0.9s linear infinite;
 }
@@ -21652,9 +21652,9 @@ body,
   align-items: center !important;
 }
 
-/* Offline Sync Spin Helper */
+/* Offline Sync & Global Loading Spin Helpers */
 .spin {
-  animation: pos-spin 0.9s linear infinite;
+  animation: pos-spin 0.9s linear infinite !important;
 }
 @keyframes pos-spin {
   from {
@@ -21663,4 +21663,48 @@ body,
   to {
     transform: rotate(360deg);
   }
+}
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.rt-spinner {
+  animation: spin 0.8s linear infinite !important;
+}
+
+/* Secret masking without type="password" so browsers do not trigger Save Password popups */
+.masked-secret-input {
+  -webkit-text-security: disc;
+}
+
+@keyframes rt-close-nudge {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.24);
+  }
+  25%,
+  75% {
+    transform: scale(1.06);
+    box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.36);
+  }
+  50% {
+    transform: scale(1);
+    box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.24);
+  }
+}
+
+.bo-modal-head button.close-attention-ring,
+.bo-modal > header button.close-attention-ring,
+.bo-confirm button.close-attention-ring,
+button.close-attention-ring {
+  border: 2px solid #dc2626 !important;
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.24) !important;
+  animation: rt-close-nudge 520ms ease-in-out 2 !important;
 }

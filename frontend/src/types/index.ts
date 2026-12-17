@@ -22,6 +22,14 @@ export interface ShiftSummary {
   totalCashIn?: number;
   totalCashOut?: number;
   expectedCash?: number;
+  openingNonCash?: number;
+  nonCashSalesTotal?: number;
+  qrisSalesTotal?: number;
+  debitCardSalesTotal?: number;
+  bankTransferSalesTotal?: number;
+  totalNonCashIn?: number;
+  totalNonCashOut?: number;
+  expectedNonCash?: number;
   orderCount: number;
 }
 
@@ -90,6 +98,8 @@ export interface CashJournalData {
     totalCashInMovements: number;
     totalCashInAll: number;
     totalCashOutMovements: number;
+    totalNonCashInMovements?: number;
+    totalNonCashOutMovements?: number;
     netCashFlow: number;
     cashInCount: number;
     cashOutCount: number;
@@ -102,6 +112,7 @@ export interface CashMovement {
   id: string;
   shift_id: string;
   type: 'CASH_IN' | 'CASH_OUT';
+  payment_channel?: 'CASH' | 'NON_CASH';
   category: string;
   description?: string;
   amount: number | string;
@@ -198,10 +209,78 @@ export interface Customer {
   phone_number: string;
   tier: CustomerTier;
   loyalty_points: number;
+  referral_code?: string | null;
+  referred_by_customer_id?: string | null;
+  referred_by_name?: string | null;
+  referral_count?: number;
+  referral_points_earned?: number;
   created_at: string;
   total_orders?: number;
   total_spent?: number | string;
   last_visit?: string | null;
+}
+
+export interface CustomerReferralHistoryItem {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  referredCustomerId?: string | null;
+  referredName: string;
+  referredPhone?: string | null;
+  referralCode: string;
+  orderSubtotal: number;
+  netSpend: number;
+  discountAmount: number;
+  pointsAwarded: number;
+  status: 'AWARDED' | 'REVERSED';
+  reversedAt?: string | null;
+  reversedReason?: string | null;
+  createdAt: string;
+}
+
+export interface ReferralProgramConfig {
+  enabled: boolean;
+  discountType: 'PERCENT' | 'FIXED_AMOUNT';
+  discountValue: number;
+  maxDiscount: number | null;
+  minSpend: number;
+  pointsPer10k: number;
+  maxPointsPerOrder: number | null;
+}
+
+export interface ReferralReportTransaction extends CustomerReferralHistoryItem {
+  referrerCustomerId?: string | null;
+  referrerName: string;
+  referrerPhone?: string | null;
+}
+
+export interface ReferralReportLeaderboardItem {
+  customerId?: string | null;
+  referrerName: string;
+  referrerPhone?: string | null;
+  referralCode: string;
+  tier: string;
+  currentLoyaltyPoints: number;
+  totalReferrals: number;
+  totalReversed: number;
+  totalPointsEarned: number;
+  totalRevenueGenerated: number;
+  lastReferralAt?: string | null;
+}
+
+export interface ReferralReportData {
+  config: ReferralProgramConfig;
+  summary: {
+    totalAwardedOrders: number;
+    totalReversedOrders: number;
+    activeReferrers: number;
+    totalPointsAwarded: number;
+    totalPointsReversed: number;
+    totalDiscountGiven: number;
+    totalNetRevenue: number;
+  };
+  leaderboard: ReferralReportLeaderboardItem[];
+  transactions: ReferralReportTransaction[];
 }
 
 export interface CustomerStats {
@@ -249,7 +328,15 @@ export interface CustomerDetailOrder {
 }
 
 export interface CustomerDetail extends Customer {
+  referred_by_code?: string | null;
   recentOrders: CustomerDetailOrder[];
+  referralSummary?: {
+    totalReferrals: number;
+    totalReversed: number;
+    totalPointsEarned: number;
+    totalRevenueGenerated: number;
+  };
+  referralHistory?: CustomerReferralHistoryItem[];
 }
 
 export interface Promo {
@@ -286,6 +373,7 @@ export interface CartCustomization {
 export interface CartItem {
   product: Product;
   quantity: number;
+  printedQuantity?: number;
   customization?: CartCustomization;
   itemSubtotal: number;
 }
@@ -325,6 +413,11 @@ export interface Order {
   customer_name?: string | null;
   reservation_id?: string | null;
   promo_id?: string | null;
+  referrer_customer_id?: string | null;
+  referrer_name?: string | null;
+  referral_code_used?: string | null;
+  referral_discount_amount?: number | string;
+  referral_points_awarded?: number;
   order_type: 'DINE_IN' | 'TAKEAWAY';
   subtotal: number | string;
   discount_amount: number | string;
@@ -416,16 +509,36 @@ export interface DirectCheckoutPayload {
   discountAuthorizerPin?: string;
   promoId?: string | null;
   promoCode?: string | null;
+  referralCode?: string | null;
+  redeemPoints?: number;
   claimedDownPayment?: number;
+  heldOrderId?: string | null;
   notes?: string;
+}
+
+export interface HeldOrderPrintResult {
+  success: boolean;
+  alreadyPrinted?: boolean;
+  message: string;
+  data?: {
+    heldOrder: HeldOrder | null;
+    mode: 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY' | string;
+    barCount: number;
+    kitchenCount: number;
+    isAddition: boolean;
+    printableTicket: any | null;
+  };
 }
 
 export interface HeldOrder {
   id: string;
+  holdCode?: string;
   heldAt: string;
+  updatedAt?: string;
   orderType: 'DINE_IN' | 'TAKEAWAY';
   selectedTable: { id?: string; number: string } | null;
   customer: Customer | null;
+  customerName?: string;
   takeawayName: string;
   orderNote: string;
   items: CartItem[];
@@ -433,8 +546,14 @@ export interface HeldOrder {
   discountAmount: number;
   promoId?: string | null;
   promoCode: string;
+  referralCode?: string;
+  referrerCustomerId?: string | null;
+  redeemPoints?: number;
   claimedDownPayment: number;
+  reservationId?: string | null;
   grandTotal: number;
+  heldByUserId?: string | null;
+  heldByName?: string | null;
 }
 
 // ==========================================
@@ -572,9 +691,16 @@ export interface PurchaseOrder {
 }
 
 export type PrinterDispatchMode = 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY';
+export type CashierConnectionMode = 'RAWBT' | 'WIFI_BRIDGE' | 'USB_BROWSER';
 
 export interface PrintBridgeStatus {
   mode: PrinterDispatchMode;
+  paperSize?: '58mm' | '80mm';
+  cashierConnectionMode?: CashierConnectionMode;
+  cashierPrinterIp?: string;
+  cashierPrinterPort?: number;
+  autoPrintReceipt?: boolean;
+  openCashDrawerOnCash?: boolean;
   autoPrintBar: boolean;
   autoPrintKitchen: boolean;
   barPrinterIp: string;
@@ -587,7 +713,7 @@ export interface PrintBridgeStatus {
   agents: Array<{
     id: string;
     agentName: string;
-    station: 'ALL' | 'BAR' | 'KITCHEN';
+    station: 'ALL' | 'BAR' | 'KITCHEN' | 'CASHIER';
     transport: 'SOCKET_IO' | 'HTTP_LONG_POLL';
     lastSeenAt: string;
   }>;
@@ -609,6 +735,10 @@ export interface StoreSettings {
   auto_print_bar?: boolean;
   auto_print_kitchen?: boolean;
   cashier_printer_name?: string;
+  cashier_connection_mode?: CashierConnectionMode;
+  cashier_printer_ip?: string;
+  cashier_printer_port?: number;
+  open_cash_drawer_on_cash?: boolean;
   bar_printer_name?: string;
   kitchen_printer_name?: string;
   printer_dispatch_mode?: PrinterDispatchMode;
@@ -631,6 +761,15 @@ export interface StoreSettings {
   attendance_allowed_ips?: string;
   attendance_min_face_match_pct?: number;
   attendance_max_gps_accuracy_meters?: number;
+  referral_enabled?: boolean;
+  referral_discount_type?: 'PERCENT' | 'FIXED_AMOUNT';
+  referral_discount_value?: number;
+  referral_max_discount?: number | null;
+  referral_min_spend?: number;
+  referral_points_per_10k?: number;
+  referral_max_points_per_order?: number | null;
+  loyalty_earn_spend_unit?: number;
+  loyalty_point_value_idr?: number;
   updated_at?: string;
 }
 
@@ -673,6 +812,8 @@ export interface ShiftAuditItem {
   non_cash_sales?: number;
   total_cash_in?: number;
   total_cash_out?: number;
+  total_non_cash_in?: number;
+  total_non_cash_out?: number;
   movement_count: number;
   void_orders_count?: number;
   post_close_void_cash?: number;
