@@ -15,6 +15,8 @@ import { ensureReferralSchema } from './database/ensureReferralSchema';
 import { ensureLiveMusicSchema } from './database/ensureLiveMusicSchema';
 import { initializePrintListener } from './modules/printing/printListener';
 import { initializeOrderSocketListener } from './modules/orders/orderSocketListener';
+import { ensureWhatsappSchema } from './database/ensureWhatsappSchema';
+import { resumeWaAccounts, stopWaService } from './modules/whatsapp/whatsappService';
 
 dotenv.config();
 
@@ -48,6 +50,7 @@ async function bootstrap() {
   await ensureHeldOrderSchema();
   await ensureReferralSchema();
   await ensureLiveMusicSchema();
+  await ensureWhatsappSchema();
 
   server.listen(PORT, () => {
     console.log(`====================================================`);
@@ -58,6 +61,10 @@ async function bootstrap() {
     console.log(`   Health     : http://localhost:${PORT}/health`);
     console.log(`====================================================`);
   });
+  await resumeWaAccounts();
+  const shutdown = async () => { await stopWaService(); server.close(() => { void pool.end().finally(() => process.exit(0)); }); };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }
 
 bootstrap().catch((err) => {

@@ -1,0 +1,20 @@
+import { Router } from 'express';
+import { requireAuth, requireRoles } from '../../middlewares/auth';
+import { connectAccount, createAccount, deleteAccount, disconnectAccount, getConnection, getConsentCustomers, getLogs, getOverview, launchCampaign, saveFeature, saveSettings, updateAccount, updateConsent } from './whatsappController';
+
+const router = Router();
+router.use(requireAuth, requireRoles('OWNER'));
+router.get('/overview', getOverview);
+router.patch('/settings', saveSettings);
+router.patch('/features/:id', saveFeature);
+router.get('/accounts/:id/connection', getConnection);
+router.post('/accounts/:id/connect', connectAccount);
+router.post('/accounts/:id/disconnect', disconnectAccount);
+router.post('/accounts', createAccount);
+router.patch('/accounts/:id', updateAccount);
+router.delete('/accounts/:id', deleteAccount);
+router.get('/logs', getLogs);
+router.get('/customers', getConsentCustomers);
+router.patch('/customers/:id/consent', updateConsent);
+router.post('/campaigns', launchCampaign);
+export default router;

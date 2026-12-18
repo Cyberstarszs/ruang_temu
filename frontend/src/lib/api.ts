@@ -728,6 +728,23 @@ export const api = {
       }),
   },
 
+  // WhatsApp follow-up bot (Owner only)
+  whatsapp: {
+    getOverview: () => request<{ success: boolean; data: any }>('/whatsapp/overview'),
+    saveSettings: (payload: Record<string, unknown>) => request<{ success: boolean; message: string }>('/whatsapp/settings', { method: 'PATCH', body: JSON.stringify(payload) }),
+    saveFeature: (id: string, payload: Record<string, unknown>) => request<{ success: boolean; data: any; message: string }>(`/whatsapp/features/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+    createAccount: (payload: Record<string, unknown>) => request<{ success: boolean; data: any; message: string }>('/whatsapp/accounts', { method: 'POST', body: JSON.stringify(payload) }),
+    updateAccount: (id: string, payload: Record<string, unknown>) => request<{ success: boolean; data: any }>(`/whatsapp/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+    deleteAccount: (id: string) => request<{ success: boolean; message: string }>(`/whatsapp/accounts/${id}`, { method: 'DELETE' }),
+    connectAccount: (id: string, pairingPhone?: string) => request<{ success: boolean; message: string }>(`/whatsapp/accounts/${id}/connect`, { method: 'POST', body: JSON.stringify({ pairingPhone }) }),
+    getConnection: (id: string) => request<{ success: boolean; data: any }>(`/whatsapp/accounts/${id}/connection`),
+    disconnectAccount: (id: string, logout = false) => request<{ success: boolean; message: string }>(`/whatsapp/accounts/${id}/disconnect`, { method: 'POST', body: JSON.stringify({ logout }) }),
+    getLogs: (params: Record<string, string>) => { const q = new URLSearchParams(params); return request<{ success: boolean; data: any[] }>(`/whatsapp/logs?${q.toString()}`); },
+    getCustomers: (search = '') => request<{ success: boolean; data: any[] }>(`/whatsapp/customers?search=${encodeURIComponent(search)}`),
+    updateConsent: (id: string, optIn: boolean, categories: string[], source?: string) => request<{ success: boolean; data: any }>(`/whatsapp/customers/${id}/consent`, { method: 'PATCH', body: JSON.stringify({ optIn, categories, source }) }),
+    launchCampaign: (payload: Record<string, unknown>) => request<{ success: boolean; data: { queued: number }; message: string }>('/whatsapp/campaigns', { method: 'POST', body: JSON.stringify(payload) }),
+  },
+
   // Referrals
   referrals: {
     getConfig: () => request<{ success: boolean; data: any }>('/referrals/config'),
