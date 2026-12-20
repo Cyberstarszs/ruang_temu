@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import { pool } from '../../config/database';
 import { extractClientIp } from '../attendance/attendanceController';
-import { DEFAULT_QRIS_STATIC, toDynamicQris } from '../../utils/qrisEngine';
+import { DEFAULT_QRIS_STATIC, extractQrisNmid, toDynamicQris, withQrisNmid } from '../../utils/qrisEngine';
 
 export const VALID_PRINTER_DISPATCH_MODES = [
   'RELAY_AGENT',
@@ -84,6 +84,7 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
     }
 
     const row = result.rows[0];
+    row.qris_nmid = extractQrisNmid(row.qris_static_string || DEFAULT_QRIS_STATIC);
     const role = req.user?.role;
 
     if (role === 'OWNER') {
@@ -215,6 +216,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       print_webhook_url,
       regenerate_agent_token,
       qris_static_string,
+      qris_nmid,
       qris_allowed_apps,
       qris_use_unique_code,
       regenerate_qris_secret,
@@ -333,6 +335,21 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         }
       } else {
         validatedQrisStatic = DEFAULT_QRIS_STATIC;
+      }
+    }
+
+    if (qris_nmid !== undefined) {
+      try {
+        validatedQrisStatic = withQrisNmid(
+          validatedQrisStatic ?? (typeof qris_static_string === 'string' && qris_static_string.trim()
+            ? qris_static_string.trim()
+            : DEFAULT_QRIS_STATIC),
+          String(qris_nmid),
+        );
+        toDynamicQris(validatedQrisStatic, 1000);
+      } catch (qrisErr: any) {
+        res.status(400).json({ success: false, message: qrisErr.message || 'NMID QRIS tidak valid.' });
+        return;
       }
     }
 
@@ -660,7 +677,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
     res.json({
       success: true,
       message: 'Pengaturan toko berhasil diperbarui.',
-      data: result.rows[0],
+      data: { ...result.rows[0], qris_nmid: extractQrisNmid(result.rows[0].qris_static_string || DEFAULT_QRIS_STATIC) },
     });
   } catch (err) {
     next(err);

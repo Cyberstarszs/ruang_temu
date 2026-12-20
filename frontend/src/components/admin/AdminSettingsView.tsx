@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 
 const DEFAULT_JASHUB_QRIS_STATIC =
-  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C';
+  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
 
 export function AdminSettingsView() {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
@@ -93,6 +93,7 @@ export function AdminSettingsView() {
 
   // Form Fields: QRIS Dinamis & Notifikasi Bank HP Kasir
   const [qrisStaticString, setQrisStaticString] = useState(DEFAULT_JASHUB_QRIS_STATIC);
+  const [qrisNmid, setQrisNmid] = useState('');
   const [qrisAllowedApps, setQrisAllowedApps] = useState('dana,bca,merchant,mybca,brimo,livin,bni,qris');
   const [qrisUseUniqueCode, setQrisUseUniqueCode] = useState(true);
   const [qrisNotifySecret, setQrisNotifySecret] = useState('');
@@ -197,6 +198,7 @@ export function AdminSettingsView() {
             : '100'
         );
         setQrisStaticString((d.qris_static_string || '').trim() || DEFAULT_JASHUB_QRIS_STATIC);
+        setQrisNmid((d.qris_nmid || '').trim());
         setQrisAllowedApps(d.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris');
         setQrisUseUniqueCode(d.qris_use_unique_code !== false);
         setQrisNotifySecret(d.qris_notify_secret || '');
@@ -304,6 +306,7 @@ export function AdminSettingsView() {
         attendance_min_face_match_pct: Math.min(95, Math.max(60, Number(attendanceMinFaceMatchPct) || 78)),
         attendance_max_gps_accuracy_meters: Math.min(1000, Math.max(10, Number(attendanceMaxGpsAccuracy) || 100)),
         qris_static_string: qrisStaticString.trim() || DEFAULT_JASHUB_QRIS_STATIC,
+        qris_nmid: qrisNmid.trim() ? qrisNmid.trim().toUpperCase() : undefined,
         qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
         qris_use_unique_code: qrisUseUniqueCode,
         referral_enabled: referralEnabled,
@@ -327,6 +330,9 @@ export function AdminSettingsView() {
       if (res.success) {
         showToast('Pengaturan kafe & printer berhasil disimpan!');
         setSettings(res.data);
+        if (typeof window !== 'undefined' && res.data) {
+          localStorage.setItem('ruang_temu_store_settings_cache', JSON.stringify(res.data));
+        }
         if (res.data?.print_agent_token) {
           setPrintAgentToken(res.data.print_agent_token);
         }
@@ -1229,13 +1235,13 @@ export function AdminSettingsView() {
 
                   <div>
                     <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#4b5563', marginBottom: '4px' }}>
-                      Koneksi Printer Kasir (VSC TM-80UW mendukung Bluetooth, WiFi &amp; USB)
+                      Koneksi Printer Kasir (80-VIII-UELW: WiFi, LAN, Bluetooth &amp; USB; ESC/POS)
                     </label>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
                       {(
                         [
-                          { id: 'RAWBT', label: 'RawBT (Android BT/WiFi)', hint: 'Tablet Android via BT / IP' },
-                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'Otomatis lewat Print Bridge' },
+                          { id: 'RAWBT', label: 'Android Lokal (Bluetooth/WiFi)', hint: 'Disarankan: IP WiFi DHCP printer di Setelan APK' },
+                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'ESC/POS ke IP printer melalui Print Bridge' },
                           { id: 'USB_BROWSER', label: 'USB Windows (Browser)', hint: 'Via driver Windows 80mm' },
                         ] as const
                       ).map((cm) => {
@@ -1260,6 +1266,9 @@ export function AdminSettingsView() {
                           </button>
                         );
                       })}
+                    </div>
+                    <div style={{ marginTop: '6px', fontSize: '10.5px', color: '#64748b' }}>
+                      Untuk WiFi langsung dari tablet, pilih Android Lokal, sambungkan printer dan tablet ke jaringan yang sama, lalu isi IP serta port printer di Pengaturan Server APK. Auto-cetak memakai TCP lokal.
                     </div>
                   </div>
 
@@ -1941,7 +1950,24 @@ export function AdminSettingsView() {
             {activeTab === 'QRIS' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ background: '#f4f7f4', border: '1px solid #d7e2d8', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#2e4733' }}>
-                  <strong>QRIS Statis ke Dinamis (EMVCo CRC16):</strong> Sistem otomatis menyisipkan nominal tagihan + kode unik anti-bentrok ke string QRIS di bawah. Saat ini memakai bawaan <strong>Jashub pay</strong> — Anda dapat langsung menggantinya dengan string QRIS kafe atau BCA Merchant Anda kapan saja.
+                  <strong>QRIS statis sebagai dasar pembayaran:</strong> Sistem mengunci nominal dan kode unik pada QR pembayaran, lalu menghitung ulang CRC. Payload awal meniru contoh Jashub untuk pengujian; ganti NMID dan payload dengan data merchant Ruang Temu sebelum menerima pembayaran nyata.
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                    NMID (Tag 51 / subtag 02)
+                  </label>
+                  <input
+                    type="text"
+                    value={qrisNmid}
+                    maxLength={15}
+                    onChange={(e) => setQrisNmid(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                    placeholder="15 karakter NMID"
+                    style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
+                  />
+                  <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '4px' }}>
+                    NMID saja tidak mengganti akun penerima pada payload QRIS. Untuk produksi, tempel payload lengkap resmi dari PJP agar NMID dan akun penerima cocok. Payload contoh Jashub diblokir backend pada mode produksi.
+                  </span>
                 </div>
 
                 <div>
@@ -1951,7 +1977,10 @@ export function AdminSettingsView() {
                     </label>
                     <button
                       type="button"
-                      onClick={() => setQrisStaticString(DEFAULT_JASHUB_QRIS_STATIC)}
+                      onClick={() => {
+                        setQrisStaticString(DEFAULT_JASHUB_QRIS_STATIC);
+                        setQrisNmid('ID1025422483103');
+                      }}
                       style={{
                         fontSize: '11px',
                         fontWeight: 600,

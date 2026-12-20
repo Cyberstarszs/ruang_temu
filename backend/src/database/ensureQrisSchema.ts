@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { pool } from '../config/database';
 
 export const DEFAULT_JASHUB_QRIS_STATIC =
-  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C';
+  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
 
 /**
  * Ensures dynamic QRIS settings columns on `store_settings` and
@@ -19,6 +19,16 @@ export async function ensureQrisSchema(): Promise<void> {
          ADD COLUMN IF NOT EXISTS qris_notify_secret VARCHAR(64) NULL,
          ADD COLUMN IF NOT EXISTS qris_allowed_apps TEXT NOT NULL DEFAULT 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
          ADD COLUMN IF NOT EXISTS qris_use_unique_code BOOLEAN NOT NULL DEFAULT TRUE;`
+    );
+
+    await client.query(
+      `UPDATE store_settings
+       SET qris_static_string = $1
+       WHERE qris_static_string = $2`,
+      [
+        DEFAULT_JASHUB_QRIS_STATIC,
+        '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C',
+      ],
     );
 
     const rowsWithoutSecret = await client.query(

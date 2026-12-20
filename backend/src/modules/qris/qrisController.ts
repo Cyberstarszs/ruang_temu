@@ -4,11 +4,10 @@ import { emitToClients, safeTokenEqual } from '../../services/websocketService';
 import {
   DEFAULT_QRIS_STATIC,
   extractMerchantNameFromQris,
+  isJashubTestQris,
   parseBankNotification,
   toDynamicQris,
 } from '../../utils/qrisEngine';
-
-const inFlightAmounts = new Set<number>();
 
 async function getQrisConfig() {
   const res = await pool.query(
@@ -26,39 +25,20 @@ async function getQrisConfig() {
   };
 }
 
-async function allocateUniqueAmount(baseAmount: number): Promise<{ uniqueCode: number; totalAmount: number }> {
+function allocateUniqueAmount(
+  baseAmount: number,
+  activeSet: Set<number>,
+): { uniqueCode: number; totalAmount: number } | null {
   const rounded = Math.max(1, Math.round(baseAmount));
-
-  const activeRes = await pool.query(`
-    SELECT DISTINCT ROUND(total_amount)::int AS amt
-    FROM qris_payment_intents
-    WHERE (status = 'PENDING' AND expires_at > NOW())
-       OR (created_at >= NOW() - INTERVAL '60 minutes' AND status IN ('PENDING', 'PAID'))
-  `);
-  const activeSet = new Set<number>(activeRes.rows.map((r) => Number(r.amt)));
-
-  const offset = Math.floor(Math.random() * 99);
-  for (let i = 1; i <= 99; i++) {
-    const code = ((i + offset - 1) % 99) + 1;
+  const offset = Math.floor(Math.random() * 999);
+  for (let i = 1; i <= 999; i++) {
+    const code = ((i + offset - 1) % 999) + 1;
     const candidate = rounded + code;
-    if (!activeSet.has(candidate) && !inFlightAmounts.has(candidate)) {
-      inFlightAmounts.add(candidate);
-      setTimeout(() => inFlightAmounts.delete(candidate), 60000);
+    if (!activeSet.has(candidate)) {
       return { uniqueCode: code, totalAmount: candidate };
     }
   }
-
-  for (let i = 100; i <= 299; i++) {
-    const candidate = rounded + i;
-    if (!activeSet.has(candidate) && !inFlightAmounts.has(candidate)) {
-      inFlightAmounts.add(candidate);
-      setTimeout(() => inFlightAmounts.delete(candidate), 60000);
-      return { uniqueCode: i, totalAmount: candidate };
-    }
-  }
-
-  const fallbackCode = Math.floor(Math.random() * 499) + 1;
-  return { uniqueCode: fallbackCode, totalAmount: rounded + fallbackCode };
+  return null;
 }
 
 export async function createQrisIntent(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -73,28 +53,69 @@ export async function createQrisIntent(req: Request, res: Response, next: NextFu
     }
 
     const cfg = await getQrisConfig();
+    if (process.env.NODE_ENV === 'production' && isJashubTestQris(cfg.staticString)) {
+      res.status(409).json({
+        success: false,
+        message: 'QRIS masih memakai akun contoh testing Jashub. Ganti dengan payload QRIS resmi Ruang Temu sebelum menerima pembayaran produksi.',
+      });
+      return;
+    }
     const baseAmount = Math.round(rawAmount);
 
-    // Expire stale pending intents first
-    await pool.query(
-      `UPDATE qris_payment_intents SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at <= NOW()`
-    );
+    const client = await pool.connect();
+    let insertRes;
+    let uniqueCode = 0;
+    let totalAmount = baseAmount;
+    try {
+      await client.query('BEGIN');
+      // Serialize allocation across API processes to avoid duplicate amounts.
+      await client.query('SELECT pg_advisory_xact_lock($1, $2)', [742019, 1]);
+      await client.query(
+        `UPDATE qris_payment_intents SET status = 'EXPIRED' WHERE status = 'PENDING' AND expires_at <= NOW()`
+      );
+      const activeRes = await client.query(`
+        SELECT DISTINCT ROUND(total_amount)::int AS amt
+        FROM qris_payment_intents
+        WHERE (status = 'PENDING' AND expires_at > NOW())
+           OR (created_at >= NOW() - INTERVAL '60 minutes'
+               AND status IN ('PENDING', 'PAID', 'CANCELLED', 'EXPIRED'))
+      `);
+      const activeSet = new Set<number>(activeRes.rows.map((row) => Number(row.amt)));
+      const allocation = cfg.useUniqueCode
+        ? allocateUniqueAmount(baseAmount, activeSet)
+        : activeSet.has(baseAmount)
+          ? null
+          : { uniqueCode: 0, totalAmount: baseAmount };
+      if (!allocation) {
+        await client.query('ROLLBACK');
+        res.status(409).json({
+          success: false,
+          message: cfg.useUniqueCode
+            ? 'Tidak tersedia kode unik QRIS yang aman saat ini. Coba buat tagihan kembali.'
+            : 'Nominal ini baru saja digunakan. Aktifkan kode unik atau gunakan nominal lain.',
+        });
+        return;
+      }
+      uniqueCode = allocation.uniqueCode;
+      totalAmount = allocation.totalAmount;
+      const qrString = toDynamicQris(cfg.staticString, totalAmount);
+      insertRes = await client.query(
+        `INSERT INTO qris_payment_intents (
+           shift_id, cashier_id, base_amount, unique_code, total_amount, qr_string, status, expires_at
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', NOW() + INTERVAL '10 minutes')
+         RETURNING *`,
+        [shiftId, userId, baseAmount, uniqueCode, totalAmount, qrString]
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
-    const { uniqueCode, totalAmount } = cfg.useUniqueCode
-      ? await allocateUniqueAmount(baseAmount)
-      : { uniqueCode: 0, totalAmount: baseAmount };
-
-    const qrString = toDynamicQris(cfg.staticString, totalAmount);
     const merchantName = extractMerchantNameFromQris(cfg.staticString);
-
-    const insertRes = await pool.query(
-      `INSERT INTO qris_payment_intents (
-         shift_id, cashier_id, base_amount, unique_code, total_amount, qr_string, status, expires_at
-       )
-       VALUES ($1, $2, $3, $4, $5, $6, 'PENDING', NOW() + INTERVAL '10 minutes')
-       RETURNING *`,
-      [shiftId, userId, baseAmount, uniqueCode, totalAmount, qrString]
-    );
 
     const row = insertRes.rows[0];
     res.status(201).json({

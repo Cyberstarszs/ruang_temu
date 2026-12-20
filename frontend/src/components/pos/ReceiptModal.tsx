@@ -238,7 +238,7 @@ export function ReceiptModal({
   };
 
   useEffect(() => {
-    if (!autoPrintOnCheckout || checkerOnly || autoPrintedRef.current || !settingsLoaded) return;
+    if (!autoPrintOnCheckout || checkerOnly || orderData.isOffline || autoPrintedRef.current || !settingsLoaded) return;
     if (storeSettings?.auto_print_receipt === false) return;
     autoPrintedRef.current = true;
 
@@ -252,11 +252,23 @@ export function ReceiptModal({
     }
 
     if (cashierConnMode === 'RAWBT') {
-      sendToRawBt(
-        buildCustomerReceiptEscPos(orderData, { ...storeSettings, paper_size: activePaperSize }, {
-          openCashDrawer: shouldKickDrawerOnPrint,
-        })
+      const escPos = buildCustomerReceiptEscPos(
+        orderData,
+        { ...storeSettings, paper_size: activePaperSize },
+        { openCashDrawer: shouldKickDrawerOnPrint },
       );
+      if (currentTcpTarget) {
+        void printEscPosViaApkTcp(currentTcpTarget.ip, currentTcpTarget.port, escPos).then((result) => {
+          if (!result.success) {
+            setPrintFeedback({
+              text: result.error || `Gagal mencetak ke printer WiFi ${currentTcpTarget.ip}:${currentTcpTarget.port}.`,
+              isError: true,
+            });
+          }
+        });
+      } else {
+        sendToRawBt(escPos);
+      }
       return;
     }
 
@@ -274,6 +286,7 @@ export function ReceiptModal({
     cashierConnMode,
     activePaperSize,
     shouldKickDrawerOnPrint,
+    currentTcpTarget,
     orderData,
   ]);
 
@@ -737,13 +750,13 @@ export function ReceiptModal({
               }}
             >
               <Icon name="printer" size={16} />
-              {sendingWifi ? 'Mengirim...' : 'Cetak WiFi (VSC)'}
+              {sendingWifi ? 'Mengirim...' : 'Cetak WiFi (ESC/POS)'}
             </button>
           )}
           <button
             type="button"
             onClick={handleRawBtPrint}
-            title="Kirim ESC/POS 80mm langsung ke VSC TM-80UW via RawBT (Bluetooth / WiFi)"
+            title="Kirim ESC/POS 80mm ke printer 80-VIII-UELW via RawBT (Bluetooth / WiFi)"
             style={{
               backgroundColor: '#edf3ee',
               color: '#2d4334',

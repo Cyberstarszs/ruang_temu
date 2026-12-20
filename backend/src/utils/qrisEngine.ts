@@ -5,7 +5,7 @@
  */
 
 export const DEFAULT_QRIS_STATIC =
-  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C';
+  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
 
 export interface TlvTag {
   tag: string;
@@ -28,18 +28,68 @@ export function crc16(str: string): string {
 }
 
 export function parseTLV(str: string): TlvTag[] {
+  if (typeof str !== 'string') throw new Error('Payload QRIS harus berupa teks.');
   const tags: TlvTag[] = [];
   let i = 0;
   while (i < str.length) {
-    if (i + 4 > str.length) break;
+    if (i + 4 > str.length) throw new Error('Payload QRIS terpotong.');
     const tag = str.substring(i, i + 2);
-    const len = parseInt(str.substring(i + 2, i + 4), 10);
-    if (isNaN(len) || len < 0) break;
+    const lenText = str.substring(i + 2, i + 4);
+    const len = Number(lenText);
+    if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lenText)) throw new Error('Format TLV QRIS tidak valid.');
+    if (i + 4 + len > str.length) throw new Error(`Panjang nilai Tag ${tag} QRIS tidak valid.`);
     const val = str.substring(i + 4, i + 4 + len);
     tags.push({ tag, val });
     i += 4 + len;
   }
   return tags;
+}
+
+/** Read the NMID stored in merchant account information template 51 / subtag 02. */
+export function extractQrisNmid(staticQris: string): string {
+  try {
+    const accountInfo = parseTLV(parseTLV((staticQris || '').trim()).find((tag) => tag.tag === '51')?.val || '');
+    return accountInfo.find((tag) => tag.tag === '02')?.val || '';
+  } catch {
+    return '';
+  }
+}
+
+/** Detect the sample DANA merchant account copied from Jashub, even after NMID edits. */
+export function isJashubTestQris(staticQris: string): boolean {
+  try {
+    const account = parseTLV((staticQris || '').trim()).find((tag) => tag.tag === '26');
+    const sampleAccount = parseTLV(DEFAULT_QRIS_STATIC).find((tag) => tag.tag === '26');
+    return Boolean(account && sampleAccount && account.val === sampleAccount.val);
+  } catch {
+    return false;
+  }
+}
+
+/** Replace only the QRIS NMID and rebuild the outer template length and CRC. */
+export function withQrisNmid(staticQris: string, nmid: string): string {
+  const cleanStatic = (staticQris || '').trim();
+  const cleanNmid = (nmid || '').trim().toUpperCase();
+  if (!/^[A-Z0-9]{15}$/.test(cleanNmid)) {
+    throw new Error('NMID harus terdiri dari 15 karakter huruf atau angka.');
+  }
+  toDynamicQris(cleanStatic, 1000);
+  const tags = parseTLV(cleanStatic);
+  const account = tags.find((tag) => tag.tag === '51');
+  if (!account) throw new Error('Template merchant QRIS Tag 51 tidak ditemukan.');
+  const nested = parseTLV(account.val);
+  const merchantId = nested.find((tag) => tag.tag === '02');
+  if (!merchantId) throw new Error('NMID tidak ditemukan pada Tag 51 / subtag 02.');
+  merchantId.val = cleanNmid;
+  account.val = nested.map(({ tag, val }) => tag + String(val.length).padStart(2, '0') + val).join('');
+
+  let raw = '';
+  for (const tag of tags) {
+    if (tag.tag === '63') continue;
+    raw += tag.tag + String(tag.val.length).padStart(2, '0') + tag.val;
+  }
+  raw += '6304';
+  return raw + crc16(raw);
 }
 
 export function toDynamicQris(staticQris: string, amount: number): string {
@@ -52,6 +102,39 @@ export function toDynamicQris(staticQris: string, amount: number): string {
   if (!tags || tags.length === 0) {
     throw new Error('Gagal mem-parsing payload QRIS EMVCo.');
   }
+  const crcTag = tags[tags.length - 1];
+  if (crcTag.tag !== '63' || !/^[A-Fa-f0-9]{4}$/.test(crcTag.val)) {
+    throw new Error('Payload QRIS harus diakhiri CRC Tag 63 yang valid.');
+  }
+  if (crc16(cleanStatic.slice(0, -4)) !== crcTag.val.toUpperCase()) {
+    throw new Error('CRC QRIS tidak cocok; periksa kembali payload statis.');
+  }
+
+  const tag00 = tags.find((tag) => tag.tag === '00');
+  const tag01 = tags.find((tag) => tag.tag === '01');
+  const tag53 = tags.find((tag) => tag.tag === '53');
+  const tag58 = tags.find((tag) => tag.tag === '58');
+  const tag59 = tags.find((tag) => tag.tag === '59');
+  const merchantTemplate = tags.find((tag) => tag.tag === '51');
+  const merchantFields = parseTLV(merchantTemplate?.val || '');
+  const nmid = merchantFields.find((tag) => tag.tag === '02')?.val || '';
+  if (tag00?.val !== '01' || !tag01 || !['11', '12'].includes(tag01.val)) {
+    throw new Error('Header QRIS EMVCo tidak valid.');
+  }
+  if (
+    merchantFields.find((tag) => tag.tag === '00')?.val !== 'ID.CO.QRIS.WWW' ||
+    !/^[A-Z0-9]{15}$/.test(nmid)
+  ) {
+    throw new Error('Tag QRIS merchant atau NMID tidak valid.');
+  }
+  if (tag53?.val !== '360' || tag58?.val !== 'ID' || !tag59?.val?.trim()) {
+    throw new Error('Mata uang, negara, atau nama merchant QRIS tidak valid.');
+  }
+
+  const roundedAmount = Math.round(Number(amount));
+  if (!Number.isSafeInteger(roundedAmount) || roundedAmount <= 0) {
+    throw new Error('Nominal QRIS tidak valid.');
+  }
 
   // 1. Tag 01 (Point of Initiation Method): '11' (Statis) -> '12' (Dinamis)
   const t01 = tags.find((t) => t.tag === '01');
@@ -62,7 +145,7 @@ export function toDynamicQris(staticQris: string, amount: number): string {
   }
 
   // 2. Tag 54 (Transaction Amount)
-  const amtStr = String(Math.max(1, Math.round(Number(amount) || 0)));
+  const amtStr = String(roundedAmount);
   const t54 = tags.find((t) => t.tag === '54');
   if (t54) {
     t54.val = amtStr;
@@ -152,10 +235,9 @@ export function parseBankNotification(opts: {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  const combinedSource = `${appSource} ${rawText}`.toLowerCase();
+  const normalizedSource = appSource.toLowerCase();
   const appMatched =
-    allowedTokens.length === 0 ||
-    allowedTokens.some((token) => combinedSource.includes(token));
+    allowedTokens.length > 0 && allowedTokens.some((token) => normalizedSource.includes(token));
 
   if (!appMatched) {
     return {

@@ -770,6 +770,11 @@ export interface StoreSettings {
   referral_max_points_per_order?: number | null;
   loyalty_earn_spend_unit?: number;
   loyalty_point_value_idr?: number;
+  qris_static_string?: string;
+  qris_nmid?: string;
+  qris_allowed_apps?: string;
+  qris_use_unique_code?: boolean;
+  qris_notify_secret?: string;
   updated_at?: string;
 }
 

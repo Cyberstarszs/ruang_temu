@@ -1,5 +1,5 @@
 export const DEFAULT_QRIS_STATIC =
-  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C';
+  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
 
 interface TlvTag {
   tag: string;
@@ -25,10 +25,13 @@ function parseTLV(str: string): TlvTag[] {
   const tags: TlvTag[] = [];
   let i = 0;
   while (i < str.length) {
-    if (i + 4 > str.length) break;
+    if (i + 4 > str.length) throw new Error('Payload QRIS terpotong.');
     const tag = str.substring(i, i + 2);
-    const len = parseInt(str.substring(i + 2, i + 4), 10);
-    if (isNaN(len) || i + 4 + len > str.length) break;
+    const lenText = str.substring(i + 2, i + 4);
+    const len = Number(lenText);
+    if (!/^\d{2}$/.test(tag) || !/^\d{2}$/.test(lenText) || i + 4 + len > str.length) {
+      throw new Error('Format TLV QRIS tidak valid.');
+    }
     const value = str.substring(i + 4, i + 4 + len);
     tags.push({ tag, value });
     i += 4 + len;
@@ -52,6 +55,34 @@ export function toDynamicQris(staticQris: string, amount: number): string {
   const baseQris = cleanStatic.startsWith('000201') ? cleanStatic : DEFAULT_QRIS_STATIC;
 
   let tags = parseTLV(baseQris);
+  const crcTag = tags[tags.length - 1];
+  if (
+    crcTag?.tag !== '63' ||
+    !/^[A-Fa-f0-9]{4}$/.test(crcTag.value) ||
+    crc16(baseQris.slice(0, -4)) !== crcTag.value.toUpperCase()
+  ) {
+    throw new Error('CRC QRIS tidak cocok; periksa pengaturan QRIS.');
+  }
+  const merchantTemplate = tags.find((tag) => tag.tag === '51');
+  const merchantFields = parseTLV(merchantTemplate?.value || '');
+  const tag01 = tags.find((tag) => tag.tag === '01');
+  const nmid = merchantFields.find((tag) => tag.tag === '02')?.value || '';
+  if (
+    tags.find((tag) => tag.tag === '00')?.value !== '01' ||
+    !tag01 ||
+    !['11', '12'].includes(tag01.value) ||
+    merchantFields.find((tag) => tag.tag === '00')?.value !== 'ID.CO.QRIS.WWW' ||
+    !/^[A-Z0-9]{15}$/.test(nmid) ||
+    tags.find((tag) => tag.tag === '53')?.value !== '360' ||
+    tags.find((tag) => tag.tag === '58')?.value !== 'ID' ||
+    !tags.find((tag) => tag.tag === '59')?.value.trim()
+  ) {
+    throw new Error('Struktur QRIS merchant/NMID tidak valid.');
+  }
+  const roundedAmount = Math.round(Number(amount));
+  if (!Number.isSafeInteger(roundedAmount) || roundedAmount <= 0) {
+    throw new Error('Nominal QRIS tidak valid.');
+  }
   tags = tags.filter((t) => t.tag !== '63');
 
   let t01 = tags.find((t) => t.tag === '01');
@@ -61,7 +92,7 @@ export function toDynamicQris(staticQris: string, amount: number): string {
     tags.splice(1, 0, { tag: '01', value: '12' });
   }
 
-  const amtStr = Math.round(Number(amount)).toString();
+  const amtStr = roundedAmount.toString();
   const idx54 = tags.findIndex((t) => t.tag === '54');
   if (idx54 !== -1) {
     tags[idx54].value = amtStr;
@@ -117,8 +148,8 @@ export function parseLocalBankNotification(opts: {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  const combinedSource = `${appSource} ${rawText}`.toLowerCase();
-  const appMatched = allowedTokens.length === 0 || allowedTokens.some((tok) => combinedSource.includes(tok));
+  const normalizedSource = appSource.toLowerCase();
+  const appMatched = allowedTokens.length > 0 && allowedTokens.some((tok) => normalizedSource.includes(tok));
   if (!appMatched) {
     return { ignored: true, amount: null, reason: 'Bukan aplikasi bank/merchant mitra.' };
   }
