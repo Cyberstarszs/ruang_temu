@@ -26,6 +26,7 @@ import {
   TrendingUp,
   UserCheck,
   Music2,
+  MessageCircle,
 } from 'lucide-react';
 
 import { AdminDashboardView } from './AdminDashboardView';
@@ -40,6 +41,7 @@ import { AdminPromosView } from './AdminPromosView';
 import { AdminUsersView } from './AdminUsersView';
 import { AdminAuditView } from './AdminAuditView';
 import { AdminSettingsView } from './AdminSettingsView';
+import { AdminWhatsAppView } from './AdminWhatsAppView';
 
 interface AdminLayoutProps {
   onSwitchToPos?: () => void;
@@ -59,7 +61,8 @@ export type AdminTab =
   | 'promos'
   | 'users'
   | 'audit'
-  | 'settings';
+  | 'settings'
+  | 'whatsapp';
 
 interface NavItem {
   id: AdminTab;
@@ -81,6 +84,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'users', label: 'Karyawan', icon: Users },
   { id: 'audit', label: 'Audit', icon: ShieldAlert },
   { id: 'settings', label: 'Pengaturan', icon: Settings },
+  { id: 'whatsapp', label: 'Bot WhatsApp', icon: MessageCircle },
 ];
 
 const TAB_SLUG_MAP: Record<AdminTab, string> = {
@@ -97,6 +101,7 @@ const TAB_SLUG_MAP: Record<AdminTab, string> = {
   users: 'karyawan',
   audit: 'audit',
   settings: 'pengaturan',
+  whatsapp: 'bot-whatsapp',
 };
 
 const SLUG_TAB_MAP: Record<string, AdminTab> = {
@@ -128,6 +133,8 @@ const SLUG_TAB_MAP: Record<string, AdminTab> = {
   audit: 'audit',
   pengaturan: 'settings',
   settings: 'settings',
+  'bot-whatsapp': 'whatsapp',
+  whatsapp: 'whatsapp',
 };
 
 export function AdminLayout({ children }: AdminLayoutProps) {
@@ -143,6 +150,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
 
   const currentSlug = pathname ? pathname.replace(/^\//, '').toLowerCase().split('/')[0] : '';
   const activeTab: AdminTab = SLUG_TAB_MAP[currentSlug] || 'dashboard';
+  const visibleNavItems = NAV_ITEMS.filter((item) => item.id !== 'whatsapp' || user?.role === 'OWNER');
 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -219,6 +227,8 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         return <AdminAuditView />;
       case 'settings':
         return <AdminSettingsView />;
+      case 'whatsapp':
+        return user?.role === 'OWNER' ? <AdminWhatsAppView /> : <AdminDashboardView onNavigateTab={(tab) => handleSelectTab(tab as AdminTab)} />;
       default:
         return <AdminDashboardView onNavigateTab={(tab) => handleSelectTab(tab as AdminTab)} />;
     }
@@ -361,7 +371,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
             gap: '3px',
           }}
         >
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             const slug = TAB_SLUG_MAP[item.id] || item.id;
@@ -862,7 +872,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
                   gap: '4px',
                 }}
               >
-                {NAV_ITEMS.map((item) => {
+                {visibleNavItems.map((item) => {
                   const Icon = item.icon;
                   const isActive = activeTab === item.id;
                   const slug = TAB_SLUG_MAP[item.id] || item.id;
