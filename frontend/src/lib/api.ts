@@ -274,6 +274,10 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    deleteCategory: (id: string) =>
+      request<{ success: boolean; message: string }>(`/products/categories/${id}`, {
+        method: 'DELETE',
+      }),
     toggleSoldOut: (id: string, isForceSoldOut: boolean) =>
       request<{ success: boolean; data: any; message: string }>(`/products/${id}/toggle-soldout`, {
         method: 'PATCH',

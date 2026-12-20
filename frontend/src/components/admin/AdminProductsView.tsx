@@ -126,7 +126,7 @@ export function AdminProductsView() {
   const [confirmDeleteVariantId, setConfirmDeleteVariantId] = useState<string | null>(null);
 
   // Add / Edit Product Modal
-  const [categoryItems, setCategoryItems] = useState<Array<{ name: string; default_print_target?: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' }>>([]);
+  const [categoryItems, setCategoryItems] = useState<Array<{ id?: string; name: string; default_print_target?: 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' }>>([]);
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [formSku, setFormSku] = useState('');
@@ -135,6 +135,7 @@ export function AdminProductsView() {
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
   const [isSavingCategory, setIsSavingCategory] = useState(false);
+  const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(null);
   const [formPrice, setFormPrice] = useState('');
   const [formPrintTarget, setFormPrintTarget] = useState<'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE'>('BAR_PRINTER');
   const [formIsFavorite, setFormIsFavorite] = useState(false);
@@ -585,6 +586,35 @@ export function AdminProductsView() {
       setModalError(err.message || 'Gagal menyimpan kategori baru.');
     } finally {
       setIsSavingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async () => {
+    const category = categoryItems.find((item) => item.name === formCategory);
+    if (!category?.id) {
+      setModalError('Kategori ini tidak tersimpan sebagai kategori terkelola.');
+      return;
+    }
+    if (!window.confirm(`Hapus kategori "${category.name}"? Kategori hanya dapat dihapus jika belum dipakai menu.`)) {
+      return;
+    }
+
+    setDeletingCategoryId(category.id);
+    setModalError('');
+    try {
+      const res = await api.products.deleteCategory(category.id);
+      if (res.success) {
+        const remaining = categoryItems.filter((item) => item.id !== category.id);
+        setCategoryItems(remaining);
+        setFormCategory(remaining[0]?.name || '');
+        setFormPrintTarget(remaining[0] ? getAutoStation(remaining[0].name) : 'BAR_PRINTER');
+        if (selectedCategory === category.name) setSelectedCategory('ALL');
+        window.alert(res.message || 'Kategori berhasil dihapus.');
+      }
+    } catch (err: any) {
+      setModalError(err.message || 'Gagal menghapus kategori.');
+    } finally {
+      setDeletingCategoryId(null);
     }
   };
 
@@ -3081,6 +3111,30 @@ export function AdminProductsView() {
                       >
                         <Plus size={14} />
                       </button>
+                      {categoryItems.some((item) => item.name === formCategory && item.id) && (
+                        <button
+                          type="button"
+                          disabled={deletingCategoryId !== null}
+                          onClick={handleDeleteCategory}
+                          title="Hapus kategori terpilih"
+                          aria-label={`Hapus kategori ${formCategory}`}
+                          style={{
+                            width: '34px',
+                            height: '34px',
+                            flexShrink: 0,
+                            borderRadius: '6px',
+                            border: '1px solid #fecaca',
+                            background: '#fff7f7',
+                            color: '#b91c1c',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            cursor: deletingCategoryId ? 'wait' : 'pointer',
+                          }}
+                        >
+                          {deletingCategoryId ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

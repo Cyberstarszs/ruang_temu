@@ -4,6 +4,7 @@ import {
   getProducts,
   getCategories,
   createCategory,
+  deleteCategory,
   toggleSoldOut,
   createProduct,
   updateProduct,
@@ -23,6 +24,7 @@ const router = Router();
 router.get('/', optionalAuth, getProducts);
 router.get('/categories', getCategories);
 router.post('/categories', requireAuth, requireRoles('OWNER'), createCategory);
+router.delete('/categories/:id', requireAuth, requireRoles('OWNER'), deleteCategory);
 
 // Owner / Cashier toggle
 router.patch('/:id/toggle-soldout', requireAuth, requireRoles('OWNER', 'CASHIER'), toggleSoldOut);

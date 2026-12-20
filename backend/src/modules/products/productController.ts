@@ -78,6 +78,40 @@ export async function createCategory(req: Request, res: Response, next: NextFunc
   }
 }
 
+export async function deleteCategory(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { id } = req.params;
+    const categoryRes = await pool.query(
+      `SELECT id, name FROM product_categories WHERE id = $1`,
+      [id]
+    );
+    if (categoryRes.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'Kategori tidak ditemukan.' });
+      return;
+    }
+
+    const category = categoryRes.rows[0];
+    const productsRes = await pool.query(
+      `SELECT COUNT(*)::int AS total FROM products WHERE LOWER(TRIM(category)) = LOWER($1)`,
+      [category.name]
+    );
+    const productCount = Number(productsRes.rows[0]?.total || 0);
+    if (productCount > 0) {
+      res.status(409).json({
+        success: false,
+        message: `Kategori "${category.name}" masih dipakai ${productCount} menu. Pindahkan menu tersebut ke kategori lain terlebih dahulu.`,
+      });
+      return;
+    }
+
+    await pool.query(`DELETE FROM product_categories WHERE id = $1`, [id]);
+    res.json({ success: true, message: `Kategori "${category.name}" berhasil dihapus.` });
+    emitToClients('catalog:products_changed', null);
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getProducts(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const includeInactive = req.query.includeInactive === 'true' && req.user?.role === 'OWNER';
