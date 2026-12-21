@@ -494,6 +494,7 @@ class MainActivity : AppCompatActivity() {
             registerReceiver(localBankNotifReceiver, filter)
         }
 
+        syncPrintAgentService()
         loadConfiguredApp()
     }
 
@@ -505,6 +506,15 @@ class MainActivity : AppCompatActivity() {
             (loadedApiOrigin.isNotEmpty() && loadedApiOrigin != targetApi)
         ) {
             loadConfiguredApp()
+        }
+        syncPrintAgentService()
+    }
+
+    private fun syncPrintAgentService() {
+        if (GatewayConfig.isPrintAgentEnabled(this) && GatewayConfig.getPrintAgentToken(this).isNotEmpty()) {
+            PrintAgentService.start(this)
+        } else {
+            PrintAgentService.stop(this)
         }
     }
 

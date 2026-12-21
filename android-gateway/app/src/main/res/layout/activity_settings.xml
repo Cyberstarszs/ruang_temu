@@ -80,6 +80,53 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
+            android:text="Print Agent Native (tanpa Termux)"
+            android:textColor="#374151"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="APK akan menarik antrean cetak dari VPS, mencetak ke printer lokal, lalu mengirim ACK. Jalankan hanya pada tablet yang berada di jaringan printer."
+            android:textColor="#64748B"
+            android:textSize="11sp" />
+
+        <EditText
+            android:id="@+id/inputPrintAgentToken"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@android:drawable/edit_text"
+            android:hint="Print Agent Token dari Pengaturan Owner"
+            android:inputType="textPassword"
+            android:padding="12dp"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/inputPrintAgentStation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:background="@android:drawable/edit_text"
+            android:hint="Station: ALL, BAR, KITCHEN, atau CASHIER"
+            android:inputType="textCapCharacters"
+            android:padding="12dp"
+            android:textSize="14sp" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switchPrintAgent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Aktifkan Print Agent Native di Background"
+            android:textSize="13.5sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
             android:text="Secret Key QRIS (dari Owner -> Pengaturan -> QRIS Bank)"
             android:textColor="#374151"
             android:textSize="12sp"

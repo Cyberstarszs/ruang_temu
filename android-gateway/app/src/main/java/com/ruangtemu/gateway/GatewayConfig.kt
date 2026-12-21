@@ -13,6 +13,9 @@ object GatewayConfig {
     private const val KEY_USE_OFFLINE_BUNDLE = "use_offline_bundle"
     private const val KEY_CASHIER_PRINTER_IP = "cashier_printer_ip"
     private const val KEY_CASHIER_PRINTER_PORT = "cashier_printer_port"
+    private const val KEY_PRINT_AGENT_TOKEN = "print_agent_token"
+    private const val KEY_PRINT_AGENT_STATION = "print_agent_station"
+    private const val KEY_PRINT_AGENT_ENABLED = "print_agent_enabled"
 
     const val BUNDLED_ORIGIN = "https://appassets.androidplatform.net"
     const val DEFAULT_WEB_URL = "https://ruangtemu.cc"
@@ -62,6 +65,17 @@ object GatewayConfig {
     fun getCashierPrinterPort(context: Context): Int =
         prefs(context).getInt(KEY_CASHIER_PRINTER_PORT, 9100).let { if (it in 1..65535) it else 9100 }
 
+    fun getPrintAgentToken(context: Context): String =
+        prefs(context).getString(KEY_PRINT_AGENT_TOKEN, "")?.trim() ?: ""
+
+    fun getPrintAgentStation(context: Context): String {
+        val station = prefs(context).getString(KEY_PRINT_AGENT_STATION, "ALL")?.trim()?.uppercase()
+        return if (station == "BAR" || station == "KITCHEN" || station == "CASHIER" || station == "ALL") station else "ALL"
+    }
+
+    fun isPrintAgentEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PRINT_AGENT_ENABLED, false)
+
     fun save(
         context: Context,
         webUrl: String,
@@ -70,7 +84,10 @@ object GatewayConfig {
         listenerEnabled: Boolean,
         useOfflineBundle: Boolean = true,
         cashierPrinterIp: String = "",
-        cashierPrinterPort: Int = 9100
+        cashierPrinterPort: Int = 9100,
+        printAgentToken: String = "",
+        printAgentStation: String = "ALL",
+        printAgentEnabled: Boolean = false
     ) {
         val cleanApi = apiBaseUrl.trim().trimEnd('/').removeSuffix("/api/v1").trimEnd('/')
         val cleanPort = if (cashierPrinterPort in 1..65535) cashierPrinterPort else 9100
@@ -82,6 +99,9 @@ object GatewayConfig {
             .putBoolean(KEY_USE_OFFLINE_BUNDLE, useOfflineBundle)
             .putString(KEY_CASHIER_PRINTER_IP, cashierPrinterIp.trim())
             .putInt(KEY_CASHIER_PRINTER_PORT, cleanPort)
+            .putString(KEY_PRINT_AGENT_TOKEN, printAgentToken.trim())
+            .putString(KEY_PRINT_AGENT_STATION, printAgentStation.trim().uppercase())
+            .putBoolean(KEY_PRINT_AGENT_ENABLED, printAgentEnabled)
             .apply()
     }
 

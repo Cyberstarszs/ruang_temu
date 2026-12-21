@@ -21,10 +21,13 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var inputApiUrl: EditText
     private lateinit var inputWebUrl: EditText
     private lateinit var inputSecret: EditText
+    private lateinit var inputPrintAgentToken: EditText
+    private lateinit var inputPrintAgentStation: EditText
     private lateinit var inputPrinterIp: EditText
     private lateinit var inputPrinterPort: EditText
     private lateinit var switchOfflineBundle: SwitchMaterial
     private lateinit var switchListener: SwitchMaterial
+    private lateinit var switchPrintAgent: SwitchMaterial
     private lateinit var txtBundleHint: TextView
     private lateinit var txtPermissionStatus: TextView
     private lateinit var txtTestResult: TextView
@@ -38,10 +41,13 @@ class SettingsActivity : AppCompatActivity() {
         inputApiUrl = findViewById(R.id.inputApiUrl)
         inputWebUrl = findViewById(R.id.inputWebUrl)
         inputSecret = findViewById(R.id.inputSecret)
+        inputPrintAgentToken = findViewById(R.id.inputPrintAgentToken)
+        inputPrintAgentStation = findViewById(R.id.inputPrintAgentStation)
         inputPrinterIp = findViewById(R.id.inputPrinterIp)
         inputPrinterPort = findViewById(R.id.inputPrinterPort)
         switchOfflineBundle = findViewById(R.id.switchOfflineBundle)
         switchListener = findViewById(R.id.switchListener)
+        switchPrintAgent = findViewById(R.id.switchPrintAgent)
         txtBundleHint = findViewById(R.id.txtBundleHint)
         txtPermissionStatus = findViewById(R.id.txtPermissionStatus)
         txtTestResult = findViewById(R.id.txtTestResult)
@@ -50,11 +56,14 @@ class SettingsActivity : AppCompatActivity() {
         inputApiUrl.setText(GatewayConfig.getApiBaseUrl(this))
         inputWebUrl.setText(GatewayConfig.getWebUrl(this))
         inputSecret.setText(GatewayConfig.getQrisSecret(this))
+        inputPrintAgentToken.setText(GatewayConfig.getPrintAgentToken(this))
+        inputPrintAgentStation.setText(GatewayConfig.getPrintAgentStation(this))
         inputPrinterIp.setText(GatewayConfig.getCashierPrinterIp(this))
         inputPrinterPort.setText(GatewayConfig.getCashierPrinterPort(this).toString())
         switchOfflineBundle.isChecked = if (hasBundle) GatewayConfig.isUseOfflineBundle(this) else false
         switchOfflineBundle.isEnabled = hasBundle
         switchListener.isChecked = GatewayConfig.isListenerEnabled(this)
+        switchPrintAgent.isChecked = GatewayConfig.isPrintAgentEnabled(this)
 
         txtBundleHint.text = if (hasBundle) {
             "Mode Offline Bundle aktif: Tampilan POS & Owner tertanam langsung di APK dan tetap berjalan meski VPS mati."
@@ -122,8 +131,16 @@ class SettingsActivity : AppCompatActivity() {
             listenerEnabled = switchListener.isChecked,
             useOfflineBundle = switchOfflineBundle.isChecked,
             cashierPrinterIp = inputPrinterIp.text.toString(),
-            cashierPrinterPort = portNum
+            cashierPrinterPort = portNum,
+            printAgentToken = inputPrintAgentToken.text.toString(),
+            printAgentStation = inputPrintAgentStation.text.toString(),
+            printAgentEnabled = switchPrintAgent.isChecked
         )
+        if (switchPrintAgent.isChecked && GatewayConfig.getPrintAgentToken(this).isNotEmpty()) {
+            PrintAgentService.start(this)
+        } else {
+            PrintAgentService.stop(this)
+        }
     }
 
     private fun testTcpPrinter() {
