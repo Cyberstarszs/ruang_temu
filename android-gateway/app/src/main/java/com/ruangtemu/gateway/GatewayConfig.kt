@@ -13,6 +13,8 @@ object GatewayConfig {
     private const val KEY_USE_OFFLINE_BUNDLE = "use_offline_bundle"
     private const val KEY_CASHIER_PRINTER_IP = "cashier_printer_ip"
     private const val KEY_CASHIER_PRINTER_PORT = "cashier_printer_port"
+    private const val KEY_CASHIER_BLUETOOTH_ADDRESS = "cashier_bluetooth_address"
+    private const val KEY_CASHIER_BLUETOOTH_NAME = "cashier_bluetooth_name"
     private const val KEY_PRINT_AGENT_TOKEN = "print_agent_token"
     private const val KEY_PRINT_AGENT_STATION = "print_agent_station"
     private const val KEY_PRINT_AGENT_ENABLED = "print_agent_enabled"
@@ -65,6 +67,27 @@ object GatewayConfig {
     fun getCashierPrinterPort(context: Context): Int =
         prefs(context).getInt(KEY_CASHIER_PRINTER_PORT, 9100).let { if (it in 1..65535) it else 9100 }
 
+    fun setCashierPrinterConfig(context: Context, ip: String, port: Int) {
+        val cleanPort = if (port in 1..65535) port else 9100
+        prefs(context).edit()
+            .putString(KEY_CASHIER_PRINTER_IP, ip.trim())
+            .putInt(KEY_CASHIER_PRINTER_PORT, cleanPort)
+            .apply()
+    }
+
+    fun getCashierBluetoothAddress(context: Context): String =
+        prefs(context).getString(KEY_CASHIER_BLUETOOTH_ADDRESS, "")?.trim() ?: ""
+
+    fun getCashierBluetoothName(context: Context): String =
+        prefs(context).getString(KEY_CASHIER_BLUETOOTH_NAME, "")?.trim() ?: ""
+
+    fun setCashierBluetoothConfig(context: Context, address: String, name: String) {
+        prefs(context).edit()
+            .putString(KEY_CASHIER_BLUETOOTH_ADDRESS, address.trim().uppercase())
+            .putString(KEY_CASHIER_BLUETOOTH_NAME, name.trim())
+            .apply()
+    }
+
     fun getPrintAgentToken(context: Context): String =
         prefs(context).getString(KEY_PRINT_AGENT_TOKEN, "")?.trim() ?: ""
 
@@ -75,6 +98,18 @@ object GatewayConfig {
 
     fun isPrintAgentEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_PRINT_AGENT_ENABLED, false)
+
+    fun setPrintAgentConfig(context: Context, token: String, station: String = "ALL", enabled: Boolean = true) {
+        val normalizedStation = station.trim().uppercase().let {
+            if (it == "BAR" || it == "KITCHEN" || it == "CASHIER" || it == "ALL") it else "ALL"
+        }
+        val cleanToken = token.trim()
+        prefs(context).edit()
+            .putString(KEY_PRINT_AGENT_TOKEN, cleanToken)
+            .putString(KEY_PRINT_AGENT_STATION, normalizedStation)
+            .putBoolean(KEY_PRINT_AGENT_ENABLED, enabled && cleanToken.isNotEmpty())
+            .apply()
+    }
 
     fun save(
         context: Context,

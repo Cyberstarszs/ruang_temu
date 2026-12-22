@@ -95,30 +95,55 @@ class BankNotificationListenerService : NotificationListenerService() {
         if (apiBase.isEmpty() || secret.isEmpty()) return
 
         executor.execute {
-            try {
-                val url = URL("$apiBase/api/v1/qris/notify")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                    doOutput = true
-                    setRequestProperty("Content-Type", "application/json")
-                    setRequestProperty("x-qris-secret", secret)
+            val payload = JSONObject().apply {
+                put("app", appLabel)
+                put("packageName", pkg)
+                put("title", title)
+                put("text", combinedText)
+            }.toString()
+
+            var lastError: String? = null
+            var delivered = false
+            for (attempt in 0..2) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val url = URL("$apiBase/api/v1/qris/notify")
+                    conn = (url.openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        doOutput = true
+                        useCaches = false
+                        setRequestProperty("Connection", "close")
+                        setRequestProperty("Content-Type", "application/json")
+                        setRequestProperty("x-qris-secret", secret)
+                    }
+
+                    OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
+                    val responseCode = conn.responseCode
+                    if (responseCode !in 200..299) {
+                        throw IllegalStateException("HTTP $responseCode")
+                    }
+                    Log.d("RuangTemuQris", "Notifikasi pembayaran diteruskan ke VPS: HTTP $responseCode")
+                    lastError = null
+                    delivered = true
+                    break
+                } catch (e: Exception) {
+                    lastError = e.message ?: "Koneksi gagal"
+                    if (attempt < 2) {
+                        try {
+                            Thread.sleep((attempt + 1) * 1000L)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            break
+                        }
+                    }
+                } finally {
+                    conn?.disconnect()
                 }
-
-                val payload = JSONObject().apply {
-                    put("app", appLabel)
-                    put("packageName", pkg)
-                    put("title", title)
-                    put("text", combinedText)
-                }.toString()
-
-                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
-                val responseCode = conn.responseCode
-                conn.disconnect()
-                Log.d("RuangTemuQris", "Forwarded notif from $appLabel ($pkg) -> HTTP $responseCode")
-            } catch (e: Exception) {
-                Log.w("RuangTemuQris", "Failed forwarding notif to VPS (will still work locally if same phone): ${e.message}")
+            }
+            if (!delivered && !lastError.isNullOrBlank()) {
+                Log.w("RuangTemuQris", "Gagal meneruskan notifikasi ke VPS setelah 3 percobaan: $lastError")
             }
         }
     }

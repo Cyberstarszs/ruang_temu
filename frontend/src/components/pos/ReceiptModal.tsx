@@ -7,7 +7,10 @@ import { api, isAndroidApkRuntime } from '@/lib/api';
 import {
   buildCheckerEscPos,
   buildCustomerReceiptEscPos,
+  buildOpenCashDrawerEscPos,
   getApkCashierPrinterConfig,
+  hasApkCashierBluetoothPrinter,
+  printEscPosViaApkBluetooth,
   printEscPosViaApkTcp,
   openCashDrawerViaRawBt,
   sendToRawBt,
@@ -153,9 +156,33 @@ export function ReceiptModal({
   };
 
   const currentTcpTarget = getCurrentTcpTarget();
+  const currentBluetoothPrinter = isAndroidApkRuntime() && activeTab === 'CUSTOMER' && hasApkCashierBluetoothPrinter();
 
   const handlePrint = () => {
+    if (isAndroidApkRuntime()) {
+      if (currentBluetoothPrinter) {
+        void handleBluetoothPrint();
+        return;
+      }
+      if (currentTcpTarget) {
+        void handleTcpPrint();
+      } else {
+        setPrintFeedback({
+          text: 'Printer lokal belum diatur. Isi IP dan port printer di Pengaturan APK.',
+          isError: true,
+        });
+      }
+      return;
+    }
     triggerSystemPrint();
+  };
+
+  const handleBluetoothPrint = async () => {
+    setPrintFeedback(null);
+    const result = await printEscPosViaApkBluetooth(getCurrentEscPos());
+    setPrintFeedback(result.success
+      ? { text: 'Struk berhasil dicetak melalui Bluetooth kasir.' }
+      : { text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
   };
 
   const handleRawBtPrint = () => {
@@ -228,6 +255,20 @@ export function ReceiptModal({
       }
       return;
     }
+    if (isAndroidApkRuntime() && currentBluetoothPrinter) {
+      const result = await printEscPosViaApkBluetooth(buildOpenCashDrawerEscPos());
+      setPrintFeedback(result.success
+        ? { text: 'Perintah buka laci dikirim melalui Bluetooth.' }
+        : { text: result.error || 'Gagal membuka laci melalui Bluetooth.', isError: true });
+      return;
+    }
+    if (isAndroidApkRuntime()) {
+      setPrintFeedback({
+        text: 'Printer kasir lokal belum diatur. Isi IP dan port printer di Pengaturan APK.',
+        isError: true,
+      });
+      return;
+    }
     openCashDrawerViaRawBt();
     setPrintFeedback({
       text:
@@ -257,7 +298,13 @@ export function ReceiptModal({
         { ...storeSettings, paper_size: activePaperSize },
         { openCashDrawer: shouldKickDrawerOnPrint },
       );
-      if (currentTcpTarget) {
+      if (currentBluetoothPrinter) {
+        void printEscPosViaApkBluetooth(escPos).then((result) => {
+          if (!result.success) {
+            setPrintFeedback({ text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
+          }
+        });
+      } else if (currentTcpTarget) {
         void printEscPosViaApkTcp(currentTcpTarget.ip, currentTcpTarget.port, escPos).then((result) => {
           if (!result.success) {
             setPrintFeedback({
@@ -267,7 +314,14 @@ export function ReceiptModal({
           }
         });
       } else {
-        sendToRawBt(escPos);
+        if (isAndroidApkRuntime()) {
+          setPrintFeedback({
+            text: 'Auto-cetak dilewati: printer kasir Bluetooth atau IP lokal belum diatur di Pengaturan APK.',
+            isError: true,
+          });
+        } else {
+          sendToRawBt(escPos);
+        }
       }
       return;
     }
@@ -287,6 +341,7 @@ export function ReceiptModal({
     activePaperSize,
     shouldKickDrawerOnPrint,
     currentTcpTarget,
+    currentBluetoothPrinter,
     orderData,
   ]);
 
@@ -733,10 +788,12 @@ export function ReceiptModal({
         </div>
 
         <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee', flexWrap: 'wrap', gap: '8px' }}>
-          <button type="button" onClick={handlePrint} title="Cetak lewat Browser / Driver USB Windows VSC TM-80UW">
-            <Icon name="printer" size={16} />
-            Cetak USB / Browser
-          </button>
+          {!isAndroidApkRuntime() && (
+            <button type="button" onClick={handlePrint} title="Cetak lewat Browser / Driver USB Windows VSC TM-80UW">
+              <Icon name="printer" size={16} />
+              Cetak USB / Browser
+            </button>
+          )}
           {cashierConnMode === 'WIFI_BRIDGE' && !checkerOnly && !orderData.isOffline && (
             <button
               type="button"
@@ -753,19 +810,36 @@ export function ReceiptModal({
               {sendingWifi ? 'Mengirim...' : 'Cetak WiFi (ESC/POS)'}
             </button>
           )}
-          <button
-            type="button"
-            onClick={handleRawBtPrint}
-            title="Kirim ESC/POS 80mm ke printer 80-VIII-UELW via RawBT (Bluetooth / WiFi)"
-            style={{
-              backgroundColor: '#edf3ee',
-              color: '#2d4334',
-              borderColor: '#b7c7b9',
-            }}
-          >
-            <Icon name="printer" size={16} />
-            Cetak BT / WiFi (RawBT)
-          </button>
+          {!isAndroidApkRuntime() && (
+            <button
+              type="button"
+              onClick={handleRawBtPrint}
+              title="Kirim ESC/POS 80mm ke printer 80-VIII-UELW via RawBT (Bluetooth / WiFi)"
+              style={{
+                backgroundColor: '#edf3ee',
+                color: '#2d4334',
+                borderColor: '#b7c7b9',
+              }}
+            >
+              <Icon name="printer" size={16} />
+              Cetak BT / WiFi (RawBT)
+            </button>
+          )}
+          {currentBluetoothPrinter && (
+            <button
+              type="button"
+              onClick={handleBluetoothPrint}
+              title="Cetak langsung melalui Bluetooth printer kasir"
+              style={{
+                backgroundColor: '#edf3ee',
+                color: '#2d4334',
+                borderColor: '#b7c7b9',
+              }}
+            >
+              <Icon name="printer" size={16} />
+              Cetak Bluetooth Kasir
+            </button>
+          )}
           {currentTcpTarget && (
             <button
               type="button"
@@ -781,6 +855,11 @@ export function ReceiptModal({
               <Icon name="printer" size={16} />
               {isPrintingTcp ? 'Mencetak...' : 'Cetak WiFi / LAN'}
             </button>
+          )}
+          {isAndroidApkRuntime() && !currentTcpTarget && !currentBluetoothPrinter && (
+            <span style={{ color: '#92400e', fontSize: '11px', alignSelf: 'center' }}>
+              Atur IP printer di Pengaturan APK untuk mencetak langsung.
+            </span>
           )}
           {!checkerOnly && (
             <button

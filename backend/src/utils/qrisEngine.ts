@@ -209,6 +209,22 @@ const OUTGOING_KEYWORDS = [
   'debited',
 ];
 
+const INCOMING_KEYWORDS = [
+  'menerima',
+  'diterima',
+  'uang masuk',
+  'transaksi masuk',
+  'transfer masuk',
+  'saldo bertambah',
+  'pembayaran berhasil',
+  'pembayaran diterima',
+  'payment received',
+  'incoming',
+  'received',
+  'credit',
+  'qris',
+];
+
 const PROMO_KEYWORDS = [
   'cashback',
   'voucher',
@@ -271,6 +287,8 @@ export function parseBankNotification(opts: {
     };
   }
 
+  const hasIncomingIndicator = INCOMING_KEYWORDS.some((kw) => lowerRaw.includes(kw));
+
   let amount: number | null = null;
   if (explicitAmount !== undefined && explicitAmount !== null && explicitAmount !== '') {
     const cleanedExplicit = String(explicitAmount).replace(/[.,]00$/, '').replace(/[^\d]/g, '');
@@ -278,6 +296,15 @@ export function parseBankNotification(opts: {
     if (!isNaN(parsedAmt) && parsedAmt > 0) {
       amount = parsedAmt;
     }
+  }
+
+  if (!amount && !hasIncomingIndicator) {
+    return {
+      ignored: true,
+      appMatched: true,
+      amount: null,
+      reason: 'Nominal tidak disertai indikator pembayaran masuk.',
+    };
   }
 
   if (!amount) {

@@ -10,6 +10,12 @@ import { Icon } from '@/components/common/Icons';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { rupiah, formatTime } from '@/lib/utils';
 
+function getCashierInitials(name?: string | null): string {
+  const value = String(name || 'Kasir').trim();
+  const parts = value.split(/\s+/).filter(Boolean);
+  return (parts.length > 1 ? `${parts[0][0]}${parts[parts.length - 1][0]}` : value.slice(0, 2)).toUpperCase();
+}
+
 interface PosHeaderProps {
   onOpenHistory: () => void;
   onOpenPrinter: () => void;
@@ -129,10 +135,9 @@ export function PosHeader({
             }}
           >
             <div style={{ position: 'relative', width: '24px', height: '24px', flexShrink: 0 }}>
-              <img
-                className="shift-photo"
-                src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&h=160&q=80"
-                alt={user?.name || 'Kasir'}
+              <span
+                className="shift-photo pos-cashier-initials"
+                aria-label={user?.name || 'Kasir'}
                 style={{
                   width: '24px',
                   height: '24px',
@@ -140,7 +145,9 @@ export function PosHeader({
                   border: '1.5px solid #d4a373',
                   display: 'block',
                 }}
-              />
+              >
+                {getCashierInitials(user?.name)}
+              </span>
               {hasActiveShift && (
                 <span
                   style={{
@@ -201,9 +208,9 @@ export function PosHeader({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                  <img
-                    src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=160&h=160&q=80"
-                    alt={user?.name || 'Kasir'}
+                  <span
+                    className="pos-cashier-initials"
+                    aria-label={user?.name || 'Kasir'}
                     style={{
                       width: '40px',
                       height: '40px',
@@ -212,7 +219,9 @@ export function PosHeader({
                       objectFit: 'cover',
                       flexShrink: 0,
                     }}
-                  />
+                  >
+                    {getCashierInitials(user?.name)}
+                  </span>
                   <div style={{ minWidth: 0 }}>
                     <b
                       style={{

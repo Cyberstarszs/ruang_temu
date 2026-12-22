@@ -1,7 +1,7 @@
 import net from 'net';
 import os from 'os';
 
-const API_URL = (process.env.API_URL || 'https://rtapi.putraadityamotor.id').replace(/\/+$/, '');
+const API_URL = (process.env.API_URL || 'https://ruangtemu.cc').replace(/\/+$/, '');
 const AGENT_TOKEN = (process.env.AGENT_TOKEN || '').trim();
 const STATION = ['ALL', 'BAR', 'KITCHEN'].includes((process.env.STATION || 'ALL').toUpperCase())
   ? (process.env.STATION || 'ALL').toUpperCase()
@@ -12,7 +12,7 @@ const TCP_TIMEOUT_MS = 3500;
 
 if (!AGENT_TOKEN) {
   console.error('[PrintAgent] ERROR: AGENT_TOKEN wajib diisi!');
-  console.error('Contoh: API_URL=https://rtapi.putraadityamotor.id AGENT_TOKEN=xxxx node agent.mjs');
+  console.error('Contoh: API_URL=https://ruangtemu.cc AGENT_TOKEN=xxxx node agent.mjs');
   process.exit(1);
 }
 
@@ -21,18 +21,19 @@ function sendRawTcp(ip, port, buffer) {
     const client = new net.Socket();
     let settled = false;
 
-    const finish = (ok, errMsg = '') => {
+    const finish = (ok, errMsg = '', destroy = true) => {
       if (settled) return;
       settled = true;
-      client.destroy();
+      if (destroy) client.destroy();
       resolve({ ok, errMsg });
     };
 
     client.setTimeout(TCP_TIMEOUT_MS);
     client.connect(port, ip, () => {
-      client.write(buffer, () => {
+      client.write(buffer, (error) => {
+        if (error) return finish(false, error.message);
         client.end();
-        finish(true);
+        finish(true, '', false);
       });
     });
 
@@ -47,26 +48,34 @@ function sendRawTcp(ip, port, buffer) {
 }
 
 async function sendAck(jobId, success, errorMessage, isTest) {
-  try {
-    await fetch(`${API_URL}/api/v1/print/agent/ack`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Agent-Token': AGENT_TOKEN,
-        'X-Agent-Name': AGENT_NAME,
-      },
-      body: JSON.stringify({
-        jobId,
-        success,
-        errorMessage: errorMessage || undefined,
-        isTest: Boolean(isTest),
-        station: STATION,
-        agentName: AGENT_NAME,
-      }),
-      signal: AbortSignal.timeout(8000),
-    });
-  } catch (err) {
-    console.error(`[PrintAgent] Gagal kirim ACK untuk ${jobId}:`, err?.message || err);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(`${API_URL}/api/v1/print/agent/ack`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Agent-Token': AGENT_TOKEN,
+          'X-Agent-Name': AGENT_NAME,
+        },
+        body: JSON.stringify({
+          jobId,
+          success,
+          errorMessage: errorMessage || undefined,
+          isTest: Boolean(isTest),
+          station: STATION,
+          agentName: AGENT_NAME,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return;
+    } catch (err) {
+      if (attempt === 2) {
+        console.error(`[PrintAgent] Gagal kirim ACK untuk ${jobId} setelah 3 percobaan:`, err?.message || err);
+      } else {
+        await sleep((attempt + 1) * 1000);
+      }
+    }
   }
 }
 

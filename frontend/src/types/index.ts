@@ -522,7 +522,7 @@ export interface HeldOrderPrintResult {
   message: string;
   data?: {
     heldOrder: HeldOrder | null;
-    mode: 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY' | string;
+    mode: 'RELAY_AGENT' | 'DIRECT_TCP' | 'CASHIER_ONLY' | string;
     barCount: number;
     kitchenCount: number;
     isAddition: boolean;
@@ -690,7 +690,7 @@ export interface PurchaseOrder {
   items?: PurchaseOrderItem[];
 }
 
-export type PrinterDispatchMode = 'RELAY_AGENT' | 'WEBHOOK' | 'DIRECT_TCP' | 'CASHIER_ONLY';
+export type PrinterDispatchMode = 'RELAY_AGENT' | 'DIRECT_TCP' | 'CASHIER_ONLY';
 export type CashierConnectionMode = 'RAWBT' | 'WIFI_BRIDGE' | 'USB_BROWSER';
 
 export interface PrintBridgeStatus {

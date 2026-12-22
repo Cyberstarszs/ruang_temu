@@ -16,18 +16,18 @@ interface ProductCardProps {
 
 // Fallback high-res cafe images for products without image_url to match reference catalog look
 const DEFAULT_PRODUCT_IMAGES: Record<string, string> = {
-  espresso: 'https://images.unsplash.com/photo-1510591509098-f4fdc6d0ff04?auto=format&fit=crop&w=500&q=80',
-  americano: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=500&q=80',
-  cappuccino: 'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=crop&w=500&q=80',
-  latte: 'https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=crop&w=500&q=80',
-  'kopi susu': 'https://images.unsplash.com/photo-1517256064527-09c73fc73e38?auto=format&fit=crop&w=500&q=80',
-  'flat white': 'https://images.unsplash.com/photo-1577968897966-3d4325b36b61?auto=format&fit=crop&w=500&q=80',
-  mocha: 'https://images.unsplash.com/photo-1578314675249-a6910f80cc4e?auto=format&fit=crop&w=500&q=80',
-  matcha: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=500&q=80',
-  croissant: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=500&q=80',
-  fries: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=crop&w=500&q=80',
-  nasi: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=500&q=80',
-  ayam: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=500&q=80',
+  espresso: 'https://images.unsplash.com/photo-1510591509098-f4fdc6d0ff04?auto=format&fit=max&w=700&q=85',
+  americano: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=max&w=700&q=85',
+  cappuccino: 'https://images.unsplash.com/photo-1534778101976-62847782c213?auto=format&fit=max&w=700&q=85',
+  latte: 'https://images.unsplash.com/photo-1572442388796-11668a67e53d?auto=format&fit=max&w=700&q=85',
+  'kopi susu': 'https://images.unsplash.com/photo-1517256064527-09c73fc73e38?auto=format&fit=max&w=700&q=85',
+  'flat white': 'https://images.unsplash.com/photo-1577968897966-3d4325b36b61?auto=format&fit=max&w=700&q=85',
+  mocha: 'https://images.unsplash.com/photo-1578314675249-a6910f80cc4e?auto=format&fit=max&w=700&q=85',
+  matcha: 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=max&w=700&q=85',
+  croissant: 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=max&w=700&q=85',
+  fries: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?auto=format&fit=max&w=700&q=85',
+  nasi: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=max&w=700&q=85',
+  ayam: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=max&w=700&q=85',
 };
 
 function getProductImage(product: Product): string | null {
@@ -37,16 +37,16 @@ function getProductImage(product: Product): string | null {
     if (lowerName.includes(key)) return url;
   }
   if (product.category === 'Kopi') {
-    return 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=500&q=80';
+    return 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=max&w=700&q=85';
   }
   if (product.category === 'Non-Kopi') {
-    return 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=crop&w=500&q=80';
+    return 'https://images.unsplash.com/photo-1536256263959-770b48d82b0a?auto=format&fit=max&w=700&q=85';
   }
   if (product.category === 'Makanan') {
-    return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=500&q=80';
+    return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=max&w=700&q=85';
   }
   if (product.category === 'Camilan') {
-    return 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=500&q=80';
+    return 'https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=max&w=700&q=85';
   }
   return null;
 }
@@ -135,7 +135,7 @@ export function ProductCard({
             alt={product.name}
             loading="lazy"
             onError={() => setImageError(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+            className="pos-product-image w-full h-full object-contain transition-transform duration-300"
             style={{
               filter: isSoldOut ? 'grayscale(85%)' : 'none',
             }}

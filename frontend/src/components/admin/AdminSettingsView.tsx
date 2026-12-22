@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { api, resolveApiOrigin } from '@/lib/api';
-import { buildTestTicketEscPos, sendToRawBt } from '@/lib/rawbt';
+import { buildTestTicketEscPos } from '@/lib/rawbt';
 import { CashierConnectionMode, PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
 import {
   Select,
@@ -72,10 +72,29 @@ export function AdminSettingsView() {
   const [barPrinterPort, setBarPrinterPort] = useState('9100');
   const [kitchenPrinterIp, setKitchenPrinterIp] = useState('192.168.1.201');
   const [kitchenPrinterPort, setKitchenPrinterPort] = useState('9100');
-  const [printWebhookUrl, setPrintWebhookUrl] = useState('');
   const [printAgentToken, setPrintAgentToken] = useState('');
   const [bridgeStatus, setBridgeStatus] = useState<PrintBridgeStatus | null>(null);
   const [testingRemoteStation, setTestingRemoteStation] = useState<'BAR' | 'KITCHEN' | 'CASHIER' | 'DRAWER' | null>(null);
+
+  const syncNativePrintAgent = (token: string) => {
+    if (typeof window === 'undefined' || !token.trim()) return;
+    try {
+      const gateway = (window as any).AndroidGateway;
+      gateway?.configurePrintAgent?.(token.trim(), 'ALL', resolveApiOrigin() || '');
+    } catch {
+      // Browser/Desktop tidak memiliki native Print Agent.
+    }
+  };
+
+  const syncNativeCashierPrinter = (ip: string, port: number | string) => {
+    if (typeof window === 'undefined' || !ip.trim()) return;
+    try {
+      const gateway = (window as any).AndroidGateway;
+      gateway?.configureCashierPrinter?.(ip.trim(), Number(port) || 9100);
+    } catch {
+      // Browser/Desktop tidak memiliki konfigurasi printer native.
+    }
+  };
 
   // Form Fields: Absensi & GPS
   const [attendanceLat, setAttendanceLat] = useState('-7.160500');
@@ -151,16 +170,21 @@ export function AdminSettingsView() {
         setCashierConnectionMode((d.cashier_connection_mode as CashierConnectionMode) || 'RAWBT');
         setCashierPrinterIp(d.cashier_printer_ip || '192.168.1.199');
         setCashierPrinterPort(String(d.cashier_printer_port || 9100));
+        syncNativeCashierPrinter(d.cashier_printer_ip || '', d.cashier_printer_port || 9100);
         setOpenCashDrawerOnCash(d.open_cash_drawer_on_cash !== false);
         setBarPrinterName(d.bar_printer_name || 'Printer Bar Checker');
         setKitchenPrinterName(d.kitchen_printer_name || 'Printer Dapur Checker');
-        setPrinterDispatchMode((d.printer_dispatch_mode as PrinterDispatchMode) || 'RELAY_AGENT');
+        setPrinterDispatchMode(
+          d.printer_dispatch_mode === 'WEBHOOK'
+            ? 'RELAY_AGENT'
+            : ((d.printer_dispatch_mode as PrinterDispatchMode) || 'RELAY_AGENT')
+        );
         setBarPrinterIp(d.bar_printer_ip || '192.168.1.200');
         setBarPrinterPort(String(d.bar_printer_port || 9100));
         setKitchenPrinterIp(d.kitchen_printer_ip || '192.168.1.201');
         setKitchenPrinterPort(String(d.kitchen_printer_port || 9100));
-        setPrintWebhookUrl(d.print_webhook_url || '');
         setPrintAgentToken(d.print_agent_token || '');
+        syncNativePrintAgent(d.print_agent_token || '');
         api.print
           .getStatus()
           .then((ps) => {
@@ -294,7 +318,6 @@ export function AdminSettingsView() {
         bar_printer_port: Number(barPrinterPort) || 9100,
         kitchen_printer_ip: kitchenPrinterIp.trim() || '192.168.1.201',
         kitchen_printer_port: Number(kitchenPrinterPort) || 9100,
-        print_webhook_url: printWebhookUrl.trim() || null,
         attendance_lat: attendanceLat.trim() !== '' ? Number(attendanceLat) : undefined,
         attendance_lng: attendanceLng.trim() !== '' ? Number(attendanceLng) : undefined,
         attendance_radius_meters: Math.max(10, Number(attendanceRadius) || 100),
@@ -335,6 +358,10 @@ export function AdminSettingsView() {
         }
         if (res.data?.print_agent_token) {
           setPrintAgentToken(res.data.print_agent_token);
+          syncNativePrintAgent(res.data.print_agent_token);
+        }
+        if (res.data?.cashier_printer_ip) {
+          syncNativeCashierPrinter(res.data.cashier_printer_ip, res.data.cashier_printer_port || 9100);
         }
         api.print
           .getStatus()
@@ -371,19 +398,11 @@ export function AdminSettingsView() {
     );
   };
 
-  const handleRawBtTestPrint = () => {
-    const bytes = buildTestTicketEscPos(previewStation, {
-      store_name: storeName,
-      paper_size: paperSize,
-    });
-    sendToRawBt(bytes);
-  };
-
   const handleCopyToken = async () => {
     if (!printAgentToken) return;
     try {
       await navigator.clipboard.writeText(printAgentToken);
-      showToast('Token Print Bridge disalin ke clipboard.');
+      showToast('Token Agent Printer disalin ke clipboard.');
     } catch {
       showToast('Gagal menyalin otomatis, silakan salin manual.', 'error');
     }
@@ -394,7 +413,8 @@ export function AdminSettingsView() {
       const res = await api.settings.update({ regenerate_agent_token: true });
       if (res.success && res.data?.print_agent_token) {
         setPrintAgentToken(res.data.print_agent_token);
-        showToast('Token Print Bridge baru berhasil dibuat. Perbarui token di ESP32/Termux!');
+        syncNativePrintAgent(res.data.print_agent_token);
+        showToast('Token Agent Printer baru berhasil dibuat. Perbarui token di APK Native atau ESP32!');
       }
     } catch (err: any) {
       showToast(err.message || 'Gagal mereset token Print Bridge.', 'error');
@@ -405,9 +425,7 @@ export function AdminSettingsView() {
     setTestingRemoteStation(station);
     try {
       if (station === 'DRAWER' && cashierConnectionMode !== 'WIFI_BRIDGE') {
-        const { openCashDrawerViaRawBt } = await import('@/lib/rawbt');
-        openCashDrawerViaRawBt();
-        showToast('Perintah buka laci kasir RJ11 dikirim via RawBT.');
+        showToast('Aktifkan mode WiFi Bridge untuk menguji laci kasir melalui printer jaringan.', 'error');
         return;
       }
       const res = await api.print.testStation(station);
@@ -468,7 +486,7 @@ export function AdminSettingsView() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+    <div className="rt-settings-page" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -512,7 +530,7 @@ export function AdminSettingsView() {
           <h2 style={{ fontSize: '16px', fontWeight: 700, color: '#1c2826', margin: 0 }}>
             Pengaturan Kafe & Format Printer
           </h2>
-          <div style={{ fontSize: '11.5px', color: '#71717a', marginTop: '2px' }}>
+          <div className="rt-settings-subtitle" style={{ fontSize: '11.5px', color: '#71717a', marginTop: '2px' }}>
             Atur identitas outlet, format struk kasir, serta target tiket pesanan stasion Bar dan Dapur
           </div>
         </div>
@@ -567,6 +585,7 @@ export function AdminSettingsView() {
 
       {/* 2-COLUMN GRID: FORM CONFIG (LEFT) & LIVE TICKET PREVIEW (RIGHT) */}
       <div
+        className="rt-settings-layout"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
@@ -576,6 +595,7 @@ export function AdminSettingsView() {
       >
         {/* LEFT COLUMN: SETTINGS TABS & FORM */}
         <div
+          className="rt-settings-card"
           style={{
             background: '#ffffff',
             borderRadius: '12px',
@@ -586,6 +606,7 @@ export function AdminSettingsView() {
         >
           {/* Tab Switcher */}
           <div
+            className="rt-settings-tabs"
             style={{
               display: 'flex',
               borderBottom: '1px solid #e7e8e3',
@@ -596,12 +617,12 @@ export function AdminSettingsView() {
           >
             {(
               [
-                { id: 'PROFILE', label: 'Profil Kafe', icon: Store },
-                { id: 'CASHIER', label: 'Kasir & Struk', icon: Receipt },
-                { id: 'REFERRAL', label: 'Poin & Referal', icon: Gift },
-                { id: 'PRINTERS', label: 'Stasion Printer', icon: Printer },
-                { id: 'ATTENDANCE', label: 'Absensi & GPS', icon: MapPin },
-                { id: 'QRIS', label: 'QRIS Bank', icon: QrCode },
+                { id: 'PROFILE', label: 'Profil', icon: Store },
+                { id: 'CASHIER', label: 'Kasir', icon: Receipt },
+                { id: 'REFERRAL', label: 'Poin', icon: Gift },
+                { id: 'PRINTERS', label: 'Printer', icon: Printer },
+                { id: 'ATTENDANCE', label: 'Absensi', icon: MapPin },
+                { id: 'QRIS', label: 'QRIS', icon: QrCode },
               ] as const
             ).map((t) => {
               const isSelected = activeTab === t.id;
@@ -611,6 +632,7 @@ export function AdminSettingsView() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveTab(t.id)}
+                  className="rt-settings-tab"
                   style={{
                     flex: 1,
                     display: 'flex',
@@ -635,7 +657,7 @@ export function AdminSettingsView() {
           </div>
 
           {/* Form Fields by Active Tab */}
-          <form onSubmit={handleSave} style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <form className="rt-settings-form" onSubmit={handleSave} style={{ padding: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
             {/* TAB 1: PROFIL KAFE */}
             {activeTab === 'PROFILE' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -1240,8 +1262,8 @@ export function AdminSettingsView() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
                       {(
                         [
-                          { id: 'RAWBT', label: 'Android Lokal (Bluetooth/WiFi)', hint: 'Disarankan: IP WiFi DHCP printer di Setelan APK' },
-                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'ESC/POS ke IP printer melalui Print Bridge' },
+                          { id: 'RAWBT', label: 'APK Lokal (Bluetooth/TCP)', hint: 'Bluetooth kasir atau TCP printer lokal dari APK' },
+                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'VPS mengirim job melalui Agent di kafe' },
                           { id: 'USB_BROWSER', label: 'USB Windows (Browser)', hint: 'Via driver Windows 80mm' },
                         ] as const
                       ).map((cm) => {
@@ -1285,15 +1307,14 @@ export function AdminSettingsView() {
                 {/* Mode Pengiriman Checker Bar & Dapur */}
                 <div>
                   <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
-                    Arsitektur Cetak Bar & Dapur (Backend VPS)
+                      Jalur Cetak Bar & Dapur
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     {(
                       [
-                        { id: 'RELAY_AGENT', label: 'Print Bridge (ESP32 / Termux)', hint: 'Disarankan untuk VPS + Printer WiFi/BT' },
-                        { id: 'WEBHOOK', label: 'Webhook (MacroDroid)', hint: 'Kirim POST JSON ke URL eksternal' },
-                        { id: 'DIRECT_TCP', label: 'Direct TCP LAN / VPN', hint: 'VPS/Router tersambung VPN ke kafe' },
-                        { id: 'CASHIER_ONLY', label: 'Tablet Kasir Saja', hint: 'Cetak manual checker dari tablet' },
+                        { id: 'RELAY_AGENT', label: 'Agent Printer', hint: 'APK Native / ESP32 di jaringan kafe' },
+                        { id: 'DIRECT_TCP', label: 'TCP langsung', hint: 'Hanya jika VPS terhubung VPN ke kafe' },
+                        { id: 'CASHIER_ONLY', label: 'Kasir saja', hint: 'Checker bar/dapur tidak otomatis' },
                       ] as const
                     ).map((m) => {
                       const active = printerDispatchMode === m.id;
@@ -1324,7 +1345,7 @@ export function AdminSettingsView() {
                 {printerDispatchMode === 'RELAY_AGENT' && (
                   <div style={{ background: '#f4f7f4', padding: '10px 12px', borderRadius: '8px', border: '1px solid #d5e0d6' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Status & Token Print Bridge</strong>
+                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Agent Printer & Token</strong>
                       <span
                         style={{
                           padding: '2px 8px',
@@ -1396,33 +1417,11 @@ export function AdminSettingsView() {
                       </button>
                     </div>
                     <small style={{ display: 'block', fontSize: '10.5px', color: '#4b5563', marginTop: '6px' }}>
-                      Masukkan token ini ke firmware ESP32 atau env `AGENT_TOKEN` Termux. Jangan lupa klik Simpan Pengaturan jika mengubah IP printer di bawah.
+                      Salin token ini ke Print Agent Native di APK, atau gunakan pada ESP32. Pastikan IP printer dan port sudah benar.
                     </small>
                   </div>
                 )}
 
-                {/* Input Webhook URL untuk mode WEBHOOK */}
-                {printerDispatchMode === 'WEBHOOK' && (
-                  <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
-                    <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#1c2826', marginBottom: '4px' }}>
-                      URL Webhook Printer / MacroDroid
-                    </label>
-                    <input
-                      type="url"
-                      value={printWebhookUrl}
-                      onChange={(e) => setPrintWebhookUrl(e.target.value)}
-                      placeholder="https://trigger.macrodroid.com/..."
-                      style={{
-                        width: '100%',
-                        padding: '7px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #d1d5db',
-                        fontSize: '12px',
-                        outline: 'none',
-                      }}
-                    />
-                  </div>
-                )}
 
                 {/* Stasion 2: Bar Checker */}
                 <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
@@ -2066,7 +2065,7 @@ export function AdminSettingsView() {
                 <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: '11.5px', fontWeight: 700, color: '#1c2826' }}>
-                      Endpoint Webhook Listener (MacroDroid HP Kasir)
+                      Endpoint Notifikasi QRIS Android
                     </span>
                     <button
                       type="button"
@@ -2112,7 +2111,7 @@ export function AdminSettingsView() {
                         const origin = resolveApiOrigin() || (typeof window !== 'undefined' ? window.location.origin : '');
                         const url = `${origin}/api/v1/qris/notify`;
                         navigator.clipboard?.writeText(url);
-                        showToast('URL Webhook QRIS disalin.');
+                        showToast('URL notifikasi QRIS disalin.');
                       }}
                       style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #d1d5db', background: '#fff', cursor: 'pointer' }}
                       title="Salin URL"
@@ -2426,6 +2425,7 @@ export function AdminSettingsView() {
           </div>
         ) : (
         <div
+          className="rt-settings-preview"
           style={{
             background: '#ffffff',
             borderRadius: '12px',
@@ -2464,23 +2464,6 @@ export function AdminSettingsView() {
                 }}
               >
                 Uji Coba Cetak
-              </button>
-              <button
-                type="button"
-                onClick={handleRawBtTestPrint}
-                title="Tes cetak langsung via aplikasi RawBT (Tablet Android Bluetooth)"
-                style={{
-                  padding: '4px 10px',
-                  background: '#edf3ee',
-                  color: '#2d4334',
-                  border: '1px solid #b7c7b9',
-                  borderRadius: '6px',
-                  fontSize: '11px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                Tes RawBT
               </button>
             </div>
           </div>

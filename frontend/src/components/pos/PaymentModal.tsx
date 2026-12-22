@@ -233,9 +233,11 @@ export function PaymentModal({
     };
   }, [socket]);
 
-  // Listener lokal dari Android BankNotificationListenerService (jika VPS sedang offline tetapi HP ini menerima notif bank)
+  // Listener lokal dari Android BankNotificationListenerService.
+  // Ini juga menjadi fallback ketika intent sudah dibuat di VPS tetapi koneksi VPS
+  // terputus tepat saat notifikasi pembayaran diterima di HP kasir.
   useEffect(() => {
-    if (typeof window === 'undefined' || !qrisIntent || qrisIntent.status !== 'PENDING' || !qrisIntent.isLocalFallback) {
+    if (typeof window === 'undefined' || !qrisIntent || qrisIntent.status !== 'PENDING') {
       return;
     }
 
@@ -445,7 +447,7 @@ export function PaymentModal({
       }}
     >
       <div
-        className="bo-modal"
+        className="bo-modal rt-payment-modal"
         role="dialog"
         aria-modal="true"
         style={{ maxWidth: '580px', width: '92%' }}
@@ -464,9 +466,10 @@ export function PaymentModal({
           </button>
         </header>
 
-        <div style={{ flex: '1 1 auto', overflowY: 'auto', padding: '16px 18px' }}>
+        <div className="rt-payment-modal-body" style={{ flex: '1 1 auto', overflowY: 'auto', padding: '16px 18px' }}>
           {/* Total Tagihan */}
           <div
+            className="rt-payment-methods"
             style={{
               padding: '14px 16px',
               backgroundColor: '#f6f8f5',
@@ -1004,7 +1007,7 @@ export function PaymentModal({
           )}
         </div>
 
-        <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee' }}>
+        <footer className="modal-actions rt-payment-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee' }}>
           <button type="button" onClick={onClose} disabled={isSubmitting}>
             Kembali ke Kasir
           </button>

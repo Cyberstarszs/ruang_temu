@@ -8,7 +8,9 @@ import {
   buildOpenCashDrawerEscPos,
   buildTestTicketEscPos,
   getApkCashierPrinterConfig,
+  hasApkCashierBluetoothPrinter,
   openCashDrawerViaRawBt,
+  printEscPosViaApkBluetooth,
   printEscPosViaApkTcp,
   sendToRawBt,
 } from '@/lib/rawbt';
@@ -20,8 +22,7 @@ interface PrinterStatusModalProps {
 }
 
 const MODE_LABELS: Record<string, string> = {
-  RELAY_AGENT: 'Print Bridge (ESP32 / Termux)',
-  WEBHOOK: 'Webhook Eksternal (MacroDroid)',
+  RELAY_AGENT: 'Print Agent (APK Native / ESP32)',
   DIRECT_TCP: 'Direct TCP (LAN / VPN)',
   CASHIER_ONLY: 'Tablet Kasir Saja',
 };
@@ -121,6 +122,10 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
     try {
       setTestingStation(station);
       setActionMessage(null);
+      if (isAndroidApkRuntime() && station === 'CASHIER') {
+        await handleTestCashierLocal();
+        return;
+      }
       if (!isOnline) {
         if (station === 'CASHIER') {
           await handleTestCashierLocal();
@@ -128,7 +133,14 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
         }
         if (station === 'DRAWER') {
           const cashierTcp = getApkCashierPrinterConfig();
-          if (isAndroidApkRuntime() && cashierTcp) {
+          const cashierBluetooth = isAndroidApkRuntime() && hasApkCashierBluetoothPrinter();
+          if (cashierBluetooth) {
+            const r = await printEscPosViaApkBluetooth(buildOpenCashDrawerEscPos());
+            setActionMessage({
+              text: r.success ? 'Perintah buka laci RJ11 dikirim melalui Bluetooth kasir.' : r.error || 'Gagal membuka laci Bluetooth.',
+              isError: !r.success,
+            });
+          } else if (isAndroidApkRuntime() && cashierTcp) {
             const r = await printEscPosViaApkTcp(
               cashierTcp.ip,
               cashierTcp.port,
@@ -141,8 +153,15 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
               isError: !r.success,
             });
           } else {
-            openCashDrawerViaRawBt();
-            setActionMessage({ text: 'Perintah buka laci kasir RJ11 dikirim via RawBT.' });
+            if (isAndroidApkRuntime()) {
+              setActionMessage({
+                text: 'IP printer kasir belum diatur untuk membuka laci. Atur IP dan port di Pengaturan Server APK.',
+                isError: true,
+              });
+            } else {
+              openCashDrawerViaRawBt();
+              setActionMessage({ text: 'Perintah buka laci kasir RJ11 dikirim via RawBT.' });
+            }
           }
           return;
         }
@@ -159,19 +178,39 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
             isError: !r.success,
           });
         } else {
-          const ok = sendToRawBt(escPos);
-          setActionMessage({
-            text: ok
-              ? `Tes cetak ${station} dikirim via Bluetooth (RawBT).`
-              : 'RawBT belum terpasang di HP ini.',
-            isError: !ok,
-          });
+          if (isAndroidApkRuntime()) {
+            setActionMessage({
+              text: `IP printer ${station} belum diatur untuk cetak lokal. Atur IP dan port di Pengaturan Server APK.`,
+              isError: true,
+            });
+          } else {
+            const ok = sendToRawBt(escPos);
+            setActionMessage({
+              text: ok
+                ? `Tes cetak ${station} dikirim via Bluetooth (RawBT).`
+                : 'RawBT belum terpasang di HP ini.',
+              isError: !ok,
+            });
+          }
         }
         return;
       }
       if (station === 'DRAWER' && bridgeStatus?.cashierConnectionMode !== 'WIFI_BRIDGE') {
-        openCashDrawerViaRawBt();
-        setActionMessage({ text: 'Perintah buka laci kasir RJ11 dikirim via RawBT.' });
+        if (isAndroidApkRuntime() && hasApkCashierBluetoothPrinter()) {
+          const r = await printEscPosViaApkBluetooth(buildOpenCashDrawerEscPos());
+          setActionMessage({
+            text: r.success ? 'Perintah buka laci RJ11 dikirim melalui Bluetooth kasir.' : r.error || 'Gagal membuka laci Bluetooth.',
+            isError: !r.success,
+          });
+        } else if (isAndroidApkRuntime()) {
+          setActionMessage({
+            text: 'IP printer kasir belum diatur untuk membuka laci. Atur IP dan port di Pengaturan Server APK.',
+            isError: true,
+          });
+        } else {
+          openCashDrawerViaRawBt();
+          setActionMessage({ text: 'Perintah buka laci kasir RJ11 dikirim via RawBT.' });
+        }
         return;
       }
       const res = await api.print.testStation(station);
@@ -188,7 +227,16 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
     setActionMessage(null);
     const cached = getCachedSettings();
     const cashierTcp = getApkCashierPrinterConfig();
+    const cashierBluetooth = isAndroidApkRuntime() && hasApkCashierBluetoothPrinter();
     const escPos = buildTestTicketEscPos('CASHIER', cached);
+    if (cashierBluetooth) {
+      const r = await printEscPosViaApkBluetooth(escPos);
+      setActionMessage({
+        text: r.success ? 'Tes cetak berhasil dikirim melalui Bluetooth kasir.' : r.error || 'Printer Bluetooth kasir tidak terjangkau.',
+        isError: !r.success,
+      });
+      return;
+    }
     if (cashierTcp) {
       const r = await printEscPosViaApkTcp(cashierTcp.ip, cashierTcp.port, escPos);
       setActionMessage({
@@ -196,6 +244,13 @@ export function PrinterStatusModal({ onClose }: PrinterStatusModalProps) {
           ? `Tes cetak berhasil terkirim ke Printer Kasir WiFi/LAN (${cashierTcp.ip}:${cashierTcp.port}).`
           : r.error || 'Printer Kasir WiFi/LAN tidak terjangkau.',
         isError: !r.success,
+      });
+      return;
+    }
+    if (isAndroidApkRuntime()) {
+      setActionMessage({
+        text: 'IP printer kasir belum diatur. Atur IP dan port di Pengaturan Server APK.',
+        isError: true,
       });
       return;
     }

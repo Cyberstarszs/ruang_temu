@@ -33,7 +33,7 @@ Atau secara manual melalui **Android Studio**:
    - **Alamat Server VPS / Backend API:** default `https://ruangtemu.cc` (ubah hanya jika memakai server lain).
    - **Secret Key QRIS:** salin dari **Owner → Pengaturan → tab QRIS Bank**.
 4. Ketuk **Buka Izin Akses Notifikasi Android** → aktifkan **Ruang Temu Bank Listener** *(wajib untuk HP kasir penerima notifikasi bank QRIS)*.
-5. Ketuk **Tes Koneksi Server & Webhook QRIS**, lalu **Simpan & Buka Aplikasi POS**.
+5. Ketuk **Tes Koneksi Server & Notifikasi QRIS**, lalu **Simpan & Buka Aplikasi POS**.
 6. Login **1 kali saat online** di HP tersebut agar sesi & snapshot data awal (menu, harga, pengaturan toko, akun offline) tersimpan di memori perangkat.
 
 ## Print Agent Native di APK

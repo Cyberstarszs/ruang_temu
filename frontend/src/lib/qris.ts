@@ -134,6 +134,22 @@ const OUTGOING_KEYWORDS = [
   'debited',
 ];
 
+const INCOMING_KEYWORDS = [
+  'menerima',
+  'diterima',
+  'uang masuk',
+  'transaksi masuk',
+  'transfer masuk',
+  'saldo bertambah',
+  'pembayaran berhasil',
+  'pembayaran diterima',
+  'payment received',
+  'incoming',
+  'received',
+  'credit',
+  'qris',
+];
+
 const PROMO_KEYWORDS = ['cashback', 'voucher', 'promo', 'hemat', 'diskon', 'ajak teman', 'klaim'];
 
 export function parseLocalBankNotification(opts: {
@@ -166,12 +182,14 @@ export function parseLocalBankNotification(opts: {
     return { ignored: true, amount: null, reason: 'Promosi diabaikan.' };
   }
 
+  const hasIncomingIndicator = INCOMING_KEYWORDS.some((kw) => lowerRaw.includes(kw));
+
   const match =
     rawText.match(/(?:sebesar|masuk|terima|menerima|bertambah|pembayaran|total|nominal|senilai|kredit|received|incoming|credit)(?:[\s\w]*?)\s*(?:Rp\.?|IDR)\s*([\d\.,]+)/i) ||
     rawText.match(/(?:Rp\.?|IDR)\s*([\d\.,]+)/i) ||
     rawText.match(/(?:sebesar|masuk|terima|menerima|bertambah|nominal|senilai|received)\s*([\d\.,]+)/i);
 
-  if (match && match[1]) {
+  if (match && match[1] && hasIncomingIndicator) {
     let cleaned = match[1].replace(/[\.,\s]+$/, '');
     if (/\.00$/.test(cleaned) || /,00$/.test(cleaned)) {
       cleaned = cleaned.slice(0, -3);

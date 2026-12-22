@@ -1,5 +1,7 @@
 package com.ruangtemu.gateway
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -8,6 +10,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.ContextCompat
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.switchmaterial.SwitchMaterial
 import org.json.JSONObject
@@ -31,8 +35,11 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var txtBundleHint: TextView
     private lateinit var txtPermissionStatus: TextView
     private lateinit var txtTestResult: TextView
+    private lateinit var txtBluetoothPrinter: TextView
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val bluetoothPermissionRequest = 4102
+    private var bluetoothPermissionAction = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +58,7 @@ class SettingsActivity : AppCompatActivity() {
         txtBundleHint = findViewById(R.id.txtBundleHint)
         txtPermissionStatus = findViewById(R.id.txtPermissionStatus)
         txtTestResult = findViewById(R.id.txtTestResult)
+        txtBluetoothPrinter = findViewById(R.id.txtBluetoothPrinter)
 
         val hasBundle = GatewayConfig.hasBundledWebAssets(this)
         inputApiUrl.setText(GatewayConfig.getApiBaseUrl(this))
@@ -60,6 +68,7 @@ class SettingsActivity : AppCompatActivity() {
         inputPrintAgentStation.setText(GatewayConfig.getPrintAgentStation(this))
         inputPrinterIp.setText(GatewayConfig.getCashierPrinterIp(this))
         inputPrinterPort.setText(GatewayConfig.getCashierPrinterPort(this).toString())
+        refreshBluetoothPrinterLabel()
         switchOfflineBundle.isChecked = if (hasBundle) GatewayConfig.isUseOfflineBundle(this) else false
         switchOfflineBundle.isEnabled = hasBundle
         switchListener.isChecked = GatewayConfig.isListenerEnabled(this)
@@ -90,6 +99,45 @@ class SettingsActivity : AppCompatActivity() {
             startActivity(intent)
         }
 
+        findViewById<Button>(R.id.btnBatteryOptimization).setOnClickListener {
+            try {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = android.net.Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
+            } catch (_: Exception) {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            }
+        }
+
+        findViewById<Button>(R.id.btnSelectBluetoothPrinter).setOnClickListener {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) {
+                bluetoothPermissionAction = 1
+                requestPermissions(
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
+                    bluetoothPermissionRequest
+                )
+            } else {
+                showBluetoothPrinterPicker()
+            }
+        }
+
+        findViewById<Button>(R.id.btnTestBluetoothPrinter).setOnClickListener {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) {
+                bluetoothPermissionAction = 2
+                requestPermissions(
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
+                    bluetoothPermissionRequest
+                )
+            } else {
+                testBluetoothPrinter()
+            }
+        }
+
         findViewById<Button>(R.id.btnTestWebhook).setOnClickListener {
             saveCurrentFields()
             testServerAndWebhook()
@@ -110,6 +158,62 @@ class SettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshPermissionBadge()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == bluetoothPermissionRequest && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            if (bluetoothPermissionAction == 2) testBluetoothPrinter() else showBluetoothPrinterPicker()
+            bluetoothPermissionAction = 0
+        } else if (requestCode == bluetoothPermissionRequest) {
+            bluetoothPermissionAction = 0
+            Toast.makeText(this, "Izin Bluetooth diperlukan untuk memilih printer kasir.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun refreshBluetoothPrinterLabel() {
+        val name = GatewayConfig.getCashierBluetoothName(this)
+        val address = GatewayConfig.getCashierBluetoothAddress(this)
+        txtBluetoothPrinter.text = if (address.isBlank()) "Belum dipilih" else "$name ($address)"
+    }
+
+    private fun showBluetoothPrinterPicker() {
+        val devices = BluetoothPrinter.pairedDevices(this)
+        if (devices.isEmpty()) {
+            Toast.makeText(this, "Tidak ada printer Bluetooth yang sudah dipasangkan. Pasangkan printer dari Setelan Bluetooth Android terlebih dahulu.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = devices.map { "${it.first} (${it.second})" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih printer kasir")
+            .setItems(labels) { _, which ->
+                val (name, address) = devices[which]
+                GatewayConfig.setCashierBluetoothConfig(this, address, name)
+                refreshBluetoothPrinterLabel()
+                Toast.makeText(this, "Printer Bluetooth kasir dipilih.", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Batal", null)
+            .show()
+    }
+
+    private fun testBluetoothPrinter() {
+        val address = GatewayConfig.getCashierBluetoothAddress(this)
+        if (address.isBlank()) {
+            txtTestResult.text = "Pilih printer Bluetooth kasir terlebih dahulu."
+            return
+        }
+        txtTestResult.text = "Menghubungi printer Bluetooth kasir..."
+        executor.execute {
+            val escPos = "\u001B@\u001Ba\u0001RUANG TEMU POS\nTes Bluetooth Kasir\nKoneksi berhasil\n--------------------------------\n\n\n\u001DV\u0000"
+            val result = BluetoothPrinter.send(this, address, escPos.toByteArray(Charsets.US_ASCII))
+            runOnUiThread {
+                txtTestResult.text = if (result.isSuccess) {
+                    "BERHASIL: tiket tes terkirim melalui Bluetooth."
+                } else {
+                    "Gagal mencetak Bluetooth — ${result.exceptionOrNull()?.message ?: "koneksi ditolak printer"}"
+                }
+            }
+        }
     }
 
     private fun refreshPermissionBadge() {
@@ -147,7 +251,7 @@ class SettingsActivity : AppCompatActivity() {
         val ip = GatewayConfig.getCashierPrinterIp(this)
         val port = GatewayConfig.getCashierPrinterPort(this)
         if (ip.isEmpty()) {
-            txtTestResult.text = "Isi IP Printer WiFi/LAN terlebih dahulu (kosong = mode Bluetooth RawBT)."
+            txtTestResult.text = "IP kosong: gunakan printer Bluetooth yang dipilih di atas."
             return
         }
         txtTestResult.text = "Mengirim tes cetak ke $ip:$port ..."
@@ -221,7 +325,7 @@ class SettingsActivity : AppCompatActivity() {
                 conn.disconnect()
 
                 runOnUiThread {
-                    txtTestResult.text = "Health: HTTP $healthCode | Webhook QRIS: HTTP $code\n$body"
+                    txtTestResult.text = "Health: HTTP $healthCode | Notifikasi QRIS: HTTP $code\n$body"
                 }
             } catch (e: Exception) {
                 runOnUiThread {

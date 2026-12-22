@@ -181,6 +181,16 @@
             android:textColor="#4B5563"
             android:textSize="11.5sp" />
 
+        <Button
+            android:id="@+id/btnBatteryOptimization"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Izinkan Print Agent berjalan tanpa dibatasi baterai"
+            android:textColor="#4B5563"
+            android:textSize="11.5sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -189,6 +199,42 @@
             android:textColor="#374151"
             android:textSize="12sp"
             android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Printer Kasir Bluetooth (tanpa RawBT)"
+            android:textColor="#374151"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtBluetoothPrinter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="Belum dipilih"
+            android:textColor="#64748B"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btnSelectBluetoothPrinter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#57695B"
+            android:text="Pilih Printer Bluetooth Kasir"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnTestBluetoothPrinter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:backgroundTint="#475569"
+            android:text="Tes Cetak Bluetooth Kasir"
+            android:textColor="#FFFFFF" />
 
         <TextView
             android:layout_width="match_parent"
@@ -243,7 +289,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:backgroundTint="#0F766E"
-            android:text="Tes Koneksi Server &amp; Webhook QRIS"
+            android:text="Tes Koneksi Server &amp; Notifikasi QRIS"
             android:textColor="#FFFFFF" />
 
         <TextView

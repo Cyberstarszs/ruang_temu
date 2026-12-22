@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#57695B"
-        android:pathData="M24,24h60v60h-60z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M38,38h32v8h-12v24h-8v-24h-12z" />
-</vector>
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ruang_temu_logo"
+    android:gravity="fill" />

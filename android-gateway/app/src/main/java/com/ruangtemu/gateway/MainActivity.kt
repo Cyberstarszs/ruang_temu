@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.util.Base64
@@ -31,6 +32,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -44,8 +46,13 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Executors
+import org.json.JSONArray
 
 class MainActivity : AppCompatActivity() {
+
+    companion object {
+        private const val BLUETOOTH_PERMISSION_REQUEST = 4102
+    }
 
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
@@ -59,6 +66,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var pendingGeoOrigin: String? = null
     private var pendingGeoCallback: GeolocationPermissions.Callback? = null
+    private var startupNotificationPermissionInFlight = false
     private val printExecutor = Executors.newCachedThreadPool()
 
     private val runtimePermissionLauncher = registerForActivityResult(
@@ -83,6 +91,11 @@ class MainActivity : AppCompatActivity() {
             cb.invoke(pendingGeoOrigin, fineGranted, false)
             pendingGeoOrigin = null
             pendingGeoCallback = null
+        }
+
+        if (startupNotificationPermissionInFlight) {
+            startupNotificationPermissionInFlight = false
+            promptNotificationListenerAccess()
         }
     }
 
@@ -113,6 +126,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun configurePrintAgent(token: String, station: String, apiBaseUrl: String) {
+            if (apiBaseUrl.trim().isNotEmpty()) {
+                GatewayConfig.setApiBaseUrl(this@MainActivity, apiBaseUrl)
+            }
+            GatewayConfig.setPrintAgentConfig(this@MainActivity, token, station, enabled = true)
+            if (GatewayConfig.isPrintAgentEnabled(this@MainActivity)) {
+                PrintAgentService.start(this@MainActivity)
+            }
+        }
+
+        @JavascriptInterface
+        fun configureCashierPrinter(ip: String, port: Int) {
+            GatewayConfig.setCashierPrinterConfig(this@MainActivity, ip, port)
+        }
+
+        @JavascriptInterface
         fun getQrisSecret(): String = GatewayConfig.getQrisSecret(this@MainActivity)
 
         @JavascriptInterface
@@ -131,6 +160,54 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun getCashierPrinterPort(): Int = GatewayConfig.getCashierPrinterPort(this@MainActivity)
+
+        @JavascriptInterface
+        fun getCashierBluetoothPrinter(): String = JSONObject().apply {
+            put("name", GatewayConfig.getCashierBluetoothName(this@MainActivity))
+            put("address", GatewayConfig.getCashierBluetoothAddress(this@MainActivity))
+        }.toString()
+
+        @JavascriptInterface
+        fun getPairedBluetoothPrinters(): String {
+            val list = JSONArray()
+            BluetoothPrinter.pairedDevices(this@MainActivity).forEach { (name, address) ->
+                list.put(JSONObject().apply { put("name", name); put("address", address) })
+            }
+            return list.toString()
+        }
+
+        @JavascriptInterface
+        fun saveCashierBluetoothPrinter(name: String, address: String) {
+            GatewayConfig.setCashierBluetoothConfig(this@MainActivity, address, name)
+        }
+
+        @JavascriptInterface
+        fun requestBluetoothPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                requestPermissions(
+                    arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN),
+                    BLUETOOTH_PERMISSION_REQUEST
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun printBluetoothBase64(escPosBase64: String, requestId: String) {
+            val address = GatewayConfig.getCashierBluetoothAddress(this@MainActivity)
+            if (address.isBlank()) {
+                dispatchPrintResult(requestId, false, "Printer Bluetooth kasir belum dipilih di Pengaturan APK.")
+                return
+            }
+            printExecutor.execute {
+                try {
+                    val bytes = Base64.decode(escPosBase64, Base64.DEFAULT)
+                    val result = BluetoothPrinter.send(this@MainActivity, address, bytes)
+                    dispatchPrintResult(requestId, result.isSuccess, result.exceptionOrNull()?.message)
+                } catch (error: Exception) {
+                    dispatchPrintResult(requestId, false, error.message ?: "Gagal mencetak melalui Bluetooth.")
+                }
+            }
+        }
 
         @JavascriptInterface
         fun isRawBtInstalled(): Boolean {
@@ -178,6 +255,7 @@ class MainActivity : AppCompatActivity() {
                     val out = socket.getOutputStream()
                     out.write(rawBytes)
                     out.flush()
+                    socket.shutdownOutput()
                     dispatchPrintResult(requestId, true, null)
                 } catch (e: Exception) {
                     dispatchPrintResult(requestId, false, e.message ?: "Gagal menghubungi printer WiFi/LAN.")
@@ -496,6 +574,7 @@ class MainActivity : AppCompatActivity() {
 
         syncPrintAgentService()
         loadConfiguredApp()
+        requestStartupPermissions()
     }
 
     override fun onResume() {
@@ -515,6 +594,37 @@ class MainActivity : AppCompatActivity() {
             PrintAgentService.start(this)
         } else {
             PrintAgentService.stop(this)
+        }
+    }
+
+    private fun requestStartupPermissions() {
+        val prefs = getSharedPreferences("ruang_temu_gateway_prefs", MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !prefs.getBoolean("notification_permission_prompted", false)
+        ) {
+            prefs.edit().putBoolean("notification_permission_prompted", true).apply()
+            startupNotificationPermissionInFlight = true
+            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+            return
+        }
+
+        promptNotificationListenerAccess()
+    }
+
+    private fun promptNotificationListenerAccess() {
+        val prefs = getSharedPreferences("ruang_temu_gateway_prefs", MODE_PRIVATE)
+        if (!GatewayConfig.isNotificationAccessGranted(this) &&
+            !prefs.getBoolean("notification_listener_prompted", false)) {
+            prefs.edit().putBoolean("notification_listener_prompted", true).apply()
+            AlertDialog.Builder(this)
+                .setTitle("Aktifkan akses notifikasi bank")
+                .setMessage("Ruang Temu membutuhkan akses ini untuk membaca notifikasi pembayaran QRIS dan meneruskannya ke POS. Kamera dan lokasi akan diminta hanya saat fiturnya digunakan.")
+                .setPositiveButton("Buka Pengaturan") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+                .setNegativeButton("Nanti", null)
+                .show()
         }
     }
 

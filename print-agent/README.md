@@ -13,7 +13,7 @@ Script ringan tanpa dependensi tambahan (`node >= 18`) yang menghubungkan Printe
 3. Salin file `agent.mjs` ke Termux (atau buat folder `~/print-agent` lalu copy isinya).
 4. Salin `Print Agent Token` dari web Owner → **Pengaturan → Stasion Printer & Checker**, lalu jalankan:
    ```bash
-   API_URL="https://rtapi.putraadityamotor.id" \
+   API_URL="https://ruangtemu.cc" \
    AGENT_TOKEN="TEMPEL_TOKEN_DARI_PENGATURAN" \
    STATION="ALL" \
    node agent.mjs

@@ -651,40 +651,50 @@ export function dispatchSocketPrint(jobId: string, ip: string, port: number, pay
   const client = new net.Socket();
   client.setTimeout(3500);
 
-  client.connect(port, ip, () => {
-    client.write(payload, () => {
-      client.end();
-    });
-  });
+  let settled = false;
 
-  client.on('close', async () => {
-    await pool.query(
-      `UPDATE print_queue SET status = 'SENT', error_message = NULL, claimed_at = NULL, updated_at = NOW() WHERE id = $1`,
-      [jobId]
-    ).catch(() => {});
-  });
-
-  client.on('error', async (err) => {
+  const markFailed = async (errorMessage: string) => {
+    if (settled) return;
+    settled = true;
     client.destroy();
-    console.error(`[Printer Warning] Unable to reach printer at ${ip}:${port} (${err.message}). Stored in queue.`);
+    console.error(`[Printer Warning] Unable to reach printer at ${ip}:${port} (${errorMessage}). Stored in queue.`);
     await pool.query(
-      `UPDATE print_queue 
-       SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, claimed_at = NULL, updated_at = NOW() 
+      `UPDATE print_queue
+       SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, claimed_at = NULL, updated_at = NOW()
        WHERE id = $2`,
-      [err.message, jobId]
+      [errorMessage, jobId]
     ).catch(() => {});
 
     emitToClients('printer:offline', {
       jobId,
       ip,
       port,
-      errorMessage: err.message,
+      errorMessage,
+    });
+  };
+
+  client.connect(port, ip, () => {
+    client.write(payload, (error) => {
+      if (error) {
+        void markFailed(error.message);
+        return;
+      }
+      if (settled) return;
+      settled = true;
+      client.end();
+      void pool.query(
+        `UPDATE print_queue SET status = 'SENT', error_message = NULL, claimed_at = NULL, updated_at = NOW() WHERE id = $1`,
+        [jobId]
+      ).catch(() => {});
     });
   });
 
+  client.on('error', (err) => {
+    void markFailed(err.message);
+  });
+
   client.on('timeout', () => {
-    client.destroy();
-    client.emit('error', new Error('Printer connection timed out'));
+    void markFailed('Printer connection timed out');
   });
 }
 
@@ -727,8 +737,8 @@ export async function acknowledgePrintJob(payload: AgentAckPayload): Promise<voi
       waiter({
         success: Boolean(success),
         message: success
-          ? 'Print Bridge berhasil mencetak tiket uji coba ke printer!'
-          : errorMessage || 'Print Bridge gagal mencetak ke printer tujuan.',
+          ? 'Agent Printer berhasil mencetak tiket uji coba ke printer!'
+          : errorMessage || 'Agent Printer gagal mencetak ke printer tujuan.',
       });
     }
     return;
@@ -742,7 +752,7 @@ export async function acknowledgePrintJob(payload: AgentAckPayload): Promise<voi
       [jobId]
     );
   } else {
-    const errText = errorMessage || 'Gagal mencetak melalui Print Bridge.';
+    const errText = errorMessage || 'Gagal mencetak melalui Agent Printer.';
     const updated = await pool.query(
       `UPDATE print_queue
        SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, claimed_at = NULL, updated_at = NOW()
@@ -801,10 +811,10 @@ export async function dispatchJobByActiveMode(
   // RELAY_AGENT mode
   const availability = hasAgentForStation(station);
   if (!availability.anyOnline) {
-    const errMsg = `Print Bridge (ESP32 / Agent) untuk stasion ${station} sedang offline.`;
+    const errMsg = `Agent Printer (APK / ESP32) untuk stasion ${station} sedang offline. Job ditahan sampai agent terhubung.`;
     await pool.query(
       `UPDATE print_queue
-       SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, claimed_at = NULL, updated_at = NOW()
+       SET status = 'PENDING', error_message = $1, claimed_at = NULL, claimed_by = NULL, updated_at = NOW()
        WHERE id = $2`,
       [errMsg, jobId]
     );
@@ -939,7 +949,9 @@ async function tryClaimNextJob(
       SELECT id
       FROM print_queue
       WHERE status = 'PENDING'
-        AND (claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '15 seconds')
+        -- Keep the lease longer than the native/Termux ACK retry window so a
+        -- slow ACK cannot make a second agent print the same ticket.
+        AND (claimed_at IS NULL OR claimed_at < NOW() - INTERVAL '45 seconds')
         AND (
           $1 = 'ALL'
           OR ($1 = 'BAR' AND doc_type IN ('CHECKER_BAR', 'VOID_BAR'))
@@ -1077,7 +1089,7 @@ async function sendEscPosViaActiveDispatch(
   if (!availability.anyOnline) {
     return {
       success: false,
-      message: `Print Bridge (ESP32 / Agent) untuk stasion ${station} belum terhubung. Jalankan bridge lalu tunggu status Online.`,
+      message: `Agent Printer (APK / ESP32) untuk stasion ${station} belum terhubung. Aktifkan agent lalu tunggu status Online.`,
     };
   }
 
@@ -1087,7 +1099,7 @@ async function sendEscPosViaActiveDispatch(
       testAckWaiters.delete(testJobId);
       resolve({
         success: false,
-        message: `Perintah dikirim ke Print Bridge, tetapi tidak ada konfirmasi balik dalam 7 detik.`,
+        message: `Perintah dikirim ke Agent Printer, tetapi tidak ada konfirmasi balik dalam 7 detik.`,
       });
     }, 7000);
 
@@ -1140,7 +1152,7 @@ export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN' | 'CASHIER
   if (cfg.mode === 'CASHIER_ONLY') {
     return {
       success: false,
-      message: 'Mode printer saat ini CASHIER_ONLY. Pilih mode RELAY_AGENT, WEBHOOK, atau DIRECT_TCP terlebih dahulu.',
+      message: 'Mode printer saat ini CASHIER_ONLY. Pilih mode Agent Printer atau TCP langsung terlebih dahulu.',
     };
   }
 

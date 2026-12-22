@@ -7,6 +7,8 @@ import {
   buildCheckerEscPos,
   buildCustomerReceiptEscPos,
   getApkCashierPrinterConfig,
+  hasApkCashierBluetoothPrinter,
+  printEscPosViaApkBluetooth,
   printEscPosViaApkTcp,
 } from '@/lib/rawbt';
 import { useSocket } from '@/context/SocketContext';
@@ -668,14 +670,13 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             const printJobs: Promise<{ station: string; success: boolean; error?: string }>[] = [];
 
             const cashierPrinter = getApkCashierPrinterConfig();
-            if (cashierPrinter && cachedSettings?.auto_print_receipt !== false) {
-              printJobs.push(
-                printEscPosViaApkTcp(
-                  cashierPrinter.ip,
-                  cashierPrinter.port,
-                  buildCustomerReceiptEscPos(saved.receiptData, cachedSettings)
-                ).then((r) => ({ station: 'KASIR', ...r }))
-              );
+            const cashierBluetooth = hasApkCashierBluetoothPrinter();
+            if ((cashierPrinter || cashierBluetooth) && cachedSettings?.auto_print_receipt !== false) {
+              const cashierEscPos = buildCustomerReceiptEscPos(saved.receiptData, cachedSettings);
+              const cashierPrint = cashierBluetooth
+                ? printEscPosViaApkBluetooth(cashierEscPos)
+                : printEscPosViaApkTcp(cashierPrinter!.ip, cashierPrinter!.port, cashierEscPos);
+              printJobs.push(cashierPrint.then((r) => ({ station: 'KASIR', ...r })));
             }
 
             const hasBar = offlineReceipt.items.some((i) => i.printTarget === 'BAR_PRINTER');
@@ -718,7 +719,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
               const failedStations = results.filter((r) => !r.success).map((r) => r.station);
               if (failedStations.length > 0) {
                 showToast(
-                  `Printer WiFi/LAN (${failedStations.join(', ')}) belum terjangkau — gunakan tombol Bluetooth RawBT di struk.`
+                  `Printer (${failedStations.join(', ')}) belum terjangkau. Periksa koneksi printer dan pengaturan APK.`
                 );
               }
             }

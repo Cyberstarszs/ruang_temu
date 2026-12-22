@@ -99,6 +99,59 @@ export function getApkCashierPrinterConfig(): { ip: string; port: number } | nul
   }
 }
 
+export function hasApkCashierBluetoothPrinter(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const gw = (window as any).AndroidGateway;
+    if (!gw || typeof gw.getCashierBluetoothPrinter !== 'function') return false;
+    const config = JSON.parse(String(gw.getCashierBluetoothPrinter() || '{}'));
+    return Boolean(String(config.address || '').trim());
+  } catch {
+    return false;
+  }
+}
+
+export function printEscPosViaApkBluetooth(rawEscPosString: string): Promise<{ success: boolean; error?: string }> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve({ success: false, error: 'Bluetooth hanya tersedia di aplikasi Android APK.' });
+      return;
+    }
+    const gw = (window as any).AndroidGateway;
+    if (!gw || typeof gw.printBluetoothBase64 !== 'function') {
+      resolve({ success: false, error: 'Dukungan Bluetooth native belum tersedia di APK ini.' });
+      return;
+    }
+    const requestId = `bt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const base64 = toBase64Bytes(rawEscPosString);
+    let done = false;
+    const cleanup = () => window.removeEventListener('ruang-temu:apk-print-result', handleResult);
+    const timer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      cleanup();
+      resolve({ success: false, error: 'Timeout menghubungi printer Bluetooth kasir.' });
+    }, 9000);
+    const handleResult = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail || detail.requestId !== requestId || done) return;
+      done = true;
+      clearTimeout(timer);
+      cleanup();
+      resolve({ success: Boolean(detail.success), error: detail.error || undefined });
+    };
+    window.addEventListener('ruang-temu:apk-print-result', handleResult);
+    try {
+      gw.printBluetoothBase64(base64, requestId);
+    } catch (err: any) {
+      done = true;
+      clearTimeout(timer);
+      cleanup();
+      resolve({ success: false, error: err?.message || 'Gagal memanggil Bluetooth printer APK.' });
+    }
+  });
+}
+
 export function printEscPosViaApkTcp(
   host: string,
   port: number,
