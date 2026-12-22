@@ -404,7 +404,8 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
   const client = await pool.connect();
   try {
     const userId = req.user?.id;
-    const { shiftId, blindCountedCash, notes, managerPin } = req.body;
+    const { shiftId, blindCountedCash, notes, managerPin, clientOfflineId } = req.body;
+    const cleanClientOfflineId = clientOfflineId ? String(clientOfflineId).trim() : null;
 
     if (!shiftId || blindCountedCash === undefined || Number(blindCountedCash) < 0 || isNaN(Number(blindCountedCash))) {
       res.status(400).json({ success: false, message: 'ID Sif dan jumlah uang fisik hasil hitung (minimal 0) wajib diisi.' });
@@ -417,7 +418,7 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
       `SELECT s.*, u.name as cashier_name
        FROM cashier_shifts s
        JOIN users u ON s.cashier_id = u.id
-       WHERE s.id = $1 AND s.cashier_id = $2 AND s.status = 'OPEN'
+       WHERE s.id = $1 AND s.cashier_id = $2
        FOR UPDATE OF s`,
       [shiftId, userId]
     );
@@ -429,6 +430,46 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
     }
 
     const shift = shiftRes.rows[0];
+    if (shift.status === 'CLOSED') {
+      const replayFinancials = cleanClientOfflineId && shift.client_offline_id === cleanClientOfflineId
+        ? await computeShiftFinancials(client, shift.id, shift.opening_cash)
+        : null;
+      await client.query('ROLLBACK');
+      if (replayFinancials) {
+        const counted = Number(shift.blind_counted_cash || 0);
+        const difference = Number(shift.cash_difference || 0);
+        res.json({
+          success: true,
+          message: 'Sif sudah berhasil ditutup sebelumnya. Permintaan sinkronisasi dikenali sebagai transaksi yang sama.',
+          data: {
+            shift,
+            reconciliation: {
+              openingCash: replayFinancials.openingCash,
+              cashSales: replayFinancials.cashSalesTotal,
+              cashIn: replayFinancials.totalCashIn,
+              cashOut: replayFinancials.totalCashOut,
+              systemExpected: Number(shift.system_expected_cash || replayFinancials.expectedCash),
+              openingNonCash: replayFinancials.openingNonCash,
+              nonCashSales: replayFinancials.nonCashSalesTotal,
+              nonCashIn: replayFinancials.totalNonCashIn,
+              nonCashOut: replayFinancials.totalNonCashOut,
+              expectedNonCash: replayFinancials.expectedNonCash,
+              blindCountedCash: counted,
+              difference,
+              status: difference === 0 ? 'SEIMBANG' : difference > 0 ? 'LEBIH' : 'KURANG',
+            },
+          },
+        });
+        return;
+      }
+      res.status(404).json({ success: false, message: 'Sif aktif tidak ditemukan.' });
+      return;
+    }
+    if (cleanClientOfflineId && shift.client_offline_id && shift.client_offline_id !== cleanClientOfflineId) {
+      await client.query('ROLLBACK');
+      res.status(409).json({ success: false, message: 'Sif ini sudah diproses dengan kunci tutup yang berbeda.' });
+      return;
+    }
 
     const fin = await computeShiftFinancials(client, shift.id, shift.opening_cash);
     const opening = fin.openingCash;
@@ -455,10 +496,11 @@ export async function closeShift(req: Request, res: Response, next: NextFunction
            cash_difference = $3,
            closing_notes = $4,
            approved_by_manager_id = $5,
+           client_offline_id = COALESCE(client_offline_id, $7),
            status = 'CLOSED'
        WHERE id = $6
        RETURNING *`,
-      [systemExpected, counted, diff, notes?.trim() || null, managerId, shiftId]
+      [systemExpected, counted, diff, notes?.trim() || null, managerId, shiftId, cleanClientOfflineId]
     );
 
     await client.query(

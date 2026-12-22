@@ -20,6 +20,7 @@ import {
   cacheCatalogData,
   getCachedCatalogData,
   markOfflineOrderPrintedLocally,
+  isNetworkOrServerDownError,
 } from '@/lib/offlineQueue';
 import { PosHeader } from './PosHeader';
 import { ProductCard } from './ProductCard';
@@ -195,6 +196,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const catalogRequest = useRef(0);
   const catalogLoaded = useRef(false);
+  const checkoutIdempotencyRef = useRef<string | null>(null);
 
   // Fetch initial products, tables, and pending QR count (dengan caching offline IndexedDB)
   const loadData = useCallback(async (background = false) => {
@@ -453,6 +455,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   };
 
   const handleClearCart = () => {
+    checkoutIdempotencyRef.current = null;
     cartClearCart();
     showToast('Keranjang belanja dikosongkan.');
   };
@@ -602,7 +605,12 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       throw new Error('Sif kasir belum dibuka. Silakan masukkan modal awal kasir.');
     }
 
+    if (!checkoutIdempotencyRef.current) {
+      checkoutIdempotencyRef.current = `POS-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+    }
+    const checkoutIdempotencyId = checkoutIdempotencyRef.current;
     const payload = {
+      clientOfflineId: checkoutIdempotencyId,
       shiftId: shift.id,
       tableId: orderType === 'DINE_IN' ? selectedTable?.id || null : null,
       tableNumberFallback: orderType === 'DINE_IN' ? selectedTable?.number || null : null,
@@ -671,12 +679,13 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         notes: orderNote.trim() || (orderType === 'TAKEAWAY' && takeawayName ? `Takeaway: ${takeawayName}` : undefined),
       };
 
-      const saved = await saveOfflineOrder(payload, offlineReceipt);
+      const saved = await saveOfflineOrder(payload, offlineReceipt, checkoutIdempotencyId);
       await refreshPendingCount();
 
       setReceiptCheckerOnly(false);
       setReceiptAutoPrint(true);
       setReceiptData(saved.receiptData);
+      checkoutIdempotencyRef.current = null;
       handleClearCart();
       setPaymentModalOpen(false);
       showToast(`⚡ Mode Offline: Transaksi #${saved.orderNumber} disimpan di kasir. Struk siap dicetak!`);
@@ -769,6 +778,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
       if (res.success && res.data) {
         const createdOrder = res.data.order;
+        checkoutIdempotencyRef.current = null;
         setReceiptCheckerOnly(false);
         setReceiptAutoPrint(true);
         setReceiptData({
@@ -813,26 +823,13 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         handleClearCart();
         setPaymentModalOpen(false);
         showToast('Transaksi Berhasil! Tiket otomatis dikirim ke stasiun cetak.');
-        await Promise.all([loadData(), refreshShift(), refreshHeldOrders()]);
+        void Promise.allSettled([loadData(), refreshShift(), refreshHeldOrders()]);
       } else {
         throw new Error(res.message || 'Gagal menyelesaikan checkout.');
       }
     } catch (err: any) {
       // Deteksi kegagalan jaringan (Wi-Fi putus / timeout / server offline)
-      const isNetworkIssue =
-        !isOnline ||
-        !navigator.onLine ||
-        err.isNetworkError === true ||
-        err.name === 'TypeError' ||
-        err.name === 'AbortError' ||
-        err.message?.toLowerCase().includes('fetch') ||
-        err.message?.toLowerCase().includes('network') ||
-        err.message?.toLowerCase().includes('failed') ||
-        err.statusCode === 0 ||
-        err.statusCode === 502 ||
-        err.statusCode === 503 ||
-        err.statusCode === 504 ||
-        (err.statusCode === 500 && !err.data);
+      const isNetworkIssue = !isOnline || isNetworkOrServerDownError(err);
 
       if (isNetworkIssue) {
         console.warn('[POS] Jaringan terputus saat checkout, menyimpan transaksi ke antrean offline...');

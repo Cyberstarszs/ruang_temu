@@ -185,12 +185,13 @@ function writeFallbackList<T>(storageKey: string, list: T[]): void {
  */
 export async function saveOfflineOrder(
   payload: any,
-  receiptData: any
+  receiptData: any,
+  idempotencyId?: string
 ): Promise<OfflineOrderRecord> {
   const db = await getDB();
   const timestamp = Date.now();
   const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
-  const id = `OFFLINE-${timestamp}-${randomSuffix}`;
+  const id = idempotencyId || `OFFLINE-${timestamp}-${randomSuffix}`;
   const orderNumber = `RT-OFF-${timestamp.toString().slice(-6)}`;
 
   const enrichedPayload = {
@@ -542,11 +543,12 @@ export async function enqueueOfflineShiftOp(opts: {
   userId: string;
   localShiftId: string;
   payload: any;
+  id?: string;
 }): Promise<OfflineShiftOpRecord> {
   const db = await getDB();
   const ts = Date.now();
   const rnd = Math.random().toString(36).substring(2, 6).toUpperCase();
-  const id = `OFFLINE-OP-${ts}-${rnd}`;
+  const id = opts.id || `OFFLINE-OP-${ts}-${rnd}`;
   const record: OfflineShiftOpRecord = {
     id,
     type: opts.type,
@@ -904,6 +906,7 @@ export async function syncAllOfflineActions(
         const res = await shiftCallbacks.closeShiftApi({
           ...op.payload,
           shiftId: mappedShiftId,
+          clientOfflineId: op.id,
         });
         if (res?.success) {
           await updateOfflineShiftOpStatus(op.id, 'SYNCED');

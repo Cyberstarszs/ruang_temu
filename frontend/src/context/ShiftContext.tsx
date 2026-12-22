@@ -326,6 +326,7 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
         type: 'CLOSE_SHIFT',
         userId: user?.id || '',
         localShiftId: shift.id,
+        id: `SHIFT-CLOSE-${shift.id}`,
         payload: {
           shiftId: shift.id,
           ...payload,
@@ -362,6 +363,7 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api.shifts.close({
         shiftId: shift.id,
+        clientOfflineId: `SHIFT-CLOSE-${shift.id}`,
         ...payload,
       });
 

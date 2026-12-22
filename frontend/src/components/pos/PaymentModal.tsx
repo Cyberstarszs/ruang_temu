@@ -6,6 +6,7 @@ import { rupiah, formatThousands, parseThousands } from '@/lib/utils';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Icon } from '@/components/common/Icons';
 import { api } from '@/lib/api';
+import { isNetworkOrServerDownError } from '@/lib/offlineQueue';
 import { useSocket } from '@/context/SocketContext';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
 import {
@@ -122,6 +123,7 @@ export function PaymentModal({
     setQrisLoading(true);
     setQrisError('');
     setQrisImageUrl('');
+    setAllowManualQrisConfirm(false);
     autoCompletedRef.current = false;
 
     const buildLocalOfflineIntent = async (): Promise<QrisIntentState> => {
@@ -159,9 +161,18 @@ export function PaymentModal({
       } else {
         try {
           const res = await api.qris.createIntent({ amount: targetAmount });
+          if (!res?.data?.id || !res.data.qrString) {
+            throw new Error('Server tidak mengembalikan data QRIS yang valid.');
+          }
           data = res.data;
-        } catch {
-          data = await buildLocalOfflineIntent();
+        } catch (err: any) {
+          if (isNetworkOrServerDownError(err)) {
+            data = await buildLocalOfflineIntent();
+          } else {
+            setQrisIntent(null);
+            setQrisError(err?.message || 'Server menolak pembuatan QRIS. Periksa pengaturan atau nominal transaksi.');
+            return;
+          }
         }
       }
 
@@ -320,6 +331,15 @@ export function PaymentModal({
   const submitPayment = useCallback(
     async (overrideRef?: string) => {
       setErrorMessage('');
+      const isQrisPayment = method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0);
+      if (isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !qrisIntent) {
+        setErrorMessage('QRIS belum berhasil dibuat oleh server. Perbaiki koneksi atau pengaturan sebelum mengonfirmasi pembayaran.');
+        return;
+      }
+      if (isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !refNumber.trim()) {
+        setErrorMessage('Masukkan nomor referensi dari bukti pembayaran QRIS sebelum konfirmasi manual.');
+        return;
+      }
       setIsSubmitting(true);
       const effectiveRef = (overrideRef ?? refNumber).trim() || undefined;
 
@@ -410,6 +430,9 @@ export function PaymentModal({
       splitCash,
       splitCashChange,
       refNumber,
+      qrisIntent?.status,
+      qrisIntent,
+      allowManualQrisConfirm,
       onProcessPayment,
     ]
   );
@@ -774,9 +797,10 @@ export function PaymentModal({
                     <input
                       type="checkbox"
                       checked={allowManualQrisConfirm}
+                      disabled={!qrisIntent || qrisLoading}
                       onChange={(e) => setAllowManualQrisConfirm(e.target.checked)}
                     />
-                    <span>Konfirmasi manual kasir (jika notifikasi HP kasir bermasalah)</span>
+                    <span>Konfirmasi setelah dana terlihat di aplikasi bank. Isi referensi transaksi terlebih dahulu.</span>
                   </label>
                 )}
               </div>
@@ -952,6 +976,7 @@ export function PaymentModal({
 
               {isSplitValid && normalizedSplitQris > 0 && (
                 <div style={{ marginTop: '10px', padding: '12px', borderRadius: '10px', border: '1px solid #dce4de', backgroundColor: '#f8faf9', textAlign: 'center' }}>
+                  {qrisError && <div style={{ color: '#b91c1c', fontSize: '12px', marginBottom: '8px' }}>{qrisError}</div>}
                   {qrisLoading ? (
                     <div style={{ fontSize: '12px', color: '#6b7280', padding: '16px 0' }}>Membuat QRIS Dinamis untuk porsi {rupiah(normalizedSplitQris)}...</div>
                   ) : qrisImageUrl && qrisIntent ? (
@@ -978,14 +1003,25 @@ export function PaymentModal({
                             <input
                               type="checkbox"
                               checked={allowManualQrisConfirm}
+                              disabled={!qrisIntent || qrisLoading}
                               onChange={(e) => setAllowManualQrisConfirm(e.target.checked)}
                             />
-                            <span>Konfirmasi manual kasir</span>
+                            <span>Konfirmasi setelah dana terlihat di aplikasi bank. Isi referensi transaksi terlebih dahulu.</span>
                           </label>
                         )}
                       </div>
                     </div>
                   ) : null}
+                  <label style={{ display: 'block', textAlign: 'left', marginTop: '8px', fontSize: '11px', color: '#666' }}>
+                    Referensi Transaksi QRIS{allowManualQrisConfirm && qrisIntent?.status !== 'PAID' ? ' (wajib)' : ' (opsional)'}
+                    <input
+                      type="text"
+                      value={refNumber}
+                      onChange={(e) => setRefNumber(e.target.value)}
+                      placeholder="Referensi dari aplikasi bank"
+                      style={{ width: '100%', marginTop: '4px', padding: '7px 9px', border: '1px solid #d1d1d1', borderRadius: '6px', fontSize: '12px' }}
+                    />
+                  </label>
                 </div>
               )}
             </div>
@@ -1017,14 +1053,14 @@ export function PaymentModal({
             disabled={
               isSubmitting ||
               (method === 'CASH' && cashReceived < grandTotal) ||
-              (method === 'QRIS' && qrisIntent?.status !== 'PAID' && !allowManualQrisConfirm) ||
-              (method === 'SPLIT' && (!isSplitValid || (normalizedSplitQris > 0 && qrisIntent?.status !== 'PAID' && !allowManualQrisConfirm)))
+              (method === 'QRIS' && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent)) ||
+              (method === 'SPLIT' && (!isSplitValid || (normalizedSplitQris > 0 && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent))))
             }
             onClick={handleSubmit}
           >
             {isSubmitting ? (
               'Memproses Transaksi...'
-            ) : (method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0)) && qrisIntent?.status !== 'PAID' && !allowManualQrisConfirm ? (
+            ) : (method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0)) && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent) ? (
               'Menunggu Notifikasi Bank...'
             ) : (
               <>

@@ -430,7 +430,7 @@ export const api = {
         body: JSON.stringify(bodyPayload),
       });
     },
-    close: (payload: { shiftId: string; blindCountedCash: number; notes?: string; managerPin?: string }) =>
+    close: (payload: { shiftId: string; blindCountedCash: number; notes?: string; managerPin?: string; clientOfflineId?: string }) =>
       request<{
         success: boolean;
         message: string;
