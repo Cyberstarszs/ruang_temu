@@ -4,5 +4,24 @@
         <item name="colorPrimary">#57695B</item>
         <item name="colorPrimaryVariant">#3D4A40</item>
         <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">#57695B</item>
+        <item name="colorAccent">#57695B</item>
+        <item name="colorControlActivated">#57695B</item>
+        <item name="colorControlNormal">#94A3B8</item>
+        <item name="android:windowBackground">#F7F8F7</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:textColorPrimary">#1F2937</item>
+        <item name="android:textColorSecondary">#64748B</item>
+        <item name="android:editTextStyle">@style/RuangTemuEditText</item>
+    </style>
+
+    <style name="RuangTemuEditText" parent="@android:style/Widget.Material.EditText">
+        <item name="android:textColor">#1F2937</item>
+        <item name="android:textColorHint">#94A3B8</item>
+        <item name="android:colorControlNormal">#CBD5E1</item>
+        <item name="android:colorControlActivated">#57695B</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:fontFamily">sans</item>
     </style>
 </resources>
