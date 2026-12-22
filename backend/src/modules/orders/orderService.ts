@@ -794,8 +794,8 @@ export class OrderService {
           : normalizedPayments.slice(0, 1);
 
       // 5. Resolve Table ID if fallback string matches table_number
-      let resolvedTableId = tableId || null;
-      if (!resolvedTableId && tableNumberFallback) {
+      let resolvedTableId = orderType === 'TAKEAWAY' ? null : tableId || null;
+      if (orderType === 'DINE_IN' && !resolvedTableId && tableNumberFallback) {
         const rawTbl = tableNumberFallback.trim();
         const digits = rawTbl.replace(/\D/g, '');
         const findTbl = await client.query(
@@ -946,7 +946,7 @@ export class OrderService {
       }
 
       // 9. Update Table Status to OCCUPIED
-      let displayTableNumber = tableNumberFallback || 'Bawa Pulang';
+      let displayTableNumber = orderType === 'TAKEAWAY' ? 'Bawa Pulang' : tableNumberFallback || 'Bawa Pulang';
       if (resolvedTableId && orderType === 'DINE_IN') {
         const tableUpdate = await client.query(
           `UPDATE dining_tables 

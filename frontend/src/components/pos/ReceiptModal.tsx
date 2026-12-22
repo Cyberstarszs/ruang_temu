@@ -174,21 +174,22 @@ export function ReceiptModal({
       }
       return;
     }
+    window.addEventListener('afterprint', onClose, { once: true });
     triggerSystemPrint();
   };
 
   const handleBluetoothPrint = async () => {
     setPrintFeedback(null);
     const result = await printEscPosViaApkBluetooth(getCurrentEscPos());
-    setPrintFeedback(result.success
-      ? { text: 'Struk berhasil dicetak melalui Bluetooth kasir.' }
-      : { text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
+    if (result.success) onClose();
+    else setPrintFeedback({ text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
   };
 
   const handleRawBtPrint = () => {
     setPrintFeedback(null);
     const launched = sendToRawBt(getCurrentEscPos());
-    if (!launched) {
+    if (launched) onClose();
+    else {
       setPrintFeedback({
         text: 'Aplikasi RawBT belum terpasang di HP ini. Install RawBT dari Play Store atau atur IP Printer WiFi/LAN di Pengaturan APK.',
         isError: true,
@@ -207,9 +208,7 @@ export function ReceiptModal({
         getCurrentEscPos()
       );
       if (res.success) {
-        setPrintFeedback({
-          text: `Berhasil dicetak langsung ke printer ${currentTcpTarget.ip}:${currentTcpTarget.port}`,
-        });
+        onClose();
       } else {
         setPrintFeedback({
           text: res.error || `Gagal menghubungi printer ${currentTcpTarget.ip}:${currentTcpTarget.port}`,
@@ -230,7 +229,8 @@ export function ReceiptModal({
         ...orderData,
         openCashDrawer: shouldKickDrawerOnPrint,
       });
-      setPrintFeedback({ text: res.message || 'Struk dikirim ke VSC TM-80UW WiFi.' });
+      setPrintFeedback({ text: res.message || 'Struk dikirim ke printer WiFi.' });
+      onClose();
     } catch (err: any) {
       setPrintFeedback({
         text: err?.message || 'Gagal mengirim struk ke Printer WiFi Kasir.',
@@ -284,11 +284,7 @@ export function ReceiptModal({
     autoPrintedRef.current = true;
 
     if (cashierConnMode === 'WIFI_BRIDGE' && !orderData.isOffline) {
-      setPrintFeedback({
-        text: `Auto-Cetak WiFi aktif: Struk ${activePaperSize} dikirim ke ${
-          storeSettings?.cashier_printer_name || 'VSC TM-80UW'
-        }${shouldKickDrawerOnPrint ? ' (+ Buka Laci RJ11)' : ''}.`,
-      });
+      onClose();
       return;
     }
 
@@ -300,13 +296,15 @@ export function ReceiptModal({
       );
       if (currentBluetoothPrinter) {
         void printEscPosViaApkBluetooth(escPos).then((result) => {
-          if (!result.success) {
+          if (result.success) onClose();
+          else {
             setPrintFeedback({ text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
           }
         });
       } else if (currentTcpTarget) {
         void printEscPosViaApkTcp(currentTcpTarget.ip, currentTcpTarget.port, escPos).then((result) => {
-          if (!result.success) {
+          if (result.success) onClose();
+          else {
             setPrintFeedback({
               text: result.error || `Gagal mencetak ke printer WiFi ${currentTcpTarget.ip}:${currentTcpTarget.port}.`,
               isError: true,
@@ -320,17 +318,21 @@ export function ReceiptModal({
             isError: true,
           });
         } else {
-          sendToRawBt(escPos);
+          if (sendToRawBt(escPos)) onClose();
         }
       }
       return;
     }
 
     if (cashierConnMode === 'USB_BROWSER') {
+      window.addEventListener('afterprint', onClose, { once: true });
       const timer = setTimeout(() => {
         window.print();
       }, 250);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener('afterprint', onClose);
+      };
     }
   }, [
     autoPrintOnCheckout,
@@ -343,6 +345,7 @@ export function ReceiptModal({
     currentTcpTarget,
     currentBluetoothPrinter,
     orderData,
+    onClose,
   ]);
 
   return (

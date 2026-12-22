@@ -156,6 +156,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [tableWarningIntent, setTableWarningIntent] = useState<'payment' | 'split'>('payment');
 
   const triggerTableWarning = (intent: 'payment' | 'split' = 'payment') => {
+    if (orderType !== 'DINE_IN') return;
     setIsCartOpen(true);
     setTableWarningIntent(intent);
     setTableWarningNonce((n) => n + 1);
@@ -174,6 +175,21 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 2500);
+  };
+
+  const validateOrderDetails = (intent: 'payment' | 'split' = 'payment') => {
+    if (orderType === 'TAKEAWAY') {
+      if (takeawayName.trim()) return true;
+      setIsCartOpen(true);
+      setTimeout(() => document.getElementById('pos-takeaway-name-input')?.focus(), 30);
+      showToast('Nama pesanan Takeaway wajib diisi');
+      return false;
+    }
+    if (!selectedTable?.number?.trim()) {
+      triggerTableWarning(intent);
+      return false;
+    }
+    return true;
   };
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -324,11 +340,12 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         if (cart.length > 0 && !paymentModalOpen) {
           e.preventDefault();
           setIsCartOpen(true);
-          if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
+          if (orderType === 'TAKEAWAY' && !takeawayName.trim()) {
+            setTimeout(() => document.getElementById('pos-takeaway-name-input')?.focus(), 30);
+            showToast('Nama pesanan Takeaway wajib diisi');
+          } else if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
             triggerTableWarning('payment');
-          } else {
-            setPaymentModalOpen(true);
-          }
+          } else setPaymentModalOpen(true);
         }
       } else if (e.key === 'Escape') {
         setCustomizingProductId(null);
@@ -346,7 +363,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cart.length, paymentModalOpen, orderType, selectedTable]);
+  }, [cart.length, paymentModalOpen, orderType, selectedTable, takeawayName]);
 
   // Auto-revalidate promo or referral code if cart items, subtotal, or buyer change
   useEffect(() => {
@@ -493,6 +510,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     cartSetManualTable(tableNumber, tables);
   };
 
+  const handleSetOrderType = (type: 'DINE_IN' | 'TAKEAWAY') => {
+    setOrderType(type);
+    if (type === 'TAKEAWAY') handleSetManualTable('');
+  };
+
   // Clear table handler
   const handleClearTable = async (tableId: string) => {
     try {
@@ -571,6 +593,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
   // Direct Checkout Execution (Online dengan Failover Otomatis ke IndexedDB Offline Queue)
   const handleProcessPayment = async (paymentData: any) => {
+    if (!validateOrderDetails('payment')) {
+      setPaymentModalOpen(false);
+      return;
+    }
     if (!hasActiveShift || !shift) {
       setActiveShiftModal('open');
       throw new Error('Sif kasir belum dibuka. Silakan masukkan modal awal kasir.');
@@ -578,8 +604,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
 
     const payload = {
       shiftId: shift.id,
-      tableId: selectedTable?.id || null,
-      tableNumberFallback: selectedTable?.number || null,
+      tableId: orderType === 'DINE_IN' ? selectedTable?.id || null : null,
+      tableNumberFallback: orderType === 'DINE_IN' ? selectedTable?.number || null : null,
       orderType,
       customerId: customer?.id || null,
       reservationId: reservationId || null,
@@ -612,7 +638,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       const offlineReceipt = {
         orderNumber: `RT-OFF-${Date.now().toString().slice(-6)}`,
         orderType,
-        tableNumber: selectedTable?.number || null,
+        tableNumber: orderType === 'DINE_IN' ? selectedTable?.number || null : null,
         cashierName: shift?.cashier_name || 'Kasir',
         customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName || heldCustomerName : heldCustomerName || undefined),
         createdAt: new Date().toISOString(),
@@ -723,6 +749,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                 );
               }
             }
+            if (results.length > 0 && results.every((result) => result.success)) {
+              setReceiptData(null);
+              setReceiptAutoPrint(false);
+            }
           } catch {}
         })();
       }
@@ -745,7 +775,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           orderId: createdOrder.id,
           orderNumber: createdOrder.order_number,
           orderType: createdOrder.order_type,
-          tableNumber: selectedTable?.number || null,
+          tableNumber: orderType === 'DINE_IN' ? selectedTable?.number || null : null,
           cashierName: shift.cashier_name || 'Kasir',
           customerName: customer?.name || (orderType === 'TAKEAWAY' ? takeawayName || heldCustomerName : heldCustomerName || undefined),
           createdAt: createdOrder.created_at,
@@ -1071,7 +1101,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             onRemoveItem={handleRemoveItem}
             onClearCart={handleClearCart}
             onHoldOrder={handleHoldOrder}
-            onSetOrderType={setOrderType}
+            onSetOrderType={handleSetOrderType}
             onSetManualTable={handleSetManualTable}
             onOpenCustomerModal={() => setCustomerModalOpen(true)}
             onSetOrderNote={setOrderNote}
@@ -1080,18 +1110,10 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
             tableWarningIntent={tableWarningIntent}
             onTriggerTableWarning={triggerTableWarning}
             onOpenPayment={() => {
-              if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                triggerTableWarning('payment');
-              } else {
-                setPaymentModalOpen(true);
-              }
+              if (validateOrderDetails('payment')) setPaymentModalOpen(true);
             }}
             onOpenSplitBill={() => {
-              if (orderType === 'DINE_IN' && !selectedTable?.number?.trim()) {
-                triggerTableWarning('split');
-              } else {
-                setSplitBillOpen(true);
-              }
+              if (validateOrderDetails('split')) setSplitBillOpen(true);
             }}
             onValidatePromo={handleValidatePromo}
             onClearPromo={() => {
@@ -1208,7 +1230,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           claimedDownPayment={claimedDownPayment}
           orderNote={orderNote}
           orderType={orderType}
-          tableNumber={selectedTable?.number}
+          tableNumber={orderType === 'DINE_IN' ? selectedTable?.number : null}
         />
       )}
 
@@ -1366,6 +1388,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                 type="button"
                 className="bo-primary"
                 onClick={() => {
+                  if (!validateOrderDetails('payment')) return;
                   setSplitBillOpen(false);
                   setPaymentModalOpen(true);
                 }}

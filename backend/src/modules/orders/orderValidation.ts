@@ -13,7 +13,7 @@ export const directCheckoutSchema = z.object({
   suppressPrint: z.boolean().optional(),
   shiftId: z.string().uuid({ message: 'Shift ID wajib berupa UUID yang valid' }).optional(),
   tableId: z.string().uuid().nullable().optional(),
-  tableNumberFallback: z.string().optional(),
+  tableNumberFallback: z.string().nullable().optional(),
   orderType: z.enum(['DINE_IN', 'TAKEAWAY']).default('DINE_IN'),
   customerId: z.string().uuid().nullable().optional(),
   reservationId: z.string().uuid().nullable().optional(),

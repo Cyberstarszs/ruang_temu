@@ -584,10 +584,13 @@ export function CartSidebar({
                 </>
               ) : (
                 <input
+                  id="pos-takeaway-name-input"
                   type="text"
                   value={takeawayName}
                   onChange={(e) => onSetTakeawayName(e.target.value)}
-                  placeholder="Pemesan"
+                  placeholder="Nama pesanan (wajib)"
+                  aria-label="Nama pesanan Takeaway"
+                  aria-required="true"
                   style={{
                     width: '100%',
                     height: '30px',

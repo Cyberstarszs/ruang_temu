@@ -873,7 +873,11 @@ export function PosHeader({
         >
           <div className="bo-confirm pos-logout-confirm" role="alertdialog" onClick={(e) => e.stopPropagation()}>
             <h2>Keluar dari Akun Kasir?</h2>
-            <p>Pastikan transaksi aktif sudah selesai.</p>
+            <p>
+              {hasActiveShift
+                ? 'Sif kasir aktif harus ditutup dan direkonsiliasi sebelum logout.'
+                : 'Pastikan transaksi aktif sudah selesai.'}
+            </p>
             <div>
               <button
                 type="button"
@@ -886,10 +890,14 @@ export function PosHeader({
                 className="bo-primary"
                 onClick={() => {
                   setLogoutConfirmOpen(false);
-                  logout();
+                  if (hasActiveShift) {
+                    onOpenShiftModal('close');
+                  } else {
+                    logout();
+                  }
                 }}
               >
-                Keluar
+                {hasActiveShift ? 'Tutup sif & lanjutkan' : 'Keluar'}
               </button>
             </div>
           </div>
