@@ -14,7 +14,7 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Pengaturan Server &amp; Notifikasi APK"
+            android:text="Pengaturan APK"
             android:textColor="#1F2937"
             android:textSize="20sp"
             android:textStyle="bold" />
@@ -33,7 +33,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:checked="true"
-            android:text="Gunakan UI Lokal Offline-First di APK (Disarankan)"
+            android:text="Gunakan tampilan lokal APK"
             android:textSize="13.5sp" />
 
         <TextView
@@ -50,7 +50,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@android:drawable/edit_text"
+            android:background="@drawable/bg_settings_input"
+            android:textColor="#1F2937"
+            android:textColorHint="#94A3B8"
             android:hint="https://ruangtemu.cc"
             android:inputType="textUri"
             android:padding="12dp"
@@ -61,7 +63,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="URL Website POS (Khusus Mode WebView Remote)"
+            android:text="URL Website POS (opsional)"
             android:textColor="#374151"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -71,7 +73,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@android:drawable/edit_text"
+            android:background="@drawable/bg_settings_input"
+            android:textColor="#1F2937"
+            android:textColorHint="#94A3B8"
             android:hint="https://ruangtemu.cc"
             android:inputType="textUri"
             android:padding="12dp"
@@ -81,7 +85,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Print Agent Native (tanpa Termux)"
+            android:text="Agent Printer"
             android:textColor="#374151"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -90,7 +94,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
-            android:text="APK akan menarik antrean cetak dari VPS, mencetak ke printer lokal, lalu mengirim ACK. Jalankan hanya pada tablet yang berada di jaringan printer."
+            android:text="Mencetak Bar dan Dapur melalui jaringan lokal kafe."
             android:textColor="#64748B"
             android:textSize="11sp" />
 
@@ -99,7 +103,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@android:drawable/edit_text"
+            android:background="@drawable/bg_settings_input"
+            android:textColor="#1F2937"
+            android:textColorHint="#94A3B8"
             android:hint="Print Agent Token dari Pengaturan Owner"
             android:inputType="textPassword"
             android:padding="12dp"
@@ -110,7 +116,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@android:drawable/edit_text"
+            android:background="@drawable/bg_settings_input"
+            android:textColor="#1F2937"
+            android:textColorHint="#94A3B8"
             android:hint="Station: ALL, BAR, KITCHEN, atau CASHIER"
             android:inputType="textCapCharacters"
             android:padding="12dp"
@@ -128,7 +136,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Secret Key QRIS (dari Owner -> Pengaturan -> QRIS Bank)"
+            android:text="Secret Key QRIS (opsional)"
             android:textColor="#374151"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -138,7 +146,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:background="@android:drawable/edit_text"
+            android:background="@drawable/bg_settings_input"
+            android:textColor="#1F2937"
+            android:textColorHint="#94A3B8"
             android:hint="Tempel x-qris-secret di sini"
             android:inputType="text"
             android:padding="12dp"
@@ -150,7 +160,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:checked="true"
-            android:text="Aktifkan Pembaca Notifikasi Bank Otomatis"
+            android:text="Baca notifikasi pembayaran otomatis"
             android:textSize="14sp" />
 
         <TextView
@@ -169,7 +179,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:backgroundTint="#374151"
-            android:text="Buka Izin Akses Notifikasi Android"
+            android:text="Atur izin notifikasi"
             android:textColor="#FFFFFF" />
 
         <Button
@@ -178,7 +188,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Info Aplikasi (Buka 'Setelan Terbatas' jika tombol di Android 13+ abu-abu)"
+            android:text="Info aplikasi"
             android:textColor="#4B5563"
             android:textSize="11.5sp" />
 
@@ -188,7 +198,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Izinkan Print Agent berjalan tanpa dibatasi baterai"
+            android:text="Bebaskan Agent dari pembatasan baterai"
             android:textColor="#4B5563"
             android:textSize="11.5sp" />
 
@@ -196,7 +206,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Printer WiFi / LAN (tablet dan printer harus di jaringan yang sama)"
+            android:text="Printer kasir WiFi / LAN (opsional)"
             android:textColor="#374151"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -205,7 +215,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
-            android:text="Printer Kasir Bluetooth (tanpa RawBT)"
+            android:text="Printer kasir Bluetooth"
             android:textColor="#374151"
             android:textSize="12sp"
             android:textStyle="bold" />
@@ -241,7 +251,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
-            android:text="Printer 80-VIII-UELW memakai ESC/POS TCP port 9100. Untuk WiFi STA, cek IP DHCP aktual pada lembar status setelah printer tersambung ke WiFi yang sama dengan tablet. IP Ethernet 192.168.1.100 belum tentu IP WiFi. Simpan lalu tes cetak."
+            android:text="Isi hanya jika printer kasir menggunakan WiFi/LAN. Port biasanya 9100."
             android:textColor="#64748B"
             android:textSize="11sp" />
 
@@ -256,7 +266,9 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="2"
-                android:background="@android:drawable/edit_text"
+                android:background="@drawable/bg_settings_input"
+                android:textColor="#1F2937"
+                android:textColorHint="#94A3B8"
                 android:hint="IP WiFi printer (DHCP)"
                 android:inputType="text"
                 android:padding="12dp"
@@ -268,7 +280,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:background="@android:drawable/edit_text"
+                android:background="@drawable/bg_settings_input"
+                android:textColor="#1F2937"
+                android:textColorHint="#94A3B8"
                 android:hint="9100"
                 android:inputType="number"
                 android:padding="12dp"
@@ -290,7 +304,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:backgroundTint="#0F766E"
-            android:text="Tes Koneksi Server &amp; Notifikasi QRIS"
+            android:text="Tes server dan QRIS"
             android:textColor="#FFFFFF" />
 
         <TextView
@@ -307,7 +321,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
             android:backgroundTint="#57695B"
-            android:text="Simpan &amp; Buka Aplikasi POS"
+            android:text="Simpan dan buka POS"
             android:textColor="#FFFFFF" />
 
     </LinearLayout>
