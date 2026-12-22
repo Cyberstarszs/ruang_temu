@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
             android:background="#F7F8F7"
@@ -33,6 +34,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:checked="true"
+            android:textColor="#1F2937"
+            app:thumbTint="@color/settings_switch_thumb"
+            app:trackTint="@color/settings_switch_track"
             android:text="Gunakan tampilan lokal APK"
             android:textSize="13.5sp" />
 
@@ -129,6 +133,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
+            android:textColor="#1F2937"
+            app:thumbTint="@color/settings_switch_thumb"
+            app:trackTint="@color/settings_switch_track"
             android:text="Aktifkan Print Agent Native di Background"
             android:textSize="13.5sp" />
 
@@ -160,6 +167,9 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
             android:checked="true"
+            android:textColor="#1F2937"
+            app:thumbTint="@color/settings_switch_thumb"
+            app:trackTint="@color/settings_switch_track"
             android:text="Baca notifikasi pembayaran otomatis"
             android:textSize="14sp" />
 
