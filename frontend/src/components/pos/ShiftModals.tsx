@@ -84,6 +84,16 @@ export function OpenShiftModal({
   const handoverDiff = expectedOpeningCash !== null ? countedPhysicalCash - expectedOpeningCash : 0;
   const needsOwnerPin = (isHandover && handoverDiff !== 0) || serverRequiresPin;
 
+  // A previous submit can set serverRequiresPin while the cashier is still
+  // correcting the counted amount. Once the live reconciliation is balanced,
+  // clear that stale flag so Rp0 vs Rp0 can be opened without authorization.
+  useEffect(() => {
+    if (serverRequiresPin && (!isHandover || handoverDiff === 0)) {
+      setServerRequiresPin(false);
+      setError('');
+    }
+  }, [serverRequiresPin, isHandover, handoverDiff]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -291,7 +301,10 @@ export function OpenShiftModal({
                       type="text"
                       inputMode="numeric"
                       value={formatThousands(openingCash)}
-                      onChange={(e) => setOpeningCash(parseThousands(e.target.value))}
+                      onChange={(e) => {
+                        setOpeningCash(parseThousands(e.target.value));
+                        setError('');
+                      }}
                       autoFocus
                       required
                       placeholder="0"
