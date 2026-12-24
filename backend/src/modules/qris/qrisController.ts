@@ -11,7 +11,7 @@ import {
 
 async function getQrisConfig() {
   const res = await pool.query(
-    `SELECT qris_static_string, qris_notify_secret, qris_allowed_apps, qris_use_unique_code
+    `SELECT qris_static_string, qris_notify_secret, qris_allowed_apps, qris_use_unique_code, qris_dynamic_enabled
      FROM store_settings
      LIMIT 1`
   );
@@ -22,6 +22,7 @@ async function getQrisConfig() {
     notifySecret: (row.qris_notify_secret || process.env.QRIS_NOTIFY_SECRET || '').trim(),
     allowedApps: (row.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris').trim(),
     useUniqueCode: row.qris_use_unique_code !== false,
+    dynamicEnabled: row.qris_dynamic_enabled !== false,
   };
 }
 
@@ -53,6 +54,13 @@ export async function createQrisIntent(req: Request, res: Response, next: NextFu
     }
 
     const cfg = await getQrisConfig();
+    if (!cfg.dynamicEnabled) {
+      res.status(409).json({
+        success: false,
+        message: 'QRIS dinamis dan notifikasi sedang dimatikan. Gunakan barcode QRIS statis di kasir.',
+      });
+      return;
+    }
     if (process.env.NODE_ENV === 'production' && isJashubTestQris(cfg.staticString)) {
       res.status(409).json({
         success: false,
@@ -322,6 +330,14 @@ export async function receiveBankNotification(req: Request, res: Response, next:
 
     if (!safeTokenEqual(providedSecret, cfg.notifySecret)) {
       res.status(401).json({ success: false, message: 'Unauthorized: Secret key notifikasi QRIS tidak valid.' });
+      return;
+    }
+
+    if (!cfg.dynamicEnabled) {
+      res.status(409).json({
+        success: false,
+        message: 'Notifikasi QRIS sedang dimatikan oleh Owner.',
+      });
       return;
     }
 

@@ -506,6 +506,7 @@ ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_require_cafe_wifi
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_allowed_ips TEXT NOT NULL DEFAULT '192.168.0.,192.168.1.,127.0.0.1,::1';
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_min_face_match_pct INT NOT NULL DEFAULT 78;
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_max_gps_accuracy_meters INT NOT NULL DEFAULT 100;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS qris_dynamic_enabled BOOLEAN NOT NULL DEFAULT TRUE;
 
 -- Guard against duplicate concurrent OPEN shifts per cashier while staying safe on legacy DBs
 DO $$ BEGIN

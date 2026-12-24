@@ -144,6 +144,7 @@ export async function getSettings(req: Request, res: Response, next: NextFunctio
         row.loyalty_point_value_idr !== null && row.loyalty_point_value_idr !== undefined
           ? Number(row.loyalty_point_value_idr)
           : 100,
+      qris_dynamic_enabled: row.qris_dynamic_enabled !== false,
     };
 
     if (role === 'CASHIER') {
@@ -229,6 +230,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       referral_max_points_per_order,
       loyalty_earn_spend_unit,
       loyalty_point_value_idr,
+      qris_dynamic_enabled,
     } = req.body;
     const userId = req.user?.id;
 
@@ -664,6 +666,19 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         open_cash_drawer_on_cash !== undefined ? Boolean(open_cash_drawer_on_cash) : undefined,
         existing.rows[0].id,
       ]);
+    }
+
+    // Keep this toggle independent from the legacy settings statement so its
+    // value is persisted without changing the existing parameter contract.
+    if (qris_dynamic_enabled !== undefined) {
+      const qrisToggleResult = await pool.query(
+        `UPDATE store_settings
+         SET qris_dynamic_enabled = $1, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $2
+         RETURNING *`,
+        [Boolean(qris_dynamic_enabled), result.rows[0].id]
+      );
+      result = qrisToggleResult;
     }
 
     // Log audit (redact sensitive credentials such as wifi_password)

@@ -18,7 +18,8 @@ export async function ensureQrisSchema(): Promise<void> {
          ADD COLUMN IF NOT EXISTS qris_static_string TEXT NOT NULL DEFAULT '${DEFAULT_JASHUB_QRIS_STATIC}',
          ADD COLUMN IF NOT EXISTS qris_notify_secret VARCHAR(64) NULL,
          ADD COLUMN IF NOT EXISTS qris_allowed_apps TEXT NOT NULL DEFAULT 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
-         ADD COLUMN IF NOT EXISTS qris_use_unique_code BOOLEAN NOT NULL DEFAULT TRUE;`
+         ADD COLUMN IF NOT EXISTS qris_use_unique_code BOOLEAN NOT NULL DEFAULT TRUE,
+         ADD COLUMN IF NOT EXISTS qris_dynamic_enabled BOOLEAN NOT NULL DEFAULT TRUE;`
     );
 
     await client.query(

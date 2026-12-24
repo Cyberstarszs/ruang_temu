@@ -783,6 +783,7 @@ export interface StoreSettings {
   qris_nmid?: string;
   qris_allowed_apps?: string;
   qris_use_unique_code?: boolean;
+  qris_dynamic_enabled?: boolean;
   qris_notify_secret?: string;
   updated_at?: string;
 }

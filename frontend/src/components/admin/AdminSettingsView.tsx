@@ -115,6 +115,7 @@ export function AdminSettingsView() {
   const [qrisNmid, setQrisNmid] = useState('');
   const [qrisAllowedApps, setQrisAllowedApps] = useState('dana,bca,merchant,mybca,brimo,livin,bni,qris');
   const [qrisUseUniqueCode, setQrisUseUniqueCode] = useState(true);
+  const [qrisDynamicEnabled, setQrisDynamicEnabled] = useState(true);
   const [qrisNotifySecret, setQrisNotifySecret] = useState('');
   const [qrisLogs, setQrisLogs] = useState<any[]>([]);
   const [isLoadingQrisLogs, setIsLoadingQrisLogs] = useState(false);
@@ -223,6 +224,7 @@ export function AdminSettingsView() {
         setQrisNmid((d.qris_nmid || '').trim());
         setQrisAllowedApps(d.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris');
         setQrisUseUniqueCode(d.qris_use_unique_code !== false);
+        setQrisDynamicEnabled(d.qris_dynamic_enabled !== false);
         setQrisNotifySecret(d.qris_notify_secret || '');
         api.qris
           .getLogs()
@@ -344,6 +346,7 @@ export function AdminSettingsView() {
         qris_nmid: qrisNmid.trim() ? qrisNmid.trim().toUpperCase() : undefined,
         qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
         qris_use_unique_code: qrisUseUniqueCode,
+        qris_dynamic_enabled: qrisDynamicEnabled,
         referral_enabled: referralEnabled,
         referral_discount_type: referralDiscountType,
         referral_discount_value: Math.max(0, Number(referralDiscountValue) || 0),
@@ -1908,6 +1911,34 @@ export function AdminSettingsView() {
                 <div style={{ background: '#f4f7f4', border: '1px solid #d7e2d8', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#2e4733' }}>
                   <strong>QRIS statis sebagai dasar pembayaran:</strong> Sistem mengunci nominal dan kode unik pada QR pembayaran, lalu menghitung ulang CRC. Payload awal meniru contoh Jashub untuk pengujian; ganti NMID dan payload dengan data merchant Ruang Temu sebelum menerima pembayaran nyata.
                 </div>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    border: '1px solid #d7e2d8',
+                    background: qrisDynamicEnabled ? '#f0fdf4' : '#fbfbf9',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#1c2826' }}>
+                      QRIS Dinamis & Notifikasi Pembayaran
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64746b' }}>
+                      ON: tampilkan barcode dan deteksi notifikasi. OFF: gunakan barcode statis di kasir tanpa barcode otomatis.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={qrisDynamicEnabled}
+                    onChange={(e) => setQrisDynamicEnabled(e.target.checked)}
+                  />
+                </label>
 
                 <div>
                   <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>

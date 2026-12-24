@@ -77,8 +77,19 @@ export function PaymentModal({
   const [qrisError, setQrisError] = useState('');
   const [qrisCountdownSec, setQrisCountdownSec] = useState(0);
   const [allowManualQrisConfirm, setAllowManualQrisConfirm] = useState(false);
+  const [qrisDynamicEnabled, setQrisDynamicEnabled] = useState(true);
   const autoCompletedRef = useRef(false);
   const activeIntentIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ruang_temu_store_settings_cache');
+      const cached = raw ? JSON.parse(raw) : null;
+      setQrisDynamicEnabled(cached?.qris_dynamic_enabled !== false);
+    } catch {
+      setQrisDynamicEnabled(true);
+    }
+  }, []);
 
   useEffect(() => {
     if (cashReceived < grandTotal) {
@@ -113,7 +124,7 @@ export function PaymentModal({
       : 0;
 
   const generateQrisIntent = useCallback(async (targetAmount: number) => {
-    if (targetAmount <= 0) return;
+    if (targetAmount <= 0 || !qrisDynamicEnabled) return;
 
     if (activeIntentIdRef.current && !activeIntentIdRef.current.startsWith('LOCAL-QRIS-')) {
       api.qris.cancelIntent(activeIntentIdRef.current).catch(() => {});
@@ -192,7 +203,7 @@ export function PaymentModal({
     } finally {
       setQrisLoading(false);
     }
-  }, [isOnline]);
+  }, [isOnline, qrisDynamicEnabled]);
 
   useEffect(() => {
     return () => {
@@ -204,7 +215,7 @@ export function PaymentModal({
   }, []);
 
   useEffect(() => {
-    if (activeQrisAmount <= 0) {
+    if (activeQrisAmount <= 0 || !qrisDynamicEnabled) {
       if (activeIntentIdRef.current && !activeIntentIdRef.current.startsWith('LOCAL-QRIS-')) {
         api.qris.cancelIntent(activeIntentIdRef.current).catch(() => {});
         activeIntentIdRef.current = null;
@@ -220,7 +231,7 @@ export function PaymentModal({
     }, delayMs);
 
     return () => clearTimeout(timer);
-  }, [method, activeQrisAmount, generateQrisIntent]);
+  }, [method, activeQrisAmount, generateQrisIntent, qrisDynamicEnabled]);
 
   useEffect(() => {
     if (!socket) return;
@@ -332,11 +343,11 @@ export function PaymentModal({
     async (overrideRef?: string) => {
       setErrorMessage('');
       const isQrisPayment = method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0);
-      if (isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !qrisIntent) {
+      if (qrisDynamicEnabled && isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !qrisIntent) {
         setErrorMessage('QRIS belum berhasil dibuat oleh server. Perbaiki koneksi atau pengaturan sebelum mengonfirmasi pembayaran.');
         return;
       }
-      if (isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !refNumber.trim()) {
+      if (qrisDynamicEnabled && isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !refNumber.trim()) {
         setErrorMessage('Masukkan nomor referensi dari bukti pembayaran QRIS sebelum konfirmasi manual.');
         return;
       }
@@ -433,6 +444,7 @@ export function PaymentModal({
       qrisIntent?.status,
       qrisIntent,
       allowManualQrisConfirm,
+      qrisDynamicEnabled,
       onProcessPayment,
     ]
   );
@@ -653,7 +665,7 @@ export function PaymentModal({
           )}
 
           {/* QRIS Panel */}
-          {method === 'QRIS' && (
+          {method === 'QRIS' && qrisDynamicEnabled && (
             <div style={{ textAlign: 'center', padding: '12px 0' }}>
               <div
                 style={{
@@ -804,6 +816,12 @@ export function PaymentModal({
                   </label>
                 )}
               </div>
+            </div>
+          )}
+
+          {method === 'QRIS' && !qrisDynamicEnabled && (
+            <div style={{ padding: '14px 12px', borderRadius: '8px', backgroundColor: '#f6f8f5', color: '#374151', fontSize: '12.5px', textAlign: 'center' }}>
+              QRIS dipilih. Silakan gunakan barcode QRIS statis di depan kasir, lalu selesaikan transaksi.
             </div>
           )}
 
@@ -1053,14 +1071,14 @@ export function PaymentModal({
             disabled={
               isSubmitting ||
               (method === 'CASH' && cashReceived < grandTotal) ||
-              (method === 'QRIS' && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent)) ||
-              (method === 'SPLIT' && (!isSplitValid || (normalizedSplitQris > 0 && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent))))
+              (method === 'QRIS' && qrisDynamicEnabled && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent)) ||
+              (method === 'SPLIT' && (!isSplitValid || (qrisDynamicEnabled && normalizedSplitQris > 0 && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent))))
             }
             onClick={handleSubmit}
           >
             {isSubmitting ? (
               'Memproses Transaksi...'
-            ) : (method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0)) && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent) ? (
+            ) : qrisDynamicEnabled && (method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0)) && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent) ? (
               'Menunggu Notifikasi Bank...'
             ) : (
               <>
