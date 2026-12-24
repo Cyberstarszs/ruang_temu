@@ -8,8 +8,14 @@ import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { Eye, EyeOff } from 'lucide-react';
 
 export default function AttendanceLoginPage() {
-  const { isAuthenticated, user, isLoading, login } = useAuth();
+  const { isAuthenticated, user, isLoading, login, logout } = useAuth();
   const router = useRouter();
+
+  const getRoleHome = (role?: string) => {
+    if (role === 'EMPLOYEE') return '/absensi';
+    if (role === 'CASHIER') return '/pos';
+    return '/dasbor';
+  };
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -19,7 +25,7 @@ export default function AttendanceLoginPage() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated && user) {
-      router.replace('/absensi');
+      router.replace(getRoleHome(user.role));
     }
   }, [isAuthenticated, user, isLoading, router]);
 
@@ -40,7 +46,11 @@ export default function AttendanceLoginPage() {
       setProcessing(true);
       const res = await login(cleanUsername, password);
       if (res.success) {
-        router.replace('/absensi');
+        // The attendance login form is also reachable from shared links. Do
+        // not force Owner/Kasir into attendance when their real role differs.
+        const storedUser = localStorage.getItem('ruang_temu_user');
+        const loggedInUser = storedUser ? JSON.parse(storedUser) : null;
+        router.replace(getRoleHome(loggedInUser?.role));
       } else {
         setErrorMessage(res.message || 'Username atau kata sandi salah.');
       }
@@ -124,6 +134,7 @@ export default function AttendanceLoginPage() {
           <div style={{ marginTop: '14px', textAlign: 'center' }}>
             <Link
               href="/login"
+              onClick={() => logout()}
               style={{
                 fontSize: '12px',
                 color: '#64746b',
