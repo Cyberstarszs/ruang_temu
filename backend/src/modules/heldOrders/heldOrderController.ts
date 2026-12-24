@@ -122,7 +122,9 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
 
   // Verify nullable foreign keys exist so stale local snapshots never trigger FK error
   const [custCheck, promoCheck, resvCheck] = await Promise.all([
-    rawCustomerId ? pool.query(`SELECT id FROM customers WHERE id = $1`, [rawCustomerId]) : Promise.resolve({ rows: [] }),
+    rawCustomerId
+      ? pool.query(`SELECT id, name, phone_number, tier, loyalty_points FROM customers WHERE id = $1`, [rawCustomerId])
+      : Promise.resolve({ rows: [] }),
     rawPromoId ? pool.query(`SELECT id FROM promos WHERE id = $1`, [rawPromoId]) : Promise.resolve({ rows: [] }),
     rawReservationId ? pool.query(`SELECT id FROM reservations WHERE id = $1`, [rawReservationId]) : Promise.resolve({ rows: [] }),
   ]);
@@ -130,6 +132,13 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
   const verifiedCustomerId = custCheck.rows.length > 0 ? rawCustomerId : null;
   const verifiedPromoId = promoCheck.rows.length > 0 ? rawPromoId : null;
   const verifiedReservationId = resvCheck.rows.length > 0 ? rawReservationId : null;
+
+  if (!verifiedCustomerId) {
+    throw {
+      statusCode: 400,
+      message: 'Pesanan tahan hanya dapat dibuat untuk member CRM. Pilih member terlebih dahulu.',
+    };
+  }
 
   // Compact product payload slightly while preserving all fields needed by CartSidebar & HeldOrdersModal
   const sanitizedItems = items.map((item: any) => {
@@ -168,16 +177,14 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
         }
       : null;
 
-  const customerSnapshot =
-    customer && typeof customer === 'object'
-      ? {
-          id: customer.id || null,
-          name: String(customer.name || '').slice(0, 100),
-          phone_number: String(customer.phone_number || '').slice(0, 20),
-          tier: customer.tier || 'CLASSIC',
-          loyalty_points: Number(customer.loyalty_points || 0),
-        }
-      : null;
+  const verifiedCustomer = custCheck.rows[0];
+  const customerSnapshot = {
+    id: verifiedCustomer.id,
+    name: String(verifiedCustomer.name || '').slice(0, 100),
+    phone_number: String(verifiedCustomer.phone_number || '').slice(0, 20),
+    tier: verifiedCustomer.tier || 'CLASSIC',
+    loyalty_points: Number(verifiedCustomer.loyalty_points || 0),
+  };
 
   let parsedHeldAt: Date | null = null;
   if (typeof heldAt === 'string' && heldAt.trim()) {
@@ -191,7 +198,7 @@ async function sanitizeAndNormalizeHeldPayload(body: any) {
     orderType: normalizedOrderType,
     selectedTable: normalizedTable,
     customerId: verifiedCustomerId,
-    customerName: resolvedCustomerName || '',
+    customerName: String(verifiedCustomer.name || resolvedCustomerName || '').slice(0, 100),
     customerSnapshot,
     takeawayName: String(takeawayName || (normalizedOrderType === 'TAKEAWAY' ? resolvedCustomerName : '')).trim().slice(0, 100),
     orderNote: String(orderNote || '').trim(),

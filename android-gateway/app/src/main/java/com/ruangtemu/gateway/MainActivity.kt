@@ -587,6 +587,21 @@ class MainActivity : AppCompatActivity() {
             loadConfiguredApp()
         }
         syncPrintAgentService()
+        warmUpSavedCashierBluetooth()
+    }
+
+    private fun warmUpSavedCashierBluetooth() {
+        val address = GatewayConfig.getCashierBluetoothAddress(this)
+        if (address.isBlank() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) return
+
+        printExecutor.execute {
+            val result = BluetoothPrinter.warmUp(this, address)
+            if (result.isFailure) {
+                android.util.Log.w("RuangTemuBluetooth", "Koneksi awal printer kasir belum siap: ${result.exceptionOrNull()?.message}")
+            }
+        }
     }
 
     private fun syncPrintAgentService() {

@@ -21,12 +21,17 @@ import java.net.Socket
 import java.net.URL
 import java.net.URLEncoder
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 import kotlin.math.min
 
 /** Native Print Agent: pulls jobs from VPS and prints to a printer reachable by this Android device. */
 class PrintAgentService : Service() {
 
-    private val executor = Executors.newSingleThreadExecutor()
+    // A single worker made Bar and Kitchen block each other when one printer was slow.
+    // Keep one worker for a dedicated station, but allow independent jobs to progress
+    // concurrently when this device is configured for ALL stations.
+    private val executor: ExecutorService = Executors.newFixedThreadPool(3)
+    private val pendingAckLock = Any()
     @Volatile private var running = false
     private var printAgentWakeLock: PowerManager.WakeLock? = null
 
@@ -36,7 +41,15 @@ class PrintAgentService : Service() {
         startForeground(NOTIFICATION_ID, buildNotification("Menunggu job cetak"))
         acquirePrintAgentWakeLock()
         running = true
-        executor.execute { runAgentLoop() }
+        val configuredStation = GatewayConfig.getPrintAgentStation(this)
+        val workerStations = if (configuredStation == "ALL") {
+            listOf("BAR", "KITCHEN", "CASHIER")
+        } else {
+            listOf(configuredStation)
+        }
+        workerStations.forEachIndexed { workerIndex, station ->
+            executor.execute { runAgentLoop(workerIndex + 1, station) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -52,7 +65,7 @@ class PrintAgentService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun runAgentLoop() {
+    private fun runAgentLoop(workerId: Int, station: String) {
         var backoffMs = 1500L
         while (running) {
             try {
@@ -67,11 +80,11 @@ class PrintAgentService : Service() {
                     continue
                 }
 
-                val job = pullJob()
+                val job = pullJob(station)
                 backoffMs = 1500L
                 if (job != null) {
                     updateNotification("Mencetak ${job.optString("docType", "job")}")
-                    val printed = processJob(job)
+                    val printed = processJob(job, station)
                     updateNotification(
                         if (printed) {
                             "Terhubung · ${GatewayConfig.getPrintAgentStation(this)}"
@@ -84,7 +97,7 @@ class PrintAgentService : Service() {
                 Thread.currentThread().interrupt()
                 return
             } catch (error: Exception) {
-                Log.w(TAG, "Print Agent loop terganggu: ${error.message}")
+                Log.w(TAG, "Print Agent worker-$workerId terganggu: ${error.message}")
                 val message = error.message.orEmpty()
                 updateNotification(
                     if (message.contains("Token Print Agent ditolak", ignoreCase = true)) {
@@ -104,12 +117,12 @@ class PrintAgentService : Service() {
         }
     }
 
-    private fun pullJob(): JSONObject? {
+    private fun pullJob(station: String): JSONObject? {
         val apiBase = GatewayConfig.getApiBaseUrl(this).trimEnd('/')
         val token = GatewayConfig.getPrintAgentToken(this)
-        val station = URLEncoder.encode(GatewayConfig.getPrintAgentStation(this), "UTF-8")
-        val agentName = URLEncoder.encode("AndroidPrintBridge-${Build.MODEL}".take(60), "UTF-8")
-        val url = URL("$apiBase/api/v1/print/agent/pull?station=$station&waitMs=15000&agentName=$agentName")
+        val encodedStation = URLEncoder.encode(station, "UTF-8")
+        val agentName = URLEncoder.encode("AndroidPrintBridge-${Build.MODEL}-W$station".take(60), "UTF-8")
+        val url = URL("$apiBase/api/v1/print/agent/pull?station=$encodedStation&waitMs=15000&agentName=$agentName")
         val connection = (url.openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 8000
@@ -118,7 +131,7 @@ class PrintAgentService : Service() {
             setRequestProperty("Cache-Control", "no-cache")
             setRequestProperty("Connection", "close")
             setRequestProperty("X-Agent-Token", token)
-            setRequestProperty("X-Agent-Name", "AndroidPrintBridge-${Build.MODEL}".take(60))
+            setRequestProperty("X-Agent-Name", "AndroidPrintBridge-${Build.MODEL}-W$station".take(60))
         }
         return try {
             val code = connection.responseCode
@@ -135,7 +148,7 @@ class PrintAgentService : Service() {
         }
     }
 
-    private fun processJob(job: JSONObject): Boolean {
+    private fun processJob(job: JSONObject, station: String): Boolean {
         val jobId = job.optString("jobId")
         var success = false
         var errorMessage: String? = null
@@ -158,25 +171,37 @@ class PrintAgentService : Service() {
             errorMessage = error.message ?: "Gagal mencetak ke printer"
             Log.w(TAG, "Gagal mencetak ${job.optString("jobId")}: $errorMessage")
         } finally {
-            queueAndSendAck(jobId, success, errorMessage, job.optBoolean("isTest", false))
+            queueAndSendAck(jobId, success, errorMessage, job.optBoolean("isTest", false), station)
         }
         return success
     }
 
-    private fun buildAckPayload(jobId: String, success: Boolean, errorMessage: String?, isTest: Boolean): JSONObject? {
+    private fun buildAckPayload(
+        jobId: String,
+        success: Boolean,
+        errorMessage: String?,
+        isTest: Boolean,
+        station: String
+    ): JSONObject? {
         if (jobId.isEmpty()) return null
         return JSONObject().apply {
             put("jobId", jobId)
             put("success", success)
             put("isTest", isTest)
-            put("station", GatewayConfig.getPrintAgentStation(this@PrintAgentService))
-            put("agentName", "AndroidPrintBridge-${Build.MODEL}".take(60))
+            put("station", station)
+            put("agentName", "AndroidPrintBridge-${Build.MODEL}-W$station".take(60))
             if (!errorMessage.isNullOrBlank()) put("errorMessage", errorMessage)
         }
     }
 
-    private fun queueAndSendAck(jobId: String, success: Boolean, errorMessage: String?, isTest: Boolean) {
-        val payload = buildAckPayload(jobId, success, errorMessage, isTest) ?: return
+    private fun queueAndSendAck(
+        jobId: String,
+        success: Boolean,
+        errorMessage: String?,
+        isTest: Boolean,
+        station: String
+    ) {
+        val payload = buildAckPayload(jobId, success, errorMessage, isTest, station) ?: return
         val payloadText = payload.toString()
         enqueuePendingAck(payloadText)
         if (sendAckPayload(payloadText)) {
@@ -202,7 +227,7 @@ class PrintAgentService : Service() {
                     setRequestProperty("Connection", "close")
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("X-Agent-Token", token)
-                    setRequestProperty("X-Agent-Name", "AndroidPrintBridge-${Build.MODEL}".take(60))
+                    setRequestProperty("X-Agent-Name", JSONObject(payload).optString("agentName"))
                 }
                 connection.outputStream.use { output: OutputStream ->
                     output.write(payload.toByteArray(Charsets.UTF_8))
@@ -243,27 +268,31 @@ class PrintAgentService : Service() {
     }
 
     private fun enqueuePendingAck(payload: String) {
-        val jobId = JSONObject(payload).optString("jobId")
-        if (jobId.isBlank()) return
-        val current = readPendingAcks()
-        for (index in 0 until current.length()) {
-            if (current.optJSONObject(index)?.optString("jobId") == jobId) return
+        synchronized(pendingAckLock) {
+            val jobId = JSONObject(payload).optString("jobId")
+            if (jobId.isBlank()) return
+            val current = readPendingAcks()
+            for (index in 0 until current.length()) {
+                if (current.optJSONObject(index)?.optString("jobId") == jobId) return
+            }
+            current.put(JSONObject(payload))
+            val trimmed = JSONArray()
+            val start = maxOf(0, current.length() - MAX_PENDING_ACKS)
+            for (index in start until current.length()) trimmed.put(current.getJSONObject(index))
+            pendingAckPrefs().edit().putString(KEY_PENDING_ACKS, trimmed.toString()).apply()
         }
-        current.put(JSONObject(payload))
-        val trimmed = JSONArray()
-        val start = maxOf(0, current.length() - MAX_PENDING_ACKS)
-        for (index in start until current.length()) trimmed.put(current.getJSONObject(index))
-        pendingAckPrefs().edit().putString(KEY_PENDING_ACKS, trimmed.toString()).apply()
     }
 
     private fun removePendingAck(jobId: String) {
-        val current = readPendingAcks()
-        val remaining = JSONArray()
-        for (index in 0 until current.length()) {
-            val item = current.optJSONObject(index) ?: continue
-            if (item.optString("jobId") != jobId) remaining.put(item)
+        synchronized(pendingAckLock) {
+            val current = readPendingAcks()
+            val remaining = JSONArray()
+            for (index in 0 until current.length()) {
+                val item = current.optJSONObject(index) ?: continue
+                if (item.optString("jobId") != jobId) remaining.put(item)
+            }
+            pendingAckPrefs().edit().putString(KEY_PENDING_ACKS, remaining.toString()).apply()
         }
-        pendingAckPrefs().edit().putString(KEY_PENDING_ACKS, remaining.toString()).apply()
     }
 
     private fun flushPendingAcks(): Boolean {

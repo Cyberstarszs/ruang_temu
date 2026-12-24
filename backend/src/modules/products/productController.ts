@@ -4,6 +4,27 @@ import { pool } from '../../config/database';
 import { emitToClients } from '../../services/websocketService';
 import { saveValidatedBase64Image } from '../../utils/imageUpload';
 
+type ProductPrintTarget = 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE';
+
+async function resolveCategoryPrintTarget(category: string): Promise<ProductPrintTarget> {
+  const normalizedCategory = category.trim();
+  const result = await pool.query(
+    `SELECT default_print_target
+     FROM product_categories
+     WHERE LOWER(name) = LOWER($1)
+     LIMIT 1`,
+    [normalizedCategory]
+  );
+
+  const configured = result.rows[0]?.default_print_target;
+  if (configured === 'BAR_PRINTER' || configured === 'KITCHEN_PRINTER' || configured === 'NONE') {
+    return configured;
+  }
+
+  // Safe fallback for installations created before category defaults existed.
+  return /^(makanan|camilan)$/i.test(normalizedCategory) ? 'KITCHEN_PRINTER' : 'BAR_PRINTER';
+}
+
 export async function getCategories(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const result = await pool.query(`
@@ -312,7 +333,7 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       return;
     }
 
-    const station = print_target || 'BAR_PRINTER';
+    const station: ProductPrintTarget = print_target || await resolveCategoryPrintTarget(cleanCategory);
     if (!['BAR_PRINTER', 'KITCHEN_PRINTER', 'NONE'].includes(station)) {
       res.status(400).json({ success: false, message: 'Target station printer harus BAR_PRINTER, KITCHEN_PRINTER, atau NONE.' });
       return;
@@ -366,6 +387,15 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     const { sku, name, category, price, print_target, is_favorite, is_force_sold_out, image_url } = req.body;
     const cleanCategory = typeof category === 'string' ? category.trim().slice(0, 50) : category;
 
+    const existingProduct = await pool.query(
+      `SELECT category, print_target FROM products WHERE id = $1 LIMIT 1`,
+      [id]
+    );
+    if (existingProduct.rows.length === 0) {
+      res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
+      return;
+    }
+
     if (price !== undefined) {
       const numericPrice = Number(price);
       if (!Number.isFinite(numericPrice) || numericPrice < 0) {
@@ -380,7 +410,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     }
 
     if (cleanCategory) {
-      const station = print_target || 'BAR_PRINTER';
+    const station: ProductPrintTarget = print_target || await resolveCategoryPrintTarget(cleanCategory);
       await pool.query(
         `INSERT INTO product_categories (name, default_print_target, sort_order)
          VALUES ($1, $2::target_station_printer, 100)
@@ -388,6 +418,12 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
         [cleanCategory, station]
       );
     }
+
+    const targetForUpdate = print_target !== undefined
+      ? print_target
+      : cleanCategory && String(existingProduct.rows[0].category || '').toLowerCase() !== cleanCategory.toLowerCase()
+        ? await resolveCategoryPrintTarget(cleanCategory)
+        : undefined;
 
     const result = await pool.query(`
       UPDATE products
@@ -407,7 +443,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       name?.trim(),
       cleanCategory,
       price !== undefined ? Number(price) : null,
-      print_target,
+      targetForUpdate,
       is_favorite !== undefined ? Boolean(is_favorite) : null,
       is_force_sold_out !== undefined ? Boolean(is_force_sold_out) : null,
       image_url,

@@ -12,6 +12,9 @@ import java.util.UUID
 /** Direct ESC/POS transport for paired Bluetooth Classic printers. */
 object BluetoothPrinter {
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private val connectionLock = Any()
+    private var connectedAddress: String? = null
+    private var connectedSocket: android.bluetooth.BluetoothSocket? = null
 
     fun pairedDevices(context: Context): List<Pair<String, String>> {
         if (!hasConnectPermission(context)) return emptyList()
@@ -32,34 +35,78 @@ object BluetoothPrinter {
             ?: return Result.failure(IOException("Perangkat ini tidak mendukung Bluetooth."))
         if (!adapter.isEnabled) return Result.failure(IOException("Bluetooth Android belum aktif."))
 
-        var socket: android.bluetooth.BluetoothSocket? = null
-        return try {
-            val device: BluetoothDevice = adapter.getRemoteDevice(address)
-            try { adapter.cancelDiscovery() } catch (_: SecurityException) { }
-            socket = try {
-                device.createRfcommSocketToServiceRecord(sppUuid)
-            } catch (_: IOException) {
-                device.createInsecureRfcommSocketToServiceRecord(sppUuid)
+        synchronized(connectionLock) {
+            return try {
+                val device: BluetoothDevice = adapter.getRemoteDevice(address)
+                try { adapter.cancelDiscovery() } catch (_: SecurityException) { }
+
+                // Reuse the RFCOMM connection when possible. Reconnecting for every
+                // receipt is a noticeable source of delay on thermal printers.
+                val socket = getConnectedSocket(device, address)
+                try {
+                    socket.outputStream.write(data)
+                    socket.outputStream.flush()
+                } catch (writeError: IOException) {
+                    closeConnection()
+                    val retrySocket = getConnectedSocket(device, address)
+                    retrySocket.outputStream.write(data)
+                    retrySocket.outputStream.flush()
+                }
+                Result.success(Unit)
+            } catch (error: Exception) {
+                closeConnection()
+                Result.failure(error)
             }
-            var activeSocket = requireNotNull(socket)
-            try {
-                activeSocket.connect()
-            } catch (secureError: IOException) {
-                try { activeSocket.close() } catch (_: Exception) { }
-                activeSocket = device.createInsecureRfcommSocketToServiceRecord(sppUuid)
-                socket = activeSocket
-                activeSocket.connect()
-            }
-            activeSocket.outputStream.use { output ->
-                output.write(data)
-                output.flush()
-            }
-            Result.success(Unit)
-        } catch (error: Exception) {
-            Result.failure(error)
-        } finally {
-            try { socket?.close() } catch (_: Exception) { }
         }
+    }
+
+    /** Opens the saved printer connection in the background so the first receipt is not delayed. */
+    fun warmUp(context: Context, address: String): Result<Unit> {
+        if (!hasConnectPermission(context)) return Result.failure(SecurityException("Izin Bluetooth belum diberikan."))
+        if (address.isBlank()) return Result.failure(IllegalArgumentException("Printer Bluetooth belum dipilih."))
+        val adapter = BluetoothAdapter.getDefaultAdapter()
+            ?: return Result.failure(IOException("Perangkat ini tidak mendukung Bluetooth."))
+        if (!adapter.isEnabled) return Result.failure(IOException("Bluetooth Android belum aktif."))
+
+        synchronized(connectionLock) {
+            return try {
+                try { adapter.cancelDiscovery() } catch (_: SecurityException) { }
+                getConnectedSocket(adapter.getRemoteDevice(address), address)
+                Result.success(Unit)
+            } catch (error: Exception) {
+                closeConnection()
+                Result.failure(error)
+            }
+        }
+    }
+
+    private fun getConnectedSocket(device: BluetoothDevice, address: String): android.bluetooth.BluetoothSocket {
+        val existing = connectedSocket
+        if (existing != null && existing.isConnected && connectedAddress == address) return existing
+
+        closeConnection()
+        val secureSocket = try {
+            device.createRfcommSocketToServiceRecord(sppUuid)
+        } catch (_: IOException) {
+            device.createInsecureRfcommSocketToServiceRecord(sppUuid)
+        }
+
+        val activeSocket = try {
+            secureSocket.connect()
+            secureSocket
+        } catch (secureError: IOException) {
+            try { secureSocket.close() } catch (_: Exception) { }
+            device.createInsecureRfcommSocketToServiceRecord(sppUuid).also { it.connect() }
+        }
+        connectedAddress = address
+        connectedSocket = activeSocket
+        return activeSocket
+    }
+
+    private fun closeConnection() {
+        try { connectedSocket?.close() } catch (_: Exception) { }
+        connectedSocket = null
+        connectedAddress = null
     }
 
     private fun hasConnectPermission(context: Context): Boolean =

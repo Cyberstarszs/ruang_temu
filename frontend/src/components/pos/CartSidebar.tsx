@@ -169,19 +169,19 @@ export function CartSidebar({
 
   const handleOpenHoldModal = () => {
     if (cart.length === 0 || isHoldingOrder) return;
-    setHoldNameInput((heldCustomerName || customer?.name || takeawayName || '').trim());
+    setHoldNameInput(customer?.name?.trim() || '');
     setHoldNoteInput(orderNote || '');
-    setHoldError(null);
+    setHoldError(customer?.id ? null : 'Pilih Member CRM terlebih dahulu. Pesanan tahan hanya untuk member CRM.');
     setHoldModalOpen(true);
   };
 
   const submitHoldOrder = async (printToStations: boolean) => {
     if (isHoldingOrder) return;
-    const trimmedName = holdNameInput.trim();
-    if (!trimmedName) {
-      setHoldError('Nama pelanggan wajib diisi agar pesanan mudah dicari nanti.');
+    if (!customer?.id) {
+      setHoldError('Pilih Member CRM terlebih dahulu. Pesanan tahan hanya untuk member CRM.');
       return;
     }
+    const trimmedName = holdNameInput.trim();
     setHoldError(null);
     setIsHoldingOrder(true);
     try {
@@ -1581,37 +1581,27 @@ export function CartSidebar({
                   }}
                 >
                   <User size={13} />
-                  <span>Nama Pelanggan</span>
+                  <span>Member CRM</span>
                   <span style={{ color: '#dc2626' }}>*</span>
                 </label>
-                <input
+                <div
                   id="hold-customer-name-input"
-                  type="text"
-                  autoFocus
-                  maxLength={100}
-                  disabled={isHoldingOrder}
-                  value={holdNameInput}
-                  onChange={(e) => {
-                    setHoldNameInput(e.target.value);
-                    if (holdError) setHoldError(null);
-                  }}
-                  placeholder="Contoh: Pak Budi / Meja 4 / PT Maju"
                   style={{
                     width: '100%',
                     padding: '10px 12px',
                     borderRadius: '8px',
-                    border: holdError ? '1.5px solid #dc2626' : '1.5px solid #cbd5e1',
-                    backgroundColor: '#ffffff',
-                    color: '#1c2826',
+                    border: customer?.id ? '1.5px solid #b7c7b9' : '1.5px solid #fca5a5',
+                    backgroundColor: customer?.id ? '#f3f6f3' : '#fef2f2',
+                    color: customer?.id ? '#1c2826' : '#991b1b',
                     fontSize: '13.5px',
                     fontWeight: 500,
-                    outline: 'none',
                     boxSizing: 'border-box',
-                    boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.04)',
                   }}
-                />
+                >
+                  {customer?.id ? `${customer.name} · ${customer.tier || 'CLASSIC'}` : 'Belum memilih Member CRM'}
+                </div>
                 <p style={{ fontSize: '11px', color: '#64748b', margin: '5px 0 0' }}>
-                  Disimpan ke database PostgreSQL — tetap aman meski berganti kasir, hari, atau perangkat.
+                  Pilih member dari tombol Member CRM sebelum menahan pesanan.
                 </p>
               </div>
 

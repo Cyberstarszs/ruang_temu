@@ -152,11 +152,12 @@ export function AdminProductsView() {
 
   // Auto-detect printer station from category
   const getAutoStation = (category: string): 'BAR_PRINTER' | 'KITCHEN_PRINTER' | 'NONE' => {
-    const matched = categoryItems.find((c) => c.name === category);
+    const normalizedCategory = category.trim().toLowerCase();
+    const matched = categoryItems.find((c) => c.name.trim().toLowerCase() === normalizedCategory);
     if (matched?.default_print_target) {
       return matched.default_print_target;
     }
-    if (category === 'Makanan' || category === 'Camilan') {
+    if (normalizedCategory === 'makanan' || normalizedCategory === 'camilan') {
       return 'KITCHEN_PRINTER';
     }
     return 'BAR_PRINTER';

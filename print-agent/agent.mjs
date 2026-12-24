@@ -9,6 +9,7 @@ const STATION = ['ALL', 'BAR', 'KITCHEN'].includes((process.env.STATION || 'ALL'
 const AGENT_NAME = (process.env.AGENT_NAME || `NodeBridge-${os.hostname()}`).slice(0, 60);
 const WAIT_MS = 15000;
 const TCP_TIMEOUT_MS = 3500;
+const WORKER_STATIONS = STATION === 'ALL' ? ['BAR', 'KITCHEN', 'CASHIER'] : [STATION];
 
 if (!AGENT_TOKEN) {
   console.error('[PrintAgent] ERROR: AGENT_TOKEN wajib diisi!');
@@ -47,7 +48,7 @@ function sendRawTcp(ip, port, buffer) {
   });
 }
 
-async function sendAck(jobId, success, errorMessage, isTest) {
+async function sendAck(jobId, success, errorMessage, isTest, station, agentName) {
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const res = await fetch(`${API_URL}/api/v1/print/agent/ack`, {
@@ -55,15 +56,15 @@ async function sendAck(jobId, success, errorMessage, isTest) {
         headers: {
           'Content-Type': 'application/json',
           'X-Agent-Token': AGENT_TOKEN,
-          'X-Agent-Name': AGENT_NAME,
+          'X-Agent-Name': agentName,
         },
         body: JSON.stringify({
           jobId,
           success,
           errorMessage: errorMessage || undefined,
           isTest: Boolean(isTest),
-          station: STATION,
-          agentName: AGENT_NAME,
+          station,
+          agentName,
         }),
         signal: AbortSignal.timeout(8000),
       });
@@ -83,24 +84,18 @@ async function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-async function loop() {
-  console.log('====================================================');
-  console.log(`  RUANG TEMU PRINT BRIDGE AKTIF`);
-  console.log(`  Server  : ${API_URL}`);
-  console.log(`  Station : ${STATION}`);
-  console.log(`  Agent   : ${AGENT_NAME}`);
-  console.log('====================================================');
-
+async function workerLoop(workerId, station) {
   let backoffMs = 1500;
+  const workerAgentName = `${AGENT_NAME}-${station}`.slice(0, 60);
 
   while (true) {
     try {
-      const pullUrl = `${API_URL}/api/v1/print/agent/pull?station=${encodeURIComponent(STATION)}&waitMs=${WAIT_MS}&agentName=${encodeURIComponent(AGENT_NAME)}`;
+      const pullUrl = `${API_URL}/api/v1/print/agent/pull?station=${encodeURIComponent(station)}&waitMs=${WAIT_MS}&agentName=${encodeURIComponent(workerAgentName)}`;
       const res = await fetch(pullUrl, {
         method: 'GET',
         headers: {
           'X-Agent-Token': AGENT_TOKEN,
-          'X-Agent-Name': AGENT_NAME,
+          'X-Agent-Name': workerAgentName,
         },
         signal: AbortSignal.timeout(WAIT_MS + 7000),
       });
@@ -120,27 +115,35 @@ async function loop() {
 
       if (data?.hasJob && data?.job) {
         const { jobId, docType, targetIp, targetPort, payloadBase64, isTest } = data.job;
-        console.log(`[PrintAgent] Menerima tiket ${docType} (${jobId}) -> ${targetIp}:${targetPort}`);
+        console.log(`[PrintAgent] worker-${workerId} menerima tiket ${docType} (${jobId}) -> ${targetIp}:${targetPort}`);
 
         const rawBuffer = Buffer.from(payloadBase64 || '', 'base64');
         const tcpRes = await sendRawTcp(targetIp, Number(targetPort) || 9100, rawBuffer);
 
         if (tcpRes.ok) {
-          console.log(`[PrintAgent] OK -> ${targetIp}:${targetPort}`);
-          await sendAck(jobId, true, '', isTest);
+          console.log(`[PrintAgent] worker-${workerId} OK -> ${targetIp}:${targetPort}`);
+          await sendAck(jobId, true, '', isTest, station, workerAgentName);
         } else {
-          console.error(`[PrintAgent] GAGAL -> ${targetIp}:${targetPort}: ${tcpRes.errMsg}`);
-          await sendAck(jobId, false, tcpRes.errMsg, isTest);
+          console.error(`[PrintAgent] worker-${workerId} GAGAL -> ${targetIp}:${targetPort}: ${tcpRes.errMsg}`);
+          await sendAck(jobId, false, tcpRes.errMsg, isTest, station, workerAgentName);
         }
 
         await sleep(150);
       }
     } catch (err) {
-      console.warn(`[PrintAgent] Koneksi terganggu (${err?.message || err}). Coba lagi dalam ${backoffMs}ms...`);
+      console.warn(`[PrintAgent] worker-${workerId} koneksi terganggu (${err?.message || err}). Coba lagi dalam ${backoffMs}ms...`);
       await sleep(backoffMs);
       backoffMs = Math.min(backoffMs * 2, 15000);
     }
   }
 }
 
-loop();
+console.log('====================================================');
+console.log(`  RUANG TEMU PRINT BRIDGE AKTIF`);
+console.log(`  Server  : ${API_URL}`);
+console.log(`  Station : ${STATION}`);
+console.log(`  Agent   : ${AGENT_NAME}`);
+console.log(`  Workers : ${WORKER_STATIONS.join(', ')}`);
+console.log('====================================================');
+
+await Promise.all(WORKER_STATIONS.map((station, index) => workerLoop(index + 1, station)));

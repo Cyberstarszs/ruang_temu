@@ -843,6 +843,8 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   // Reprint Receipt from Order History
   const handleReprintReceipt = (order: Order) => {
     const payment = order.payments?.[0];
+    // Close the history layer first so it cannot cover the receipt preview modal.
+    setOrderHistoryOpen(false);
     setReceiptCheckerOnly(false);
     setReceiptAutoPrint(false);
     setReceiptData({
