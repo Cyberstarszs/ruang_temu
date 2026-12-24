@@ -46,6 +46,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONArray
 
 class MainActivity : AppCompatActivity() {
@@ -68,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingGeoCallback: GeolocationPermissions.Callback? = null
     private var startupNotificationPermissionInFlight = false
     private val printExecutor = Executors.newCachedThreadPool()
+    private val bluetoothWarmupInFlight = AtomicBoolean(false)
 
     private val runtimePermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -596,12 +598,25 @@ class MainActivity : AppCompatActivity() {
         if (address.isBlank() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
         ) return
+        if (!bluetoothWarmupInFlight.compareAndSet(false, true)) return
 
         printExecutor.execute {
-            val result = BluetoothPrinter.warmUp(this, address)
-            reportLocalPrinterStatus(result.isSuccess, result.exceptionOrNull()?.message)
-            if (result.isFailure) {
-                android.util.Log.w("RuangTemuBluetooth", "Koneksi awal printer kasir belum siap: ${result.exceptionOrNull()?.message}")
+            try {
+                var result = BluetoothPrinter.warmUp(this, address)
+                var attempt = 1
+                while (result.isFailure && attempt < 3) {
+                    Thread.sleep(700L * attempt)
+                    result = BluetoothPrinter.warmUp(this, address)
+                    attempt++
+                }
+                reportLocalPrinterStatus(result.isSuccess, result.exceptionOrNull()?.message)
+                if (result.isFailure) {
+                    android.util.Log.w("RuangTemuBluetooth", "Koneksi awal printer kasir belum siap setelah $attempt percobaan: ${result.exceptionOrNull()?.message}")
+                }
+            } catch (error: Exception) {
+                android.util.Log.w("RuangTemuBluetooth", "Warm-up Bluetooth gagal: ${error.message}")
+            } finally {
+                bluetoothWarmupInFlight.set(false)
             }
         }
     }

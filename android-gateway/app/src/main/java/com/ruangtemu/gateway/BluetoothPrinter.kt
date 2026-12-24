@@ -85,22 +85,42 @@ object BluetoothPrinter {
         if (existing != null && existing.isConnected && connectedAddress == address) return existing
 
         closeConnection()
-        val secureSocket = try {
-            device.createRfcommSocketToServiceRecord(sppUuid)
-        } catch (_: IOException) {
-            device.createInsecureRfcommSocketToServiceRecord(sppUuid)
+        val socketFactories = listOf<() -> android.bluetooth.BluetoothSocket>(
+            { device.createInsecureRfcommSocketToServiceRecord(sppUuid) },
+            { device.createRfcommSocketToServiceRecord(sppUuid) },
+            { createChannelOneSocket(device) },
+        )
+
+        var lastError: Exception? = null
+        var activeSocket: android.bluetooth.BluetoothSocket? = null
+        for (factory in socketFactories) {
+            val candidate = try {
+                factory()
+            } catch (error: Exception) {
+                lastError = error
+                null
+            } ?: continue
+
+            try {
+                candidate.connect()
+                activeSocket = candidate
+                break
+            } catch (error: Exception) {
+                lastError = error
+                try { candidate.close() } catch (_: Exception) { }
+            }
         }
 
-        val activeSocket = try {
-            secureSocket.connect()
-            secureSocket
-        } catch (secureError: IOException) {
-            try { secureSocket.close() } catch (_: Exception) { }
-            device.createInsecureRfcommSocketToServiceRecord(sppUuid).also { it.connect() }
-        }
+        val connected = activeSocket ?: throw (lastError ?: IOException("Printer Bluetooth menolak koneksi."))
         connectedAddress = address
-        connectedSocket = activeSocket
-        return activeSocket
+        connectedSocket = connected
+        return connected
+    }
+
+    /** Fallback used by low-cost thermal printers that expose SPP only on RFCOMM channel 1. */
+    private fun createChannelOneSocket(device: BluetoothDevice): android.bluetooth.BluetoothSocket {
+        val method = device.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+        return method.invoke(device, 1) as android.bluetooth.BluetoothSocket
     }
 
     private fun closeConnection() {
