@@ -19,7 +19,9 @@ function parseFaceDescriptor(raw: any): number[] | null {
   if (!Array.isArray(raw) || raw.length !== 128) return null;
   const nums = raw.map(Number);
   if (nums.some((n) => !Number.isFinite(n))) return null;
-  return nums;
+  const norm = Math.sqrt(nums.reduce((sum, value) => sum + value * value, 0));
+  if (!Number.isFinite(norm) || norm < 0.1) return null;
+  return nums.map((value) => Number((value / norm).toFixed(8)));
 }
 
 export async function login(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -166,6 +168,13 @@ export async function createUser(req: Request, res: Response, next: NextFunction
       res.status(400).json({ success: false, message: 'Data scan wajah tidak valid.' });
       return;
     }
+    if (role === 'EMPLOYEE' && !parsedDescriptor) {
+      res.status(400).json({
+        success: false,
+        message: 'Scan wajah wajib disimpan saat membuat akun karyawan agar absensi dapat digunakan.',
+      });
+      return;
+    }
 
     let facePhotoUrl: string | null = null;
     if (typeof face_photo === 'string' && face_photo.trim().startsWith('data:image/')) {
@@ -213,12 +222,16 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
     const { id } = req.params;
     const { name, username, role, pin_code, password, face_descriptor, face_photo, clear_face } = req.body;
 
-    const userRes = await pool.query('SELECT id, name, username, role, pin_code, is_active FROM users WHERE id = $1', [id]);
+    const userRes = await pool.query(
+      'SELECT id, name, username, role, pin_code, face_descriptor, is_active FROM users WHERE id = $1',
+      [id]
+    );
     if (userRes.rows.length === 0) {
       res.status(404).json({ success: false, message: 'Pengguna tidak ditemukan.' });
       return;
     }
     const targetUser = userRes.rows[0];
+    const nextRole = role && ['OWNER', 'CASHIER', 'EMPLOYEE'].includes(role) ? role : targetUser.role;
 
     // If changing role from OWNER to non-OWNER, verify there is another active OWNER
     if (targetUser.role === 'OWNER' && role && role !== 'OWNER') {
@@ -286,6 +299,13 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
 
     // Face biometric update / reset
     if (clear_face === true) {
+      if (nextRole === 'EMPLOYEE' && targetUser.is_active) {
+        res.status(400).json({
+          success: false,
+          message: 'Wajah karyawan aktif tidak dapat dihapus. Daftarkan wajah baru terlebih dahulu atau nonaktifkan akunnya.',
+        });
+        return;
+      }
       updates.push(`face_descriptor = NULL`);
       updates.push(`face_photo_url = NULL`);
     } else if (face_descriptor !== undefined) {
@@ -304,6 +324,15 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
           values.push(savedUrl);
         }
       }
+    }
+
+    const faceWillExist = clear_face === true ? false : face_descriptor !== undefined ? true : Boolean(targetUser.face_descriptor);
+    if (nextRole === 'EMPLOYEE' && targetUser.is_active && !faceWillExist) {
+      res.status(400).json({
+        success: false,
+        message: 'Akun karyawan aktif wajib memiliki data scan wajah agar dapat melakukan absensi.',
+      });
+      return;
     }
 
     if (updates.length === 0) {

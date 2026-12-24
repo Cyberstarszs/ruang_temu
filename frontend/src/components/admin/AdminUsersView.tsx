@@ -199,6 +199,11 @@ export function AdminUsersView() {
       return;
     }
 
+    if (role === 'EMPLOYEE' && !addFaceCapture) {
+      setModalError('Scan wajah wajib diselesaikan untuk akun Karyawan agar dapat melakukan absensi.');
+      return;
+    }
+
     setIsCreatingUser(true);
     setModalError('');
     try {
@@ -1448,7 +1453,7 @@ export function AdminUsersView() {
               {/* Scan Wajah Karyawan (Edit) */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>
-                  Data Wajah Absensi (Opsional)
+                  Data Wajah Absensi {editingUser.role === 'EMPLOYEE' || editRole === 'EMPLOYEE' ? '(Wajib untuk Karyawan)' : '(Opsional)'}
                 </label>
                 <FaceScanner
                   mode="enroll"

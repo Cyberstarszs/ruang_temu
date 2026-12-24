@@ -103,7 +103,7 @@ export function AdminSettingsView() {
   const [attendanceClockInTime, setAttendanceClockInTime] = useState('09:00');
   const [attendanceClockOutTime, setAttendanceClockOutTime] = useState('17:00');
   const [attendanceLateTolerance, setAttendanceLateTolerance] = useState('15');
-  const [attendanceRequireCafeWifi, setAttendanceRequireCafeWifi] = useState(true);
+  const [attendanceRequireCafeWifi, setAttendanceRequireCafeWifi] = useState(false);
   const [attendanceAllowedIps, setAttendanceAllowedIps] = useState('192.168.0.,192.168.1.,127.0.0.1,::1');
   const [attendanceMinFaceMatchPct, setAttendanceMinFaceMatchPct] = useState('78');
   const [attendanceMaxGpsAccuracy, setAttendanceMaxGpsAccuracy] = useState('100');
@@ -207,7 +207,7 @@ export function AdminSettingsView() {
             ? String(d.attendance_late_tolerance_minutes)
             : '15'
         );
-        setAttendanceRequireCafeWifi(d.attendance_require_cafe_wifi !== false);
+        setAttendanceRequireCafeWifi(d.attendance_require_cafe_wifi === true);
         setAttendanceAllowedIps(d.attendance_allowed_ips || '192.168.0.,192.168.1.,127.0.0.1,::1');
         setAttendanceMinFaceMatchPct(
           d.attendance_min_face_match_pct !== null && d.attendance_min_face_match_pct !== undefined
@@ -1740,7 +1740,7 @@ export function AdminSettingsView() {
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <ShieldCheck size={14} color="#57695b" />
-                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Proteksi Anti-Fake GPS (Wajib WiFi Kafe)</strong>
+                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Kunci Jaringan WiFi (Opsional)</strong>
                     </div>
                     <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#1c2826', cursor: 'pointer' }}>
                       <input
@@ -1753,7 +1753,7 @@ export function AdminSettingsView() {
                   </div>
 
                   <p style={{ margin: 0, fontSize: '11.5px', color: '#4b5563', lineHeight: 1.4 }}>
-                    Karyawan yang tidak terhubung ke IP/subnet WiFi resmi kafe otomatis ditolak meskipun memakai aplikasi Fake GPS di HP.
+                    Aktifkan hanya jika VPS dapat melihat IP publik/subnet jaringan kafe. Untuk penggunaan umum, GPS + wajah tetap menjadi pemeriksaan utama.
                   </p>
 
                   <div>

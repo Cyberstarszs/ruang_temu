@@ -92,10 +92,10 @@ function averageDescriptors(list: number[][]): number[] {
       out[i] += vec[i];
     }
   }
-  for (let i = 0; i < len; i++) {
-    out[i] = Number((out[i] / list.length).toFixed(6));
-  }
-  return out;
+  for (let i = 0; i < len; i++) out[i] /= list.length;
+  const norm = Math.sqrt(out.reduce((sum, value) => sum + value * value, 0));
+  if (!Number.isFinite(norm) || norm < 0.1) return out;
+  return out.map((value) => Number((value / norm).toFixed(8)));
 }
 
 function measureVideoBrightness(video: HTMLVideoElement): number {
@@ -517,6 +517,13 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
 
     let finalDescriptor: number[] | null = null;
     if (det?.descriptor) {
+      const box = det.detection?.box;
+      const faceWidthRatio = box && video.videoWidth > 0 ? box.width / video.videoWidth : 0;
+      const detectionScore = Number(det.detection?.score || 0);
+      const brightness = measureVideoBrightness(video);
+      if (detectionScore < 0.55 || faceWidthRatio < 0.18 || brightness < 38) {
+        return null;
+      }
       finalDescriptor = averageDescriptors([...recent.slice(-4), Array.from(det.descriptor) as number[]]);
     } else if (recent.length > 0) {
       finalDescriptor = averageDescriptors(recent);

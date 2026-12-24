@@ -502,7 +502,7 @@ ALTER TABLE cashier_shifts ADD COLUMN IF NOT EXISTS opening_approved_by_manager_
 ALTER TABLE cash_movements ADD COLUMN IF NOT EXISTS payment_channel VARCHAR(20) NOT NULL DEFAULT 'CASH';
 
 -- Kontrol Keamanan Absensi Anti-Fake GPS & Akurasi Presensi
-ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_require_cafe_wifi BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_require_cafe_wifi BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_allowed_ips TEXT NOT NULL DEFAULT '192.168.0.,192.168.1.,127.0.0.1,::1';
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_min_face_match_pct INT NOT NULL DEFAULT 78;
 ALTER TABLE store_settings ADD COLUMN IF NOT EXISTS attendance_max_gps_accuracy_meters INT NOT NULL DEFAULT 100;

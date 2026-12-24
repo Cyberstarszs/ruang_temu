@@ -134,7 +134,9 @@ function parseDescriptor(raw: any): number[] | null {
   if (!Array.isArray(raw) || raw.length !== 128) return null;
   const arr = raw.map(Number);
   if (arr.some((n) => !Number.isFinite(n))) return null;
-  return arr;
+  const norm = Math.sqrt(arr.reduce((sum, value) => sum + value * value, 0));
+  if (!Number.isFinite(norm) || norm < 0.1) return null;
+  return arr.map((value) => value / norm);
 }
 
 async function saveAttendancePhoto(base64Str: string | undefined, prefix: string): Promise<string | null> {
@@ -172,7 +174,7 @@ async function getAttendanceConfig() {
     requireCafeWifi:
       s.attendance_require_cafe_wifi !== null && s.attendance_require_cafe_wifi !== undefined
         ? Boolean(s.attendance_require_cafe_wifi)
-        : true,
+        : false,
     allowedIps: s.attendance_allowed_ips || DEFAULT_ALLOWED_IPS,
     minFaceMatchPct:
       s.attendance_min_face_match_pct !== null && s.attendance_min_face_match_pct !== undefined
@@ -208,9 +210,13 @@ async function verifyUserFaceAndGps(
     [userId]
   );
   const storedRaw = userRes.rows[0]?.face_descriptor;
-  const storedDescriptor = parseDescriptor(
-    typeof storedRaw === 'string' ? JSON.parse(storedRaw) : storedRaw
-  );
+  let storedDescriptor: number[] | null = null;
+  try {
+    storedDescriptor = parseDescriptor(typeof storedRaw === 'string' ? JSON.parse(storedRaw) : storedRaw);
+  } catch {
+    // Treat corrupted biometric data as an enrollment problem, not an API crash.
+    storedDescriptor = null;
+  }
 
   if (!storedDescriptor) {
     throw {
