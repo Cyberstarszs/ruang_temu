@@ -167,18 +167,16 @@ export function AdminSettingsView() {
         setAutoPrintBar(d.auto_print_bar !== false);
         setAutoPrintKitchen(d.auto_print_kitchen !== false);
         setCashierPrinterName(d.cashier_printer_name || 'VSC TM-80UW 80mm');
-        setCashierConnectionMode((d.cashier_connection_mode as CashierConnectionMode) || 'RAWBT');
+        // Ruang Temu uses the native APK path for the Bluetooth cashier printer.
+        setCashierConnectionMode('RAWBT');
         setCashierPrinterIp(d.cashier_printer_ip || '192.168.1.199');
         setCashierPrinterPort(String(d.cashier_printer_port || 9100));
         syncNativeCashierPrinter(d.cashier_printer_ip || '', d.cashier_printer_port || 9100);
         setOpenCashDrawerOnCash(d.open_cash_drawer_on_cash !== false);
         setBarPrinterName(d.bar_printer_name || 'Printer Bar Checker');
         setKitchenPrinterName(d.kitchen_printer_name || 'Printer Dapur Checker');
-        setPrinterDispatchMode(
-          d.printer_dispatch_mode === 'WEBHOOK'
-            ? 'RELAY_AGENT'
-            : ((d.printer_dispatch_mode as PrinterDispatchMode) || 'RELAY_AGENT')
-        );
+        // Bar and Kitchen always use the local APK Agent in this deployment.
+        setPrinterDispatchMode('RELAY_AGENT');
         setBarPrinterIp(d.bar_printer_ip || '192.168.1.200');
         setBarPrinterPort(String(d.bar_printer_port || 9100));
         setKitchenPrinterIp(d.kitchen_printer_ip || '192.168.1.201');
@@ -307,13 +305,13 @@ export function AdminSettingsView() {
         auto_print_bar: autoPrintBar,
         auto_print_kitchen: autoPrintKitchen,
         cashier_printer_name: cashierPrinterName.trim(),
-        cashier_connection_mode: cashierConnectionMode,
+        cashier_connection_mode: 'RAWBT',
         cashier_printer_ip: cashierPrinterIp.trim() || '192.168.1.199',
         cashier_printer_port: Number(cashierPrinterPort) || 9100,
         open_cash_drawer_on_cash: openCashDrawerOnCash,
         bar_printer_name: barPrinterName.trim(),
         kitchen_printer_name: kitchenPrinterName.trim(),
-        printer_dispatch_mode: printerDispatchMode,
+        printer_dispatch_mode: 'RELAY_AGENT',
         bar_printer_ip: barPrinterIp.trim() || '192.168.1.200',
         bar_printer_port: Number(barPrinterPort) || 9100,
         kitchen_printer_ip: kitchenPrinterIp.trim() || '192.168.1.201',
@@ -1125,7 +1123,7 @@ export function AdminSettingsView() {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
-                    Lebar Kertas Thermal Standar
+                    Ukuran Kertas
                   </label>
                   <div style={{ display: 'flex', gap: '8px' }}>
                     {(['58mm', '80mm'] as const).map((sz) => {
@@ -1147,7 +1145,7 @@ export function AdminSettingsView() {
                             cursor: 'pointer',
                           }}
                         >
-                          {sz === '58mm' ? '58 mm (32 Kolom POS)' : '80 mm (VSC TM-80UW · 48 Kolom)'}
+                          {sz === '58mm' ? '58 mm' : '80 mm'}
                         </button>
                       );
                     })}
@@ -1157,7 +1155,7 @@ export function AdminSettingsView() {
                 {/* Stasion 1: Kasir (VSC TM-80UW 80mm + RJ11 Cash Drawer) */}
                 <div style={{ background: '#fbfbf9', padding: '12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Kasir (VSC TM-80UW 80mm)</strong>
+                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Kasir</strong>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       {cashierConnectionMode === 'WIFI_BRIDGE' && printerDispatchMode !== 'CASHIER_ONLY' && (
                         <button
@@ -1174,7 +1172,7 @@ export function AdminSettingsView() {
                             cursor: testingRemoteStation ? 'wait' : 'pointer',
                           }}
                         >
-                          {testingRemoteStation === 'CASHIER' ? 'Menguji...' : 'Tes Kasir WiFi'}
+                          {testingRemoteStation === 'CASHIER' ? 'Menguji...' : 'Tes'}
                         </button>
                       )}
                       <button
@@ -1193,7 +1191,7 @@ export function AdminSettingsView() {
                         }}
                         title="Uji pulsa RJ11 pembuka laci uang"
                       >
-                        {testingRemoteStation === 'DRAWER' ? 'Menguji...' : 'Tes Buka Laci'}
+                          {testingRemoteStation === 'DRAWER' ? 'Menguji...' : 'Tes Laci'}
                       </button>
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
                         <input
@@ -1201,33 +1199,20 @@ export function AdminSettingsView() {
                           checked={autoPrintReceipt}
                           onChange={(e) => setAutoPrintReceipt(e.target.checked)}
                         />
-                        Auto-Cetak
+                        Otomatis
                       </label>
                     </div>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: cashierConnectionMode === 'WIFI_BRIDGE' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
-                    <input
-                      type="text"
-                      value={cashierPrinterName}
-                      onChange={(e) => setCashierPrinterName(e.target.value)}
-                      placeholder="Nama Printer Kasir (VSC TM-80UW)"
-                      style={{
-                        width: '100%',
-                        padding: '6px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #d1d5db',
-                        fontSize: '12px',
-                        outline: 'none',
-                      }}
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 0.6fr', gap: '6px' }}>
                     {cashierConnectionMode === 'WIFI_BRIDGE' && (
                       <>
                         <input
                           type="text"
                           value={cashierPrinterIp}
                           onChange={(e) => setCashierPrinterIp(e.target.value)}
-                          placeholder="IP: 192.168.1.199"
+                          aria-label="IP printer kasir"
+                          placeholder="IP printer"
                           style={{
                             width: '100%',
                             padding: '6px 8px',
@@ -1241,7 +1226,8 @@ export function AdminSettingsView() {
                           type="number"
                           value={cashierPrinterPort}
                           onChange={(e) => setCashierPrinterPort(e.target.value)}
-                          placeholder="9100"
+                          aria-label="Port printer kasir"
+                          placeholder="Port 9100"
                           style={{
                             width: '100%',
                             padding: '6px 8px',
@@ -1257,40 +1243,11 @@ export function AdminSettingsView() {
 
                   <div>
                     <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: '#4b5563', marginBottom: '4px' }}>
-                      Koneksi Printer Kasir (80-VIII-UELW: WiFi, LAN, Bluetooth &amp; USB; ESC/POS)
+                      Cara Cetak Struk Kasir
                     </label>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px' }}>
-                      {(
-                        [
-                          { id: 'RAWBT', label: 'APK Lokal (Bluetooth/TCP)', hint: 'Bluetooth kasir atau TCP printer lokal dari APK' },
-                          { id: 'WIFI_BRIDGE', label: 'WiFi Bridge (TCP 9100)', hint: 'VPS mengirim job melalui Agent di kafe' },
-                          { id: 'USB_BROWSER', label: 'USB Windows (Browser)', hint: 'Via driver Windows 80mm' },
-                        ] as const
-                      ).map((cm) => {
-                        const active = cashierConnectionMode === cm.id;
-                        return (
-                          <button
-                            key={cm.id}
-                            type="button"
-                            onClick={() => setCashierConnectionMode(cm.id)}
-                            style={{
-                              textAlign: 'left',
-                              padding: '7px 8px',
-                              borderRadius: '7px',
-                              border: `1px solid ${active ? '#57695b' : '#d1d5db'}`,
-                              background: active ? '#f2f5f1' : '#ffffff',
-                              color: active ? '#1c2826' : '#4b5563',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            <div style={{ fontSize: '11px', fontWeight: active ? 700 : 600 }}>{cm.label}</div>
-                            <div style={{ fontSize: '9.5px', color: '#6b7280', marginTop: '2px' }}>{cm.hint}</div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <div style={{ marginTop: '6px', fontSize: '10.5px', color: '#64748b' }}>
-                      Untuk WiFi langsung dari tablet, pilih Android Lokal, sambungkan printer dan tablet ke jaringan yang sama, lalu isi IP serta port printer di Pengaturan Server APK. Auto-cetak memakai TCP lokal.
+                    <div style={{ padding: '8px 10px', borderRadius: '7px', border: '1px solid #57695b', background: '#f2f5f1', color: '#1c2826' }}>
+                      <div style={{ fontSize: '11px', fontWeight: 700 }}>Bluetooth dari APK</div>
+                      <div style={{ fontSize: '9.5px', color: '#64746b', marginTop: '2px' }}>Printer Kasir Woya terhubung ke HP kasir</div>
                     </div>
                   </div>
 
@@ -1300,44 +1257,18 @@ export function AdminSettingsView() {
                       checked={openCashDrawerOnCash}
                       onChange={(e) => setOpenCashDrawerOnCash(e.target.checked)}
                     />
-                    <span>Otomatis buka laci uang (RJ11) saat transaksi <b>Tunai</b></span>
+                    <span>Buka laci otomatis saat bayar tunai</span>
                   </label>
                 </div>
 
                 {/* Mode Pengiriman Checker Bar & Dapur */}
                 <div>
                   <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
-                      Jalur Cetak Bar & Dapur
+                      Cetak Bar & Dapur
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-                    {(
-                      [
-                        { id: 'RELAY_AGENT', label: 'Agent Printer', hint: 'APK Native / ESP32 di jaringan kafe' },
-                        { id: 'DIRECT_TCP', label: 'TCP langsung', hint: 'Hanya jika VPS terhubung VPN ke kafe' },
-                        { id: 'CASHIER_ONLY', label: 'Kasir saja', hint: 'Checker bar/dapur tidak otomatis' },
-                      ] as const
-                    ).map((m) => {
-                      const active = printerDispatchMode === m.id;
-                      return (
-                        <button
-                          key={m.id}
-                          type="button"
-                          onClick={() => setPrinterDispatchMode(m.id)}
-                          style={{
-                            textAlign: 'left',
-                            padding: '8px 10px',
-                            borderRadius: '8px',
-                            border: `1px solid ${active ? '#57695b' : '#d1d5db'}`,
-                            background: active ? '#f2f5f1' : '#ffffff',
-                            color: active ? '#1c2826' : '#4b5563',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <div style={{ fontSize: '11.5px', fontWeight: active ? 700 : 600 }}>{m.label}</div>
-                          <div style={{ fontSize: '10px', color: '#6b7280', marginTop: '2px' }}>{m.hint}</div>
-                        </button>
-                      );
-                    })}
+                  <div style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid #57695b', background: '#f2f5f1', color: '#1c2826' }}>
+                    <div style={{ fontSize: '11.5px', fontWeight: 700 }}>Agent Printer dari APK</div>
+                    <div style={{ fontSize: '10px', color: '#64746b', marginTop: '2px' }}>Bar dan Dapur mencetak melalui WiFi cafe</div>
                   </div>
                 </div>
 
@@ -1345,7 +1276,7 @@ export function AdminSettingsView() {
                 {printerDispatchMode === 'RELAY_AGENT' && (
                   <div style={{ background: '#f4f7f4', padding: '10px 12px', borderRadius: '8px', border: '1px solid #d5e0d6' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px', gap: '8px', flexWrap: 'wrap' }}>
-                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Agent Printer & Token</strong>
+                      <strong style={{ fontSize: '12px', color: '#1c2826' }}>Koneksi Printer</strong>
                       <span
                         style={{
                           padding: '2px 8px',
@@ -1358,7 +1289,7 @@ export function AdminSettingsView() {
                       >
                         {bridgeStatus?.agentOnline
                           ? `Online (${bridgeStatus.agentCount} Bridge)`
-                          : 'Belum Terhubung'}
+                          : 'Belum terhubung'}
                       </span>
                     </div>
                     <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -1417,7 +1348,7 @@ export function AdminSettingsView() {
                       </button>
                     </div>
                     <small style={{ display: 'block', fontSize: '10.5px', color: '#4b5563', marginTop: '6px' }}>
-                      Salin token ini ke Print Agent Native di APK, atau gunakan pada ESP32. Pastikan IP printer dan port sudah benar.
+                      Token ini dipakai untuk menghubungkan APK dengan printer Bar dan Dapur.
                     </small>
                   </div>
                 )}
@@ -1426,7 +1357,7 @@ export function AdminSettingsView() {
                 {/* Stasion 2: Bar Checker */}
                 <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Bar (Checker Minuman)</strong>
+                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Bar · Minuman</strong>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       {printerDispatchMode !== 'CASHIER_ONLY' && (
                         <button
@@ -1443,7 +1374,7 @@ export function AdminSettingsView() {
                             cursor: testingRemoteStation ? 'wait' : 'pointer',
                           }}
                         >
-                          {testingRemoteStation === 'BAR' ? 'Menguji...' : 'Tes Bar'}
+                          {testingRemoteStation === 'BAR' ? 'Menguji...' : 'Tes'}
                         </button>
                       )}
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
@@ -1452,32 +1383,19 @@ export function AdminSettingsView() {
                           checked={autoPrintBar}
                           onChange={(e) => setAutoPrintBar(e.target.checked)}
                         />
-                        Auto-Cetak
+                        Otomatis
                       </label>
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
-                    <input
-                      type="text"
-                      value={barPrinterName}
-                      onChange={(e) => setBarPrinterName(e.target.value)}
-                      placeholder="Nama Printer Bar"
-                      style={{
-                        width: '100%',
-                        padding: '6px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #d1d5db',
-                        fontSize: '12px',
-                        outline: 'none',
-                      }}
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP' ? '1fr 0.6fr' : '1fr', gap: '6px' }}>
                     {(printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP') && (
                       <>
                         <input
                           type="text"
                           value={barPrinterIp}
                           onChange={(e) => setBarPrinterIp(e.target.value)}
-                          placeholder="IP: 192.168.1.200"
+                          aria-label="IP printer Bar"
+                          placeholder="IP printer"
                           style={{
                             width: '100%',
                             padding: '6px 8px',
@@ -1491,7 +1409,8 @@ export function AdminSettingsView() {
                           type="number"
                           value={barPrinterPort}
                           onChange={(e) => setBarPrinterPort(e.target.value)}
-                          placeholder="9100"
+                          aria-label="Port printer Bar"
+                          placeholder="Port 9100"
                           style={{
                             width: '100%',
                             padding: '6px 8px',
@@ -1509,7 +1428,7 @@ export function AdminSettingsView() {
                 {/* Stasion 3: Dapur Checker */}
                 <div style={{ background: '#fbfbf9', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e7e8e3' }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Dapur (Checker Makanan)</strong>
+                    <strong style={{ fontSize: '12px', color: '#1c2826' }}>Printer Dapur · Makanan</strong>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       {printerDispatchMode !== 'CASHIER_ONLY' && (
                         <button
@@ -1526,7 +1445,7 @@ export function AdminSettingsView() {
                             cursor: testingRemoteStation ? 'wait' : 'pointer',
                           }}
                         >
-                          {testingRemoteStation === 'KITCHEN' ? 'Menguji...' : 'Tes Dapur'}
+                          {testingRemoteStation === 'KITCHEN' ? 'Menguji...' : 'Tes'}
                         </button>
                       )}
                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11.5px', color: '#415245', cursor: 'pointer' }}>
@@ -1535,32 +1454,19 @@ export function AdminSettingsView() {
                           checked={autoPrintKitchen}
                           onChange={(e) => setAutoPrintKitchen(e.target.checked)}
                         />
-                        Auto-Cetak
+                        Otomatis
                       </label>
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP' ? '1.3fr 1fr 0.6fr' : '1fr', gap: '6px' }}>
-                    <input
-                      type="text"
-                      value={kitchenPrinterName}
-                      onChange={(e) => setKitchenPrinterName(e.target.value)}
-                      placeholder="Nama Printer Dapur"
-                      style={{
-                        width: '100%',
-                        padding: '6px 10px',
-                        borderRadius: '6px',
-                        border: '1px solid #d1d5db',
-                        fontSize: '12px',
-                        outline: 'none',
-                      }}
-                    />
+                  <div style={{ display: 'grid', gridTemplateColumns: printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP' ? '1fr 0.6fr' : '1fr', gap: '6px' }}>
                     {(printerDispatchMode === 'RELAY_AGENT' || printerDispatchMode === 'DIRECT_TCP') && (
                       <>
                         <input
                           type="text"
                           value={kitchenPrinterIp}
                           onChange={(e) => setKitchenPrinterIp(e.target.value)}
-                          placeholder="IP: 192.168.1.201"
+                          aria-label="IP printer Dapur"
+                          placeholder="IP printer"
                           style={{
                             width: '100%',
                             padding: '6px 8px',
@@ -1574,7 +1480,8 @@ export function AdminSettingsView() {
                           type="number"
                           value={kitchenPrinterPort}
                           onChange={(e) => setKitchenPrinterPort(e.target.value)}
-                          placeholder="9100"
+                          aria-label="Port printer Dapur"
+                          placeholder="Port 9100"
                           style={{
                             width: '100%',
                             padding: '6px 8px',
