@@ -181,8 +181,9 @@ export function ReceiptModal({
   const handleBluetoothPrint = async () => {
     setPrintFeedback(null);
     const result = await printEscPosViaApkBluetooth(getCurrentEscPos());
-    if (result.success) onClose();
-    else setPrintFeedback({ text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
+    setPrintFeedback(result.success
+      ? { text: 'Struk kasir berhasil dikirim melalui Bluetooth.' }
+      : { text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
   };
 
   const handleRawBtPrint = () => {
@@ -230,7 +231,6 @@ export function ReceiptModal({
         openCashDrawer: shouldKickDrawerOnPrint,
       });
       setPrintFeedback({ text: res.message || 'Struk dikirim ke printer WiFi.' });
-      onClose();
     } catch (err: any) {
       setPrintFeedback({
         text: err?.message || 'Gagal mengirim struk ke Printer WiFi Kasir.',
@@ -286,8 +286,22 @@ export function ReceiptModal({
     // The native APK Bluetooth printer is the local source of truth for the
     // cashier receipt. A stale server mode (for example WIFI_BRIDGE) must not
     // suppress automatic printing when a Bluetooth printer is selected.
-    if (cashierConnMode === 'WIFI_BRIDGE' && !currentBluetoothPrinter && !orderData.isOffline) {
-      onClose();
+    if (currentBluetoothPrinter) {
+      const escPos = buildCustomerReceiptEscPos(
+        orderData,
+        { ...storeSettings, paper_size: activePaperSize },
+        { openCashDrawer: shouldKickDrawerOnPrint },
+      );
+      void printEscPosViaApkBluetooth(escPos).then((result) => {
+        setPrintFeedback(result.success
+          ? { text: 'Struk kasir berhasil dikirim melalui Bluetooth.' }
+          : { text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
+      });
+      return;
+    }
+
+    if (cashierConnMode === 'WIFI_BRIDGE' && !orderData.isOffline) {
+      void handleWifiPrint();
       return;
     }
 
@@ -297,22 +311,14 @@ export function ReceiptModal({
         { ...storeSettings, paper_size: activePaperSize },
         { openCashDrawer: shouldKickDrawerOnPrint },
       );
-      if (currentBluetoothPrinter) {
-        void printEscPosViaApkBluetooth(escPos).then((result) => {
-          if (result.success) onClose();
-          else {
-            setPrintFeedback({ text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
-          }
-        });
-      } else if (currentTcpTarget) {
+      if (currentTcpTarget) {
         void printEscPosViaApkTcp(currentTcpTarget.ip, currentTcpTarget.port, escPos).then((result) => {
-          if (result.success) onClose();
-          else {
-            setPrintFeedback({
-              text: result.error || `Gagal mencetak ke printer WiFi ${currentTcpTarget.ip}:${currentTcpTarget.port}.`,
-              isError: true,
-            });
-          }
+          setPrintFeedback(result.success
+            ? { text: `Struk kasir berhasil dikirim ke ${currentTcpTarget.ip}:${currentTcpTarget.port}.` }
+            : {
+                text: result.error || `Gagal mencetak ke printer WiFi ${currentTcpTarget.ip}:${currentTcpTarget.port}.`,
+                isError: true,
+              });
         });
       } else {
         if (isAndroidApkRuntime()) {
@@ -321,7 +327,14 @@ export function ReceiptModal({
             isError: true,
           });
         } else {
-          if (sendToRawBt(escPos)) onClose();
+          if (sendToRawBt(escPos)) {
+            setPrintFeedback({ text: 'Struk dikirim ke aplikasi RawBT.' });
+          } else {
+            setPrintFeedback({
+              text: 'Printer kasir belum terhubung. Gunakan APK native atau pasang RawBT.',
+              isError: true,
+            });
+          }
         }
       }
       return;
