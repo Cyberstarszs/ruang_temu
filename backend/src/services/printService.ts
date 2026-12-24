@@ -124,6 +124,14 @@ interface TransientTestJob extends DispatchedPrintPayload {
   expiresAtMs: number;
 }
 
+export interface LocalPrinterStatus {
+  station: 'BAR' | 'KITCHEN' | 'CASHIER';
+  online: boolean;
+  transport: string;
+  message: string | null;
+  checkedAt: string;
+}
+
 interface TestAckResult {
   success: boolean;
   message: string;
@@ -136,6 +144,7 @@ printWakeupBus.setMaxListeners(50);
 const httpAgents = new Map<string, HttpAgentHeartbeat>();
 const transientTestJobs = new Map<string, TransientTestJob>();
 const testAckWaiters = new Map<string, (res: TestAckResult) => void>();
+const localPrinterStatuses = new Map<'BAR' | 'KITCHEN' | 'CASHIER', LocalPrinterStatus>();
 
 function sanitizeEscPosText(input: string): string {
   return (input || '')
@@ -562,7 +571,23 @@ export function getPrintBridgeStatus() {
     agentOnline: agents.length > 0,
     agentCount: agents.length,
     agents,
+    localPrinterStatuses: Array.from(localPrinterStatuses.values()),
   };
+}
+
+export function recordLocalPrinterStatus(
+  station: 'BAR' | 'KITCHEN' | 'CASHIER',
+  online: boolean,
+  transport: string,
+  message?: string | null
+) {
+  localPrinterStatuses.set(station, {
+    station,
+    online,
+    transport: transport.trim().slice(0, 40) || 'APK',
+    message: message?.trim().slice(0, 240) || null,
+    checkedAt: new Date().toISOString(),
+  });
 }
 
 function hasAgentForStation(station: 'BAR' | 'KITCHEN' | 'CASHIER'): { anyOnline: boolean; socketOnline: boolean; httpOnline: boolean } {
@@ -731,6 +756,14 @@ export async function acknowledgePrintJob(payload: AgentAckPayload): Promise<voi
   const { jobId, success, errorMessage, isTest } = payload;
 
   if (isTest || jobId.startsWith('test-')) {
+    if (payload.station) {
+      recordLocalPrinterStatus(
+        payload.station,
+        Boolean(success),
+        'APK_AGENT',
+        success ? null : (errorMessage || 'Agent gagal mencetak tiket uji coba.')
+      );
+    }
     const waiter = testAckWaiters.get(jobId);
     if (waiter) {
       testAckWaiters.delete(jobId);

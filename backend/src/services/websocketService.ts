@@ -18,6 +18,7 @@ export interface AgentAckPayload {
   success: boolean;
   errorMessage?: string;
   isTest?: boolean;
+  station?: 'BAR' | 'KITCHEN' | 'CASHIER';
 }
 
 let io: SocketIOServer | null = null;

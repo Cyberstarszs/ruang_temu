@@ -283,6 +283,20 @@ export function AdminSettingsView() {
     loadSettings();
   }, []);
 
+  useEffect(() => {
+    if (activeTab !== 'PRINTERS') return;
+    const refreshPrinterStatus = () => {
+      api.print
+        .getStatus()
+        .then((ps) => {
+          if (ps?.success && ps.data) setBridgeStatus(ps.data);
+        })
+        .catch(() => {});
+    };
+    const timer = window.setInterval(refreshPrinterStatus, 15000);
+    return () => window.clearInterval(timer);
+  }, [activeTab]);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
@@ -412,7 +426,7 @@ export function AdminSettingsView() {
       if (res.success && res.data?.print_agent_token) {
         setPrintAgentToken(res.data.print_agent_token);
         syncNativePrintAgent(res.data.print_agent_token);
-        showToast('Token Agent Printer baru berhasil dibuat. Perbarui token di APK Native atau ESP32!');
+        showToast('Token baru dibuat. APK akan menyinkronkannya otomatis saat tersambung.');
       }
     } catch (err: any) {
       showToast(err.message || 'Gagal mereset token Print Bridge.', 'error');
@@ -439,6 +453,21 @@ export function AdminSettingsView() {
         })
         .catch(() => {});
     }
+  };
+
+  const printerStatusLabel = (station: 'BAR' | 'KITCHEN' | 'CASHIER') => {
+    const status = bridgeStatus?.printerStatuses?.[station];
+    if (!status || status.status === 'UNKNOWN') return { label: 'Belum dicek', color: '#64748b', background: '#f1f5f9' };
+    if (status.status === 'ERROR') return { label: 'Error', color: '#b91c1c', background: '#fee2e2' };
+    if (status.status === 'OFFLINE') return { label: 'Tidak aktif', color: '#b91c1c', background: '#fee2e2' };
+    if (status.status === 'ONLINE') return { label: 'Aktif', color: '#166534', background: '#dcfce7' };
+    return { label: 'Agent aktif', color: '#92400e', background: '#fef3c7' };
+  };
+
+  const formatPrinterCheckedAt = (station: 'BAR' | 'KITCHEN' | 'CASHIER') => {
+    const value = bridgeStatus?.printerStatuses?.[station]?.checkedAt;
+    if (!value) return 'Belum ada pemeriksaan';
+    return `Cek terakhir ${new Date(value).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}`;
   };
 
   // Test Print active preview
@@ -1350,6 +1379,27 @@ export function AdminSettingsView() {
                     <small style={{ display: 'block', fontSize: '10.5px', color: '#4b5563', marginTop: '6px' }}>
                       Token ini dipakai untuk menghubungkan APK dengan printer Bar dan Dapur.
                     </small>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '6px', marginTop: '10px' }}>
+                      {(['CASHIER', 'BAR', 'KITCHEN'] as const).map((station) => {
+                        const status = printerStatusLabel(station);
+                        const detail = bridgeStatus?.printerStatuses?.[station];
+                        const name = station === 'CASHIER' ? 'Kasir' : station === 'BAR' ? 'Bar' : 'Dapur';
+                        return (
+                          <div key={station} style={{ padding: '7px 8px', borderRadius: '7px', background: '#fff', border: '1px solid #e2e8f0', minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px' }}>
+                              <strong style={{ fontSize: '11px', color: '#1c2826' }}>{name}</strong>
+                              <span style={{ padding: '2px 5px', borderRadius: '999px', fontSize: '9px', fontWeight: 700, color: status.color, background: status.background }}>
+                                {status.label}
+                              </span>
+                            </div>
+                            <div style={{ marginTop: '4px', fontSize: '9.5px', color: detail?.message ? '#b91c1c' : '#64748b', lineHeight: 1.3 }}>
+                              {detail?.message || formatPrinterCheckedAt(station)}
+                            </div>
+                            {detail?.message && <div style={{ marginTop: '2px', fontSize: '9px', color: '#64748b' }}>{formatPrinterCheckedAt(station)}</div>}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
 

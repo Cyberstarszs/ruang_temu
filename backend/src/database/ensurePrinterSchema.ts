@@ -32,7 +32,9 @@ export async function ensurePrinterSchema(): Promise<void> {
         ADD COLUMN IF NOT EXISTS kitchen_printer_ip VARCHAR(64) NOT NULL DEFAULT '192.168.1.201',
         ADD COLUMN IF NOT EXISTS kitchen_printer_port INT NOT NULL DEFAULT 9100,
         ADD COLUMN IF NOT EXISTS print_webhook_url TEXT NULL,
-        ADD COLUMN IF NOT EXISTS print_agent_token VARCHAR(64) NULL;
+        ADD COLUMN IF NOT EXISTS print_agent_token VARCHAR(64) NULL,
+        ADD COLUMN IF NOT EXISTS print_agent_previous_token VARCHAR(64) NULL,
+        ADD COLUMN IF NOT EXISTS print_agent_previous_expires_at TIMESTAMP WITH TIME ZONE NULL;
     `);
 
     // Apply VSC TM-80UW 80mm defaults once for existing factory setups

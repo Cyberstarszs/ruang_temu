@@ -117,7 +117,7 @@ class PrintAgentService : Service() {
         }
     }
 
-    private fun pullJob(station: String): JSONObject? {
+    private fun pullJob(station: String, allowTokenRefresh: Boolean = true): JSONObject? {
         val apiBase = GatewayConfig.getApiBaseUrl(this).trimEnd('/')
         val token = GatewayConfig.getPrintAgentToken(this)
         val encodedStation = URLEncoder.encode(station, "UTF-8")
@@ -135,7 +135,11 @@ class PrintAgentService : Service() {
         }
         return try {
             val code = connection.responseCode
-            if (code == 401) throw IllegalStateException("Token Print Agent ditolak")
+            if (code == 401) {
+                connection.disconnect()
+                if (allowTokenRefresh && refreshAgentToken(apiBase, token)) return pullJob(station, false)
+                throw IllegalStateException("Token Print Agent ditolak")
+            }
             if (code !in 200..299) {
                 val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }?.take(160).orEmpty()
                 throw IllegalStateException(if (detail.isBlank()) "HTTP $code" else "HTTP $code: $detail")
@@ -143,6 +147,28 @@ class PrintAgentService : Service() {
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(body)
             if (root.optBoolean("hasJob", false)) root.optJSONObject("job") else null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun refreshAgentToken(apiBase: String, oldToken: String): Boolean {
+        if (oldToken.isBlank()) return false
+        val connection = (URL("$apiBase/api/v1/print/agent/token").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 8000
+            useCaches = false
+            setRequestProperty("X-Agent-Token", oldToken)
+        }
+        return try {
+            if (connection.responseCode !in 200..299) return false
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val nextToken = JSONObject(body).optJSONObject("data")?.optString("token").orEmpty()
+            GatewayConfig.updatePrintAgentToken(this, nextToken)
+        } catch (error: Exception) {
+            Log.w(TAG, "Gagal menyinkronkan token Print Agent: ${error.message}")
+            false
         } finally {
             connection.disconnect()
         }

@@ -111,6 +111,16 @@ object GatewayConfig {
             .apply()
     }
 
+    fun updatePrintAgentToken(context: Context, token: String): Boolean {
+        val cleanToken = token.trim()
+        if (cleanToken.isEmpty()) return false
+        prefs(context).edit()
+            .putString(KEY_PRINT_AGENT_TOKEN, cleanToken)
+            .putBoolean(KEY_PRINT_AGENT_ENABLED, true)
+            .apply()
+        return true
+    }
+
     fun save(
         context: Context,
         webUrl: String,

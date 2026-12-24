@@ -6,6 +6,8 @@ import {
   fallbackPrintJob,
   getPrintQueue,
   getPrintStatus,
+  refreshAgentToken,
+  reportLocalPrinterStatus,
   openCashDrawerEndpoint,
   printCashierReceiptEndpoint,
   retryPrintJob,
@@ -17,6 +19,8 @@ const router = Router();
 // Print Bridge (ESP32 / Local Print Agent) endpoints authenticated via X-Agent-Token
 router.get('/agent/pull', agentPullJob);
 router.post('/agent/ack', agentAckJob);
+router.get('/agent/token', refreshAgentToken);
+router.post('/agent/status', reportLocalPrinterStatus);
 
 // Cashier & Owner management routes
 router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));

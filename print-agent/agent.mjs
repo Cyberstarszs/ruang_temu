@@ -2,7 +2,7 @@ import net from 'net';
 import os from 'os';
 
 const API_URL = (process.env.API_URL || 'https://ruangtemu.cc').replace(/\/+$/, '');
-const AGENT_TOKEN = (process.env.AGENT_TOKEN || '').trim();
+let agentToken = (process.env.AGENT_TOKEN || '').trim();
 const STATION = ['ALL', 'BAR', 'KITCHEN'].includes((process.env.STATION || 'ALL').toUpperCase())
   ? (process.env.STATION || 'ALL').toUpperCase()
   : 'ALL';
@@ -11,7 +11,7 @@ const WAIT_MS = 15000;
 const TCP_TIMEOUT_MS = 3500;
 const WORKER_STATIONS = STATION === 'ALL' ? ['BAR', 'KITCHEN', 'CASHIER'] : [STATION];
 
-if (!AGENT_TOKEN) {
+if (!agentToken) {
   console.error('[PrintAgent] ERROR: AGENT_TOKEN wajib diisi!');
   console.error('Contoh: API_URL=https://ruangtemu.cc AGENT_TOKEN=xxxx node agent.mjs');
   process.exit(1);
@@ -55,7 +55,7 @@ async function sendAck(jobId, success, errorMessage, isTest, station, agentName)
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Agent-Token': AGENT_TOKEN,
+          'X-Agent-Token': agentToken,
           'X-Agent-Name': agentName,
         },
         body: JSON.stringify({
@@ -94,15 +94,18 @@ async function workerLoop(workerId, station) {
       const res = await fetch(pullUrl, {
         method: 'GET',
         headers: {
-          'X-Agent-Token': AGENT_TOKEN,
+          'X-Agent-Token': agentToken,
           'X-Agent-Name': workerAgentName,
         },
         signal: AbortSignal.timeout(WAIT_MS + 7000),
       });
 
       if (res.status === 401) {
-        console.error('[PrintAgent] Token ditolak (401 Unauthorized). Periksa AGENT_TOKEN di menu Pengaturan Owner.');
-        await sleep(10000);
+        const refreshed = await refreshAgentToken();
+        if (!refreshed) {
+          console.error('[PrintAgent] Token ditolak (401 Unauthorized). Token baru belum dapat diambil.');
+          await sleep(10000);
+        }
         continue;
       }
 
@@ -135,6 +138,25 @@ async function workerLoop(workerId, station) {
       await sleep(backoffMs);
       backoffMs = Math.min(backoffMs * 2, 15000);
     }
+  }
+}
+
+async function refreshAgentToken() {
+  try {
+    const res = await fetch(`${API_URL}/api/v1/print/agent/token`, {
+      headers: { 'X-Agent-Token': agentToken, 'X-Agent-Name': AGENT_NAME },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return false;
+    const body = await res.json();
+    const nextToken = body?.data?.token;
+    if (typeof nextToken !== 'string' || !nextToken.trim()) return false;
+    agentToken = nextToken.trim();
+    console.log('[PrintAgent] Token berhasil disinkronkan otomatis.');
+    return true;
+  } catch (error) {
+    console.warn('[PrintAgent] Gagal sinkron token:', error?.message || error);
+    return false;
   }
 }
 

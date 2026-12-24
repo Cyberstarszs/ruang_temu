@@ -717,6 +717,15 @@ export interface PrintBridgeStatus {
     transport: 'SOCKET_IO' | 'HTTP_LONG_POLL';
     lastSeenAt: string;
   }>;
+  printerStatuses?: Record<'BAR' | 'KITCHEN' | 'CASHIER', {
+    station: 'BAR' | 'KITCHEN' | 'CASHIER';
+    status: 'ONLINE' | 'ERROR' | 'AGENT_ONLINE' | 'OFFLINE' | 'UNKNOWN';
+    online: boolean;
+    agentOnline: boolean;
+    transport: string;
+    message: string | null;
+    checkedAt: string | null;
+  }>;
   pendingOrFailedCount: number;
 }
 

@@ -202,6 +202,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     val bytes = Base64.decode(escPosBase64, Base64.DEFAULT)
                     val result = BluetoothPrinter.send(this@MainActivity, address, bytes)
+                    reportLocalPrinterStatus(result.isSuccess, result.exceptionOrNull()?.message)
                     dispatchPrintResult(requestId, result.isSuccess, result.exceptionOrNull()?.message)
                 } catch (error: Exception) {
                     dispatchPrintResult(requestId, false, error.message ?: "Gagal mencetak melalui Bluetooth.")
@@ -598,8 +599,40 @@ class MainActivity : AppCompatActivity() {
 
         printExecutor.execute {
             val result = BluetoothPrinter.warmUp(this, address)
+            reportLocalPrinterStatus(result.isSuccess, result.exceptionOrNull()?.message)
             if (result.isFailure) {
                 android.util.Log.w("RuangTemuBluetooth", "Koneksi awal printer kasir belum siap: ${result.exceptionOrNull()?.message}")
+            }
+        }
+    }
+
+    private fun reportLocalPrinterStatus(online: Boolean, message: String?) {
+        val token = GatewayConfig.getPrintAgentToken(this)
+        if (token.isBlank()) return
+        printExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                val apiBase = GatewayConfig.getApiBaseUrl(this).trimEnd('/')
+                connection = (URL("$apiBase/api/v1/print/agent/status").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("X-Agent-Token", token)
+                }
+                val body = JSONObject().apply {
+                    put("station", "CASHIER")
+                    put("online", online)
+                    put("transport", "BLUETOOTH_APK")
+                    if (!message.isNullOrBlank()) put("message", message)
+                }.toString()
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                connection.responseCode
+            } catch (error: Exception) {
+                android.util.Log.w("RuangTemuBluetooth", "Status printer kasir gagal dikirim: ${error.message}")
+            } finally {
+                connection?.disconnect()
             }
         }
     }

@@ -13,13 +13,14 @@ import {
   pullNextPrintJob,
   queueAndSendCashierBuffer,
   recordHttpAgentHeartbeat,
+  recordLocalPrinterStatus,
   resolveStationFromDocType,
 } from '../../services/printService';
 import { safeTokenEqual } from '../../services/websocketService';
 
 export async function getPrintStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const [cfg, bridgeStatus, queueStats] = await Promise.all([
+    const [cfg, bridgeStatus, queueStats, latestJobs] = await Promise.all([
       getActivePrinterConfig(),
       Promise.resolve(getPrintBridgeStatus()),
       pool.query(`
@@ -27,7 +28,68 @@ export async function getPrintStatus(req: Request, res: Response, next: NextFunc
         FROM print_queue
         WHERE status IN ('PENDING', 'FAILED')
       `),
+      pool.query(`
+        SELECT station, status, error_message, updated_at, created_at
+        FROM (
+          SELECT CASE
+                   WHEN doc_type IN ('CHECKER_BAR', 'VOID_BAR') THEN 'BAR'
+                   WHEN doc_type IN ('CHECKER_KITCHEN', 'VOID_KITCHEN') THEN 'KITCHEN'
+                   ELSE 'CASHIER'
+                 END AS station,
+                 status, error_message, updated_at, created_at,
+                 ROW_NUMBER() OVER (
+                   PARTITION BY CASE
+                     WHEN doc_type IN ('CHECKER_BAR', 'VOID_BAR') THEN 'BAR'
+                     WHEN doc_type IN ('CHECKER_KITCHEN', 'VOID_KITCHEN') THEN 'KITCHEN'
+                     ELSE 'CASHIER'
+                   END
+                   ORDER BY updated_at DESC NULLS LAST, created_at DESC
+                 ) AS row_number
+          FROM print_queue
+        ) latest
+        WHERE row_number = 1
+      `),
     ]);
+
+    const localByStation = new Map(
+      (bridgeStatus.localPrinterStatuses || [])
+        .filter((item) => Date.now() - new Date(item.checkedAt).getTime() <= 90000)
+        .map((item) => [item.station, item])
+    );
+    const jobByStation = new Map(latestJobs.rows.map((item) => [item.station, item]));
+    const stations = ['BAR', 'KITCHEN', 'CASHIER'] as const;
+    const printerStatuses = Object.fromEntries(stations.map((station) => {
+      const local = localByStation.get(station);
+      const job = jobByStation.get(station);
+      const agentOnline = bridgeStatus.agents.some(
+        (agent) => agent.station === 'ALL' || agent.station === station
+      );
+      const isCashier = station === 'CASHIER';
+      const status = local
+        ? (local.online ? 'ONLINE' : 'ERROR')
+        : job?.status === 'SENT'
+        ? (agentOnline && !isCashier ? 'ONLINE' : 'OFFLINE')
+        : job?.status === 'FAILED'
+        ? 'ERROR'
+        : agentOnline && !isCashier
+        ? 'AGENT_ONLINE'
+        : 'OFFLINE';
+      return [station, {
+        station,
+        status,
+        online: status === 'ONLINE',
+        agentOnline,
+        transport: local?.transport || (isCashier ? 'BLUETOOTH_APK' : 'APK_AGENT'),
+        message: local?.message || job?.error_message || (
+          status === 'AGENT_ONLINE'
+            ? 'Agent terhubung; belum ada hasil cetak terbaru.'
+            : status === 'OFFLINE'
+            ? 'APK atau printer belum terhubung.'
+            : null
+        ),
+        checkedAt: local?.checkedAt || job?.updated_at || job?.created_at || null,
+      }];
+    }));
 
     res.json({
       success: true,
@@ -49,9 +111,62 @@ export async function getPrintStatus(req: Request, res: Response, next: NextFunc
         agentOnline: bridgeStatus.agentOnline,
         agentCount: bridgeStatus.agentCount,
         agents: bridgeStatus.agents,
+        printerStatuses,
         pendingOrFailedCount: queueStats.rows[0]?.pending_or_failed || 0,
       },
     });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function verifyAgentToken(req: Request): Promise<boolean> {
+  const providedToken = req.header('x-agent-token');
+  if (!providedToken) return false;
+  const result = await pool.query(`
+    SELECT print_agent_token, print_agent_previous_token, print_agent_previous_expires_at
+    FROM store_settings LIMIT 1
+  `);
+  const row = result.rows[0];
+  return Boolean(
+    safeTokenEqual(providedToken, row?.print_agent_token) ||
+    (row?.print_agent_previous_expires_at &&
+      new Date(row.print_agent_previous_expires_at).getTime() > Date.now() &&
+      safeTokenEqual(providedToken, row?.print_agent_previous_token))
+  );
+}
+
+export async function refreshAgentToken(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (!(await verifyAgentToken(req))) {
+      res.status(401).json({ success: false, message: 'Token Print Agent tidak valid atau sudah kedaluwarsa.' });
+      return;
+    }
+    const result = await pool.query(`SELECT print_agent_token FROM store_settings LIMIT 1`);
+    res.json({ success: true, data: { token: result.rows[0]?.print_agent_token || '' } });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function reportLocalPrinterStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    if (!(await verifyAgentToken(req))) {
+      res.status(401).json({ success: false, message: 'Token Print Agent tidak valid.' });
+      return;
+    }
+    const station = String(req.body?.station || '').toUpperCase();
+    if (station !== 'BAR' && station !== 'KITCHEN' && station !== 'CASHIER') {
+      res.status(400).json({ success: false, message: 'Station printer tidak valid.' });
+      return;
+    }
+    recordLocalPrinterStatus(
+      station,
+      Boolean(req.body?.online),
+      String(req.body?.transport || 'APK'),
+      typeof req.body?.message === 'string' ? req.body.message : null
+    );
+    res.json({ success: true });
   } catch (err) {
     next(err);
   }
@@ -245,10 +360,7 @@ export async function printCashierReceiptEndpoint(req: Request, res: Response, n
 
 export async function agentPullJob(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const cfg = await getActivePrinterConfig();
-    const providedToken = req.header('x-agent-token');
-
-    if (!safeTokenEqual(providedToken, cfg.agentToken)) {
+    if (!(await verifyAgentToken(req))) {
       res.status(401).json({ success: false, message: 'Unauthorized: Token Print Agent tidak valid.' });
       return;
     }
@@ -284,10 +396,7 @@ export async function agentPullJob(req: Request, res: Response, next: NextFuncti
 
 export async function agentAckJob(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const cfg = await getActivePrinterConfig();
-    const providedToken = req.header('x-agent-token');
-
-    if (!safeTokenEqual(providedToken, cfg.agentToken)) {
+    if (!(await verifyAgentToken(req))) {
       res.status(401).json({ success: false, message: 'Unauthorized: Token Print Agent tidak valid.' });
       return;
     }
@@ -308,6 +417,7 @@ export async function agentAckJob(req: Request, res: Response, next: NextFunctio
       success: Boolean(success),
       errorMessage: typeof errorMessage === 'string' ? errorMessage : undefined,
       isTest: Boolean(isTest),
+      station: station === 'ALL' ? undefined : station,
     });
 
     // Keep heartbeat fresh
