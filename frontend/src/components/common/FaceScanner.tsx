@@ -132,6 +132,7 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mountedRef = useRef<boolean>(true);
   const runIdRef = useRef<number>(0);
+  const activeDeviceIdRef = useRef<string>('');
 
   // Refs prevent re-render & dependency loops on parent updates (like 1s clocks)
   const onStatusChangeRef = useRef(onStatusChange);
@@ -239,8 +240,8 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
       setModelsLoaded(true);
 
       const videoConstraint: MediaTrackConstraints = deviceIdOverride
-        ? { deviceId: { exact: deviceIdOverride }, width: { ideal: 640 }, height: { ideal: 480 } }
-        : { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } };
+        ? { deviceId: { exact: deviceIdOverride }, width: { ideal: 480 }, height: { ideal: 360 } }
+        : { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } };
 
       let timedOut = false;
       const stream = await new Promise<MediaStream>((resolve, reject) => {
@@ -265,7 +266,22 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
           })
           .catch((e) => {
             clearTimeout(timer);
-            if (!timedOut) reject(e);
+            if (timedOut) return;
+
+            // iOS Safari and some Android browsers rotate device IDs after a
+            // permission change. Fall back to the front camera instead of
+            // leaving the scanner in a permanent error state.
+            if (deviceIdOverride && (e?.name === 'OverconstrainedError' || e?.name === 'NotFoundError')) {
+              navigator.mediaDevices
+                .getUserMedia({
+                  video: { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 } },
+                  audio: false,
+                })
+                .then(resolve)
+                .catch(reject);
+              return;
+            }
+            reject(e);
           });
       });
 
@@ -276,6 +292,7 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
       }
 
       streamRef.current = stream;
+      activeDeviceIdRef.current = stream.getVideoTracks()[0]?.getSettings?.().deviceId || '';
 
       const video = videoRef.current;
       if (video) {
@@ -308,11 +325,6 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
             if (!mountedRef.current) return;
             const cams = devs.filter((d) => d.kind === 'videoinput');
             setVideoDevices(cams);
-            if (!deviceIdOverride && cams.length > 0 && !selectedDeviceId) {
-              const activeTrack = stream.getVideoTracks()[0];
-              const activeId = activeTrack?.getSettings?.().deviceId || cams[0].deviceId;
-              setSelectedDeviceId(activeId);
-            }
           })
           .catch(() => {});
       }
@@ -386,7 +398,7 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
             const det = await faceapi
               .detectSingleFace(
                 video,
-                new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.48 })
+                new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.48 })
               )
               .withFaceLandmarks(true)
               .withFaceDescriptor();
@@ -497,18 +509,15 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
     const faceapi = await getLoadedFaceApi();
     let det: any = null;
 
-    // Up to 3 high-resolution detection attempts for crisp frontal framing & multi-frame consensus
-    for (let attempt = 0; attempt < 3; attempt++) {
-      det = await faceapi
-        .detectSingleFace(
-          video,
-          new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 })
-        )
-        .withFaceLandmarks(true)
-        .withFaceDescriptor();
-      if (det?.descriptor) break;
-      await new Promise((r) => setTimeout(r, 150));
-    }
+    // The live loop already keeps recent descriptors. Capture only one fresh
+    // frame so the Save action feels immediate on iPhone and lower-end Android.
+    det = await faceapi
+      .detectSingleFace(
+        video,
+        new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })
+      )
+      .withFaceLandmarks(true)
+      .withFaceDescriptor();
 
     const now = Date.now();
     const recent = descriptorBufferRef.current
@@ -589,7 +598,8 @@ export const FaceScanner = forwardRef<FaceScannerHandle, FaceScannerProps>(funct
 
   const handleSwitchCamera = () => {
     if (videoDevices.length <= 1) return;
-    const curIdx = videoDevices.findIndex((d) => d.deviceId === selectedDeviceId);
+    const currentId = selectedDeviceId || activeDeviceIdRef.current;
+    const curIdx = videoDevices.findIndex((d) => d.deviceId === currentId);
     const nextIdx = (curIdx + 1) % videoDevices.length;
     setSelectedDeviceId(videoDevices[nextIdx].deviceId);
   };
