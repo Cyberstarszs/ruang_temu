@@ -233,10 +233,10 @@ async function verifyUserFaceAndGps(
     };
   }
 
-  const faceScore = Number(euclideanDistance(liveDescriptor, storedDescriptor).toFixed(3));
-  const faceSimilarityPct = toFaceSimilarityPct(faceScore);
-  const maxFaceDistance = Number(((100 - config.minFaceMatchPct) / 45).toFixed(3));
-  if (faceSimilarityPct < config.minFaceMatchPct || faceScore > maxFaceDistance) {
+  const rawFaceScore = euclideanDistance(liveDescriptor, storedDescriptor);
+  const faceScore = Number(rawFaceScore.toFixed(3));
+  const faceSimilarityPct = toFaceSimilarityPct(rawFaceScore);
+  if (faceSimilarityPct < config.minFaceMatchPct) {
     throw {
       statusCode: 403,
       message: `Akurasi kecocokan wajah (${faceSimilarityPct}%) belum mencapai batas minimal ${config.minFaceMatchPct}%. Pastikan pencahayaan cukup & wajah menghadap kamera.`,

@@ -84,7 +84,7 @@ function euclidean(a: number[], b: number[]): number {
 }
 
 function averageDescriptors(list: number[][]): number[] {
-  if (list.length === 1) return list[0];
+  if (list.length === 0) return [];
   const len = list[0].length;
   const out = new Array<number>(len).fill(0);
   for (const vec of list) {
