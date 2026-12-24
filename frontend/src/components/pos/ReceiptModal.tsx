@@ -283,7 +283,10 @@ export function ReceiptModal({
     if (storeSettings?.auto_print_receipt === false) return;
     autoPrintedRef.current = true;
 
-    if (cashierConnMode === 'WIFI_BRIDGE' && !orderData.isOffline) {
+    // The native APK Bluetooth printer is the local source of truth for the
+    // cashier receipt. A stale server mode (for example WIFI_BRIDGE) must not
+    // suppress automatic printing when a Bluetooth printer is selected.
+    if (cashierConnMode === 'WIFI_BRIDGE' && !currentBluetoothPrinter && !orderData.isOffline) {
       onClose();
       return;
     }
