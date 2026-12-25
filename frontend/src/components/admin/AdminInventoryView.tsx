@@ -30,11 +30,25 @@ const cleanNumStr = (val: any, fallback = '0') => {
   return String(Number(num.toFixed(4)));
 };
 
-const parseCleanNumber = (val: string) => {
-  if (!val) return 0;
-  const normalized = String(val).replace(/\./g, '').replace(',', '.');
-  const n = parseFloat(normalized);
-  return isNaN(n) ? 0 : n;
+const parseCleanNumber = (val: string | number) => {
+  if (val === '' || val === null || val === undefined) return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+
+  let normalized = String(val).trim().replace(/\s/g, '');
+  if (!normalized) return 0;
+
+  // NumberInput emits canonical decimal values with a dot (e.g. "0.25").
+  // Accept Indonesian-formatted pasted values too (e.g. "1.234,50").
+  if (normalized.includes(',') && normalized.includes('.')) {
+    normalized = normalized.lastIndexOf(',') > normalized.lastIndexOf('.')
+      ? normalized.replace(/\./g, '').replace(',', '.')
+      : normalized.replace(/,/g, '');
+  } else if (normalized.includes(',')) {
+    normalized = normalized.replace(',', '.');
+  }
+
+  const number = Number(normalized);
+  return Number.isFinite(number) ? number : 0;
 };
 
 export function AdminInventoryView() {
