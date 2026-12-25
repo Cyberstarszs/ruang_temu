@@ -7,6 +7,7 @@ import { ensureCategorySchema } from './database/ensureCategorySchema';
 import { ensureVariantSchema } from './database/ensureVariantSchema';
 import { ensureAttendanceSchema } from './database/ensureAttendanceSchema';
 import { ensureStockAccessSchema } from './database/ensureStockAccessSchema';
+import { ensureIngredientStationSchema } from './database/ensureIngredientStationSchema';
 import { ensurePrinterSchema } from './database/ensurePrinterSchema';
 import { ensureQrisSchema } from './database/ensureQrisSchema';
 import { ensureOfflineSyncSchema } from './database/ensureOfflineSyncSchema';
@@ -45,6 +46,7 @@ async function bootstrap() {
   await ensureVariantSchema();
   await ensureAttendanceSchema();
   await ensureStockAccessSchema();
+  await ensureIngredientStationSchema();
   await ensurePrinterSchema();
   await ensureQrisSchema();
   await ensureOfflineSyncSchema();

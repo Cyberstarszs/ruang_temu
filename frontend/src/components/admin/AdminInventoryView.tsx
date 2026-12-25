@@ -57,6 +57,7 @@ export function AdminInventoryView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'CRITICAL' | 'SAFE'>('ALL');
   const [filterUnit, setFilterUnit] = useState<string>('ALL');
+  const [filterStation, setFilterStation] = useState<'ALL' | 'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED'>('ALL');
 
   // Stock Opname Modal State
   const [isOpnameModalOpen, setIsOpnameModalOpen] = useState(false);
@@ -81,6 +82,7 @@ export function AdminInventoryView() {
   const [ingName, setIngName] = useState('');
   const [ingUsageUnit, setIngUsageUnit] = useState<'gram' | 'ml' | 'pcs'>('gram');
   const [ingPurchaseUnit, setIngPurchaseUnit] = useState('kg');
+  const [ingStation, setIngStation] = useState<'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED'>('UNASSIGNED');
   const [ingConversionRate, setIngConversionRate] = useState('1000');
   const [ingPurchasePrice, setIngPurchasePrice] = useState('150000');
   const [ingUnitCost, setIngUnitCost] = useState('150');
@@ -262,6 +264,7 @@ export function AdminInventoryView() {
     setIngName('');
     setIngUsageUnit('gram');
     setIngPurchaseUnit('kg');
+    setIngStation('UNASSIGNED');
     setIngConversionRate('1000');
     setIngPurchasePrice('150000');
     setIngUnitCost('150');
@@ -277,6 +280,7 @@ export function AdminInventoryView() {
     setIngName(ing.name);
     setIngUsageUnit(ing.usage_unit);
     setIngPurchaseUnit(ing.purchase_unit);
+    setIngStation(ing.station || 'UNASSIGNED');
     const conv = Number(ing.conversion_rate) || 1000;
     const unitC = Number(ing.unit_cost) || 0;
     const purchPrice = Math.round(unitC * conv);
@@ -300,6 +304,10 @@ export function AdminInventoryView() {
       setIngError('Satuan beli wajib diisi.');
       return;
     }
+    if (ingStation === 'UNASSIGNED') {
+      setIngError('Pilih kelompok bahan: Bar, Dapur, atau Bersama.');
+      return;
+    }
     const convRateVal = parseCleanNumber(ingConversionRate);
     if (!Number.isFinite(convRateVal) || convRateVal <= 0) {
       setIngError('Isi konversi per satuan beli harus lebih dari 0.');
@@ -313,6 +321,7 @@ export function AdminInventoryView() {
         name: ingName.trim(),
         usage_unit: ingUsageUnit,
         purchase_unit: ingPurchaseUnit.trim(),
+        station: ingStation,
         conversion_rate: parseCleanNumber(ingConversionRate),
         stock_actual: parseCleanNumber(ingStockActual),
         safe_stock: parseCleanNumber(ingSafeStock),
@@ -428,10 +437,11 @@ export function AdminInventoryView() {
         (filterStatus === 'SAFE' && !isCritical);
 
       const matchesUnit = filterUnit === 'ALL' || ing.usage_unit === filterUnit;
+      const matchesStation = filterStation === 'ALL' || (ing.station || 'UNASSIGNED') === filterStation;
 
-      return matchesSearch && matchesStatus && matchesUnit;
+      return matchesSearch && matchesStatus && matchesUnit && matchesStation;
     });
-  }, [ingredients, searchQuery, filterStatus, filterUnit]);
+  }, [ingredients, searchQuery, filterStatus, filterUnit, filterStation]);
 
   // Selected wastage item info
   const selectedWasteIng = useMemo(() => {
@@ -669,6 +679,21 @@ export function AdminInventoryView() {
             </Select>
           </div>
 
+          <div style={{ width: '145px' }}>
+            <Select value={filterStation} onValueChange={(value) => setFilterStation(value as typeof filterStation)}>
+              <SelectTrigger style={{ height: '30px', background: '#ffffff', fontSize: '11.5px' }}>
+                <SelectValue placeholder="Bagian" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Semua Bagian</SelectItem>
+                <SelectItem value="BAR">Bar</SelectItem>
+                <SelectItem value="KITCHEN">Dapur</SelectItem>
+                <SelectItem value="SHARED">Bersama</SelectItem>
+                <SelectItem value="UNASSIGNED">Belum diatur</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
           <div
             style={{
               display: 'flex',
@@ -789,6 +814,7 @@ export function AdminInventoryView() {
               <tr style={{ background: '#fbfbf9', borderBottom: '1px solid #e7e8e3', color: '#71717a' }}>
                 <th style={{ padding: '9px 12px', fontWeight: 600, fontSize: '11.5px' }}>Kode</th>
                 <th style={{ padding: '9px 12px', fontWeight: 600, fontSize: '11.5px' }}>Nama Bahan Baku</th>
+                <th style={{ padding: '9px 12px', fontWeight: 600, fontSize: '11.5px' }}>Bagian</th>
                 <th style={{ padding: '9px 12px', fontWeight: 600, fontSize: '11.5px' }}>Satuan & Konversi</th>
                 <th style={{ padding: '9px 12px', fontWeight: 600, fontSize: '11.5px' }}>Stok Aktual</th>
                 <th style={{ padding: '9px 12px', fontWeight: 600, fontSize: '11.5px' }}>Batas Aman</th>
@@ -801,13 +827,13 @@ export function AdminInventoryView() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#64746b' }}>
+                  <td colSpan={10} style={{ padding: '36px', textAlign: 'center', color: '#64746b' }}>
                     Memuat data inventaris...
                   </td>
                 </tr>
               ) : filteredIngredients.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#8b968f' }}>
+                  <td colSpan={10} style={{ padding: '36px', textAlign: 'center', color: '#8b968f' }}>
                     Tidak ada bahan baku yang sesuai.
                   </td>
                 </tr>
@@ -846,6 +872,12 @@ export function AdminInventoryView() {
 
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 700, color: '#1c2826' }}>
                         {ing.name}
+                      </td>
+
+                      <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
+                        <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: '999px', background: ing.station === 'KITCHEN' ? '#fff3df' : ing.station === 'SHARED' ? '#edf2ff' : ing.station === 'BAR' ? '#eaf5ed' : '#f1f2ef', color: ing.station === 'KITCHEN' ? '#9a5b00' : ing.station === 'SHARED' ? '#3e5792' : ing.station === 'BAR' ? '#27633b' : '#68736b', fontSize: '10.5px', fontWeight: 700 }}>
+                          {ing.station === 'KITCHEN' ? 'Dapur' : ing.station === 'SHARED' ? 'Bersama' : ing.station === 'BAR' ? 'Bar' : 'Belum diatur'}
+                        </span>
                       </td>
 
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle', color: '#4b5563' }}>
@@ -1121,6 +1153,21 @@ export function AdminInventoryView() {
                     }}
                   />
                 </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>Kelompok Bahan</label>
+                <Select value={ingStation} onValueChange={(value) => setIngStation(value as typeof ingStation)}>
+                  <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
+                    <SelectValue placeholder="Pilih bagian" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="BAR">Bar</SelectItem>
+                    <SelectItem value="KITCHEN">Dapur</SelectItem>
+                    <SelectItem value="SHARED">Dipakai bersama</SelectItem>
+                    <SelectItem value="UNASSIGNED">Belum diatur</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
 
               {/* Baris 2: Satuan Pakai, Satuan Beli & Rasio */}

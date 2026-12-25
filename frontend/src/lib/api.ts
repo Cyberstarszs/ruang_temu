@@ -342,6 +342,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ pin }),
     }),
+    employeeUpdate: (payload: { pin: string; ingredientId: string; actualCount: number; systemCountSnapshot: number }) =>
+      request<{ success: boolean; data: { ingredientId: string; stock_actual: number; difference: number }; message: string }>('/inventory/employee-update', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
     create: (payload: any) =>
       request<{ success: boolean; data: any; message: string }>('/inventory', {
         method: 'POST',

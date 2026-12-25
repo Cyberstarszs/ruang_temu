@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 
 type Ingredient = {
   id: string; code?: string; name: string; usage_unit?: string; stock_actual: number;
-  safe_stock: number; is_low_stock?: boolean; is_out_of_stock?: boolean;
+  safe_stock: number; station?: 'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED'; is_low_stock?: boolean; is_out_of_stock?: boolean;
 };
 type Product = {
   id: string; sku?: string; name: string; category?: string; print_target?: string;
@@ -22,13 +22,17 @@ export default function EmployeeStockView() {
   const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
   const router = useRouter();
   const [pin, setPin] = useState('');
+  const [accessPin, setAccessPin] = useState('');
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [countDrafts, setCountDrafts] = useState<Record<string, string>>({});
   const [products, setProducts] = useState<Product[]>([]);
   const [opened, setOpened] = useState(false);
   const [activeTab, setActiveTab] = useState<'ingredients' | 'products'>('ingredients');
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [savingIngredientId, setSavingIngredientId] = useState('');
+  const [stationFilter, setStationFilter] = useState<'ALL' | 'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED'>('ALL');
 
   useEffect(() => {
     if (!authLoading && (!isAuthenticated || !user)) router.replace('/absensi/login');
@@ -47,7 +51,9 @@ export default function EmployeeStockView() {
       const response = await api.inventory.employeeView(pin);
       if (!response.success) throw new Error('Stok belum dapat dibuka.');
       setIngredients(response.data.ingredients || []);
+      setCountDrafts(Object.fromEntries((response.data.ingredients || []).map((item: Ingredient) => [item.id, String(item.stock_actual)])));
       setProducts(response.data.products || []);
+      setAccessPin(pin);
       setOpened(true);
       setPin('');
     } catch (err: any) {
@@ -57,7 +63,41 @@ export default function EmployeeStockView() {
     }
   };
 
-  const filteredIngredients = useMemo(() => ingredients.filter((item) => `${item.name} ${item.code || ''}`.toLowerCase().includes(query.toLowerCase())), [ingredients, query]);
+  const saveStockCount = async (ingredient: Ingredient) => {
+    const rawCount = countDrafts[ingredient.id] ?? String(ingredient.stock_actual);
+    const actualCount = Number(String(rawCount).replace(',', '.'));
+    if (!Number.isFinite(actualCount) || actualCount < 0) {
+      setError('Jumlah stok harus angka nol atau lebih.');
+      return;
+    }
+    setSavingIngredientId(ingredient.id);
+    setError('');
+    try {
+      const response = await api.inventory.employeeUpdate({
+        pin: accessPin,
+        ingredientId: ingredient.id,
+        actualCount,
+        systemCountSnapshot: Number(ingredient.stock_actual),
+      });
+      const updated = Number(response.data.stock_actual);
+      setIngredients((current) => current.map((item) => item.id === ingredient.id ? {
+        ...item,
+        stock_actual: updated,
+        is_out_of_stock: updated === 0,
+        is_low_stock: updated <= Number(item.safe_stock),
+      } : item));
+      setCountDrafts((current) => ({ ...current, [ingredient.id]: String(updated) }));
+    } catch (err: any) {
+      setError(err?.message || 'Stok gagal diperbarui.');
+    } finally {
+      setSavingIngredientId('');
+    }
+  };
+
+  const filteredIngredients = useMemo(() => ingredients.filter((item) =>
+    `${item.name} ${item.code || ''}`.toLowerCase().includes(query.toLowerCase()) &&
+    (stationFilter === 'ALL' || (item.station || 'UNASSIGNED') === stationFilter)
+  ), [ingredients, query, stationFilter]);
   const filteredProducts = useMemo(() => products.filter((item) => `${item.name} ${item.sku || ''} ${item.category || ''}`.toLowerCase().includes(query.toLowerCase())), [products, query]);
   const lowCount = ingredients.filter((item) => item.is_low_stock).length;
   const soldOutCount = products.filter((item) => item.is_force_sold_out || item.is_auto_sold_out).length;
@@ -71,7 +111,7 @@ export default function EmployeeStockView() {
           <div>
             <div style={{ color: '#57695b', fontSize: '12px', fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase' }}>Ruang Temu</div>
             <h1 style={{ margin: '4px 0 0', fontSize: 'clamp(22px, 5vw, 30px)', lineHeight: 1.1 }}>Cek Stok</h1>
-            <p style={{ margin: '7px 0 0', color: '#64746b', fontSize: '13px' }}>Halo, {user.name}. Data ini hanya untuk dilihat.</p>
+            <p style={{ margin: '7px 0 0', color: '#64746b', fontSize: '13px' }}>Halo, {user.name}. Periksa dan sesuaikan jumlah stok fisik.</p>
           </div>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <Link href="/absensi" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '42px', padding: '0 13px', borderRadius: '9px', border: '1px solid #d4ded6', color: '#334437', background: '#fff', textDecoration: 'none', fontSize: '13px', fontWeight: 700 }}><ArrowLeft size={16} /> Absensi</Link>
@@ -83,7 +123,7 @@ export default function EmployeeStockView() {
           <section style={{ maxWidth: '430px', margin: '50px auto 0', background: '#fff', border: '1px solid #e1e8e2', borderRadius: '16px', padding: '24px', boxShadow: '0 10px 30px rgba(50,70,55,.06)' }}>
             <div style={{ width: '44px', height: '44px', display: 'grid', placeItems: 'center', borderRadius: '12px', background: '#edf3ee', color: '#57695b', marginBottom: '14px' }}><LockKeyhole size={21} /></div>
             <h2 style={{ margin: 0, fontSize: '20px' }}>Buka stok</h2>
-            <p style={{ color: '#64746b', fontSize: '13px', lineHeight: 1.5, margin: '8px 0 18px' }}>Masukkan PIN yang diberikan Owner untuk melihat stok bahan dan menu.</p>
+            <p style={{ color: '#64746b', fontSize: '13px', lineHeight: 1.5, margin: '8px 0 18px' }}>Masukkan PIN dari Owner untuk melihat dan memperbarui jumlah stok.</p>
             <form onSubmit={openStock}>
               <label htmlFor="stock-pin" style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px' }}>PIN cek stok</label>
               <input id="stock-pin" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} placeholder="4–6 angka" style={{ width: '100%', boxSizing: 'border-box', minHeight: '46px', padding: '0 13px', border: '1px solid #cfd9d1', borderRadius: '9px', fontSize: '18px', letterSpacing: '.18em', color: '#1c2826' }} />
@@ -104,17 +144,18 @@ export default function EmployeeStockView() {
                   <button type="button" onClick={() => setActiveTab('ingredients')} style={{ border: 0, borderRadius: '7px', padding: '8px 12px', background: activeTab === 'ingredients' ? '#fff' : 'transparent', color: '#334437', fontWeight: 700 }}>Bahan</button>
                   <button type="button" onClick={() => setActiveTab('products')} style={{ border: 0, borderRadius: '7px', padding: '8px 12px', background: activeTab === 'products' ? '#fff' : 'transparent', color: '#334437', fontWeight: 700 }}>Menu</button>
                 </div>
+                {activeTab === 'ingredients' && <select aria-label="Filter bagian" value={stationFilter} onChange={(event) => setStationFilter(event.target.value as typeof stationFilter)} style={{ minHeight: '40px', padding: '0 10px', border: '1px solid #d4ded6', borderRadius: '8px', color: '#334437', background: '#fff' }}><option value="ALL">Semua bagian</option><option value="BAR">Bar</option><option value="KITCHEN">Dapur</option><option value="SHARED">Bersama</option><option value="UNASSIGNED">Belum diatur</option></select>}
                 <div style={{ position: 'relative', flex: '1 1 220px' }}><Search size={16} color="#64746b" style={{ position: 'absolute', left: '11px', top: '12px' }} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama..." style={{ width: '100%', boxSizing: 'border-box', minHeight: '40px', padding: '0 12px 0 34px', border: '1px solid #d4ded6', borderRadius: '8px', color: '#1c2826' }} /></div>
               </div>
               <div style={{ overflowX: 'auto' }}>
-                {activeTab === 'ingredients' ? <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '560px' }}><thead><tr style={{ background: '#f8faf8', textAlign: 'left' }}><th style={{ padding: '11px 14px', fontSize: '12px' }}>Bahan</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Stok</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Batas aman</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Status</th></tr></thead><tbody>{filteredIngredients.map((item) => <tr key={item.id} style={{ borderTop: '1px solid #edf0eb' }}><td style={{ padding: '12px 14px' }}><strong>{item.name}</strong><div style={{ color: '#7a877f', fontSize: '11px' }}>{item.code || 'Tanpa kode'}</div></td><td style={{ padding: '12px 14px', fontWeight: 800 }}>{numberValue(item.stock_actual)} {item.usage_unit || ''}</td><td style={{ padding: '12px 14px', color: '#64746b' }}>{numberValue(item.safe_stock)} {item.usage_unit || ''}</td><td style={{ padding: '12px 14px' }}>{item.is_out_of_stock ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>Habis</span> : item.is_low_stock ? <span style={{ color: '#b45309', fontWeight: 700 }}>Menipis</span> : <span style={{ color: '#15803d', fontWeight: 700 }}>Aman</span>}</td></tr>)}</tbody></table> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '560px' }}><thead><tr style={{ background: '#f8faf8', textAlign: 'left' }}><th style={{ padding: '11px 14px', fontSize: '12px' }}>Menu</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Kategori</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Status</th></tr></thead><tbody>{filteredProducts.map((item) => <tr key={item.id} style={{ borderTop: '1px solid #edf0eb' }}><td style={{ padding: '12px 14px' }}><strong>{item.name}</strong><div style={{ color: '#7a877f', fontSize: '11px' }}>{item.sku || 'Tanpa SKU'}</div></td><td style={{ padding: '12px 14px', color: '#64746b' }}>{item.category || '-'}</td><td style={{ padding: '12px 14px' }}>{!item.is_active || item.is_force_sold_out || item.is_auto_sold_out ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>Tidak tersedia</span> : <span style={{ color: '#15803d', fontWeight: 700 }}>Tersedia</span>}</td></tr>)}</tbody></table>}
+                {activeTab === 'ingredients' ? <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '720px' }}><thead><tr style={{ background: '#f8faf8', textAlign: 'left' }}><th style={{ padding: '11px 14px', fontSize: '12px' }}>Bahan</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Bagian</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Stok sekarang</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Stok fisik</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Batas aman</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Status</th></tr></thead><tbody>{filteredIngredients.map((item) => <tr key={item.id} style={{ borderTop: '1px solid #edf0eb' }}><td style={{ padding: '12px 14px' }}><strong>{item.name}</strong><div style={{ color: '#7a877f', fontSize: '11px' }}>{item.code || 'Tanpa kode'}</div></td><td style={{ padding: '12px 14px', color: '#64746b' }}>{item.station === 'KITCHEN' ? 'Dapur' : item.station === 'SHARED' ? 'Bersama' : item.station === 'BAR' ? 'Bar' : 'Belum diatur'}</td><td style={{ padding: '12px 14px', fontWeight: 800 }}>{numberValue(item.stock_actual)} {item.usage_unit || ''}</td><td style={{ padding: '8px 12px' }}><div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}><input aria-label={`Stok fisik ${item.name}`} inputMode="decimal" value={countDrafts[item.id] ?? String(item.stock_actual)} onChange={(event) => setCountDrafts((current) => ({ ...current, [item.id]: event.target.value.replace(/[^\d.,]/g, '') }))} style={{ width: '100px', minHeight: '38px', padding: '0 8px', border: '1px solid #cfd9d1', borderRadius: '7px', color: '#1c2826' }} /><button type="button" disabled={savingIngredientId === item.id || Number(String(countDrafts[item.id] ?? item.stock_actual).replace(',', '.')) === Number(item.stock_actual)} onClick={() => saveStockCount(item)} style={{ minHeight: '38px', padding: '0 10px', border: 0, borderRadius: '7px', background: '#57695b', color: '#fff', fontSize: '12px', fontWeight: 700, opacity: savingIngredientId === item.id ? .6 : 1 }}>{savingIngredientId === item.id ? '...' : 'Simpan'}</button></div></td><td style={{ padding: '12px 14px', color: '#64746b' }}>{numberValue(item.safe_stock)} {item.usage_unit || ''}</td><td style={{ padding: '12px 14px' }}>{item.is_out_of_stock ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>Habis</span> : item.is_low_stock ? <span style={{ color: '#b45309', fontWeight: 700 }}>Menipis</span> : <span style={{ color: '#15803d', fontWeight: 700 }}>Aman</span>}</td></tr>)}</tbody></table> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '560px' }}><thead><tr style={{ background: '#f8faf8', textAlign: 'left' }}><th style={{ padding: '11px 14px', fontSize: '12px' }}>Menu</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Kategori</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Status</th></tr></thead><tbody>{filteredProducts.map((item) => <tr key={item.id} style={{ borderTop: '1px solid #edf0eb' }}><td style={{ padding: '12px 14px' }}><strong>{item.name}</strong><div style={{ color: '#7a877f', fontSize: '11px' }}>{item.sku || 'Tanpa SKU'}</div></td><td style={{ padding: '12px 14px', color: '#64746b' }}>{item.category || '-'}</td><td style={{ padding: '12px 14px' }}>{!item.is_active || item.is_force_sold_out || item.is_auto_sold_out ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>Tidak tersedia</span> : <span style={{ color: '#15803d', fontWeight: 700 }}>Tersedia</span>}</td></tr>)}</tbody></table>}
                 {((activeTab === 'ingredients' && filteredIngredients.length === 0) || (activeTab === 'products' && filteredProducts.length === 0)) && <div style={{ padding: '34px', textAlign: 'center', color: '#64746b', fontSize: '13px' }}>Data tidak ditemukan.</div>}
               </div>
             </section>
           </>
         )}
         {error && opened && <div role="alert" style={{ marginTop: '12px', color: '#b91c1c', fontSize: '12px' }}>{error}</div>}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', color: '#7a877f', fontSize: '11px', marginTop: '14px' }}><CheckCircle2 size={14} /> Akses hanya baca. Perubahan stok dilakukan oleh Owner.</div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', color: '#7a877f', fontSize: '11px', marginTop: '14px' }}><CheckCircle2 size={14} /> Setiap perubahan jumlah stok tercatat di riwayat inventaris.</div>
       </div>
     </main>
   );

@@ -618,6 +618,7 @@ export interface Ingredient {
   stock_actual: number;
   safe_stock: number;
   unit_cost: number;
+  station?: 'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED';
   is_low_stock?: boolean;
   is_out_of_stock?: boolean;
   updated_at?: string;

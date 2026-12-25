@@ -22,7 +22,7 @@ export async function getEmployeeStock(req: Request, res: Response, next: NextFu
 
     const [ingredients, products] = await Promise.all([
       pool.query(`
-        SELECT id, code, name, usage_unit, stock_actual, safe_stock, unit_cost,
+        SELECT id, code, name, usage_unit, stock_actual, safe_stock, station,
                (stock_actual <= safe_stock) AS is_low_stock,
                (stock_actual = 0) AS is_out_of_stock
         FROM ingredients ORDER BY name ASC
@@ -45,6 +45,82 @@ export async function getEmployeeStock(req: Request, res: Response, next: NextFu
     res.json({ success: true, data: { ingredients: ingredients.rows, products: products.rows } });
   } catch (err) {
     next(err);
+  }
+}
+
+export async function updateEmployeeStock(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await getClient();
+  try {
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    const ingredientId = String(req.body?.ingredientId || '');
+    const requestedCount = Number(req.body?.actualCount);
+    const snapshot = Number(req.body?.systemCountSnapshot);
+
+    if (!/^\d{4,6}$/.test(pin)) {
+      res.status(400).json({ success: false, message: 'PIN akses stok harus 4 hingga 6 digit.' });
+      return;
+    }
+    if (!ingredientId || !Number.isFinite(requestedCount) || requestedCount < 0 || requestedCount > 999999999.999 || !Number.isFinite(snapshot) || snapshot < 0) {
+      res.status(400).json({ success: false, message: 'Jumlah stok harus berupa angka yang valid dan tidak boleh negatif.' });
+      return;
+    }
+
+    const userRes = await pool.query(
+      `SELECT name, stock_access_enabled, stock_access_pin_hash
+       FROM users WHERE id = $1 AND role = 'EMPLOYEE' AND is_active = TRUE`,
+      [req.user?.id]
+    );
+    const user = userRes.rows[0];
+    if (!user?.stock_access_enabled || !user.stock_access_pin_hash || !(await bcrypt.compare(pin, user.stock_access_pin_hash))) {
+      res.status(403).json({ success: false, message: 'PIN salah atau izin update stok belum aktif.' });
+      return;
+    }
+
+    const actualCount = Number(requestedCount.toFixed(3));
+    await client.query('BEGIN');
+    const ingredientRes = await client.query(
+      'SELECT id, name, usage_unit, stock_actual FROM ingredients WHERE id = $1 FOR UPDATE',
+      [ingredientId]
+    );
+    if (ingredientRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, message: 'Bahan tidak ditemukan.' });
+      return;
+    }
+
+    const ingredient = ingredientRes.rows[0];
+    const oldCount = Number(ingredient.stock_actual);
+    const concurrentDelta = Number((oldCount - snapshot).toFixed(3));
+    const adjustedCount = Math.max(0, Number((actualCount + concurrentDelta).toFixed(3)));
+    const delta = Number((adjustedCount - oldCount).toFixed(3));
+    if (delta !== 0) {
+      await client.query(
+        'UPDATE ingredients SET stock_actual = $1, updated_at = NOW() WHERE id = $2',
+        [adjustedCount, ingredientId]
+      );
+      await client.query(
+        `INSERT INTO stock_movements (ingredient_id, movement_type, quantity_change, resulting_balance, reference_id)
+         VALUES ($1, 'STOCKTAKE', $2, $3, $4)`,
+        [ingredientId, delta, adjustedCount, `CEK STOK KARYAWAN: ${user.name}`]
+      );
+      await client.query(
+        `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+         VALUES ($1, 'EMPLOYEE_STOCK_UPDATE', 'ingredients', $2, $3)`,
+        [req.user?.id, ingredientId, JSON.stringify({ name: ingredient.name, previousStock: oldCount, countedPhysical: actualCount, concurrentDelta, actualCount: adjustedCount, difference: delta, unit: ingredient.usage_unit })]
+      );
+    }
+
+    await client.query('COMMIT');
+    res.json({
+      success: true,
+      message: delta === 0 ? 'Jumlah stok tidak berubah.' : 'Stok berhasil diperbarui.',
+      data: { ingredientId, stock_actual: adjustedCount, difference: delta },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
   }
 }
 
@@ -235,6 +311,7 @@ export async function submitStocktake(req: Request, res: Response, next: NextFun
 export async function createIngredient(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { code, name, usage_unit, purchase_unit, conversion_rate, stock_actual, safe_stock, unit_cost } = req.body;
+    const station = req.body.station || 'UNASSIGNED';
     if (!code || !name || !usage_unit || !purchase_unit) {
       res.status(400).json({ success: false, message: 'Kode, nama bahan, satuan pakai, dan satuan beli wajib diisi.' });
       return;
@@ -242,6 +319,10 @@ export async function createIngredient(req: Request, res: Response, next: NextFu
 
     if (!['gram', 'ml', 'pcs'].includes(String(usage_unit))) {
       res.status(400).json({ success: false, message: 'Satuan pakai harus gram, ml, atau pcs.' });
+      return;
+    }
+    if (!['BAR', 'KITCHEN', 'SHARED', 'UNASSIGNED'].includes(String(station))) {
+      res.status(400).json({ success: false, message: 'Kelompok bahan harus Bar, Dapur, Bersama, atau Belum diatur.' });
       return;
     }
 
@@ -261,8 +342,8 @@ export async function createIngredient(req: Request, res: Response, next: NextFu
     }
 
     const result = await pool.query(`
-      INSERT INTO ingredients (code, name, usage_unit, purchase_unit, conversion_rate, stock_actual, safe_stock, unit_cost)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+      INSERT INTO ingredients (code, name, usage_unit, purchase_unit, conversion_rate, stock_actual, safe_stock, unit_cost, station)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *
     `, [
       code.trim().toUpperCase(),
@@ -273,6 +354,7 @@ export async function createIngredient(req: Request, res: Response, next: NextFu
       stockNum,
       safeNum,
       costNum,
+      station,
     ]);
 
     res.status(201).json({
@@ -295,6 +377,7 @@ export async function updateIngredient(req: Request, res: Response, next: NextFu
     const userId = req.user?.id;
     const { id } = req.params;
     const { code, name, usage_unit, purchase_unit, conversion_rate, safe_stock, unit_cost, stock_actual } = req.body;
+    const station = req.body.station;
 
     const convNum = conversion_rate !== undefined ? Number(conversion_rate) : null;
     const safeNum = safe_stock !== undefined ? Number(safe_stock) : null;
@@ -305,7 +388,8 @@ export async function updateIngredient(req: Request, res: Response, next: NextFu
       (convNum !== null && (isNaN(convNum) || convNum <= 0)) ||
       (safeNum !== null && (isNaN(safeNum) || safeNum < 0)) ||
       (costNum !== null && (isNaN(costNum) || costNum < 0)) ||
-      (stockNum !== null && (isNaN(stockNum) || stockNum < 0))
+      (stockNum !== null && (isNaN(stockNum) || stockNum < 0)) ||
+      (station !== undefined && !['BAR', 'KITCHEN', 'SHARED', 'UNASSIGNED'].includes(String(station)))
     ) {
       res.status(400).json({ success: false, message: 'Nilai rasio konversi harus > 0 serta stok dan harga pokok tidak boleh negatif.' });
       return;
@@ -333,8 +417,9 @@ export async function updateIngredient(req: Request, res: Response, next: NextFu
           safe_stock = COALESCE($6, safe_stock),
           unit_cost = COALESCE($7, unit_cost),
           stock_actual = COALESCE($8, stock_actual),
+          station = COALESCE($9, station),
           updated_at = NOW()
-      WHERE id = $9
+      WHERE id = $10
       RETURNING *
     `, [
       code?.trim()?.toUpperCase(),
@@ -345,6 +430,7 @@ export async function updateIngredient(req: Request, res: Response, next: NextFu
       safeNum,
       costNum,
       stockNum,
+      station ?? null,
       id,
     ]);
 
