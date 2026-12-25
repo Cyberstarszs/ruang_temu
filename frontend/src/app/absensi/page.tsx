@@ -417,6 +417,23 @@ export default function AbsensiPage() {
               Ke Kasir POS
             </Link>
           )}
+          {user.role === 'EMPLOYEE' && user.canViewStock && (
+            <Link
+              href="/stok-karyawan"
+              style={{
+                padding: '6px 12px',
+                borderRadius: '7px',
+                border: '1px solid #cfe2d3',
+                background: '#edf3ee',
+                color: '#334437',
+                fontSize: '12px',
+                fontWeight: 700,
+                textDecoration: 'none',
+              }}
+            >
+              Cek Stok
+            </Link>
+          )}
           <div
             style={{
               padding: '5px 10px',

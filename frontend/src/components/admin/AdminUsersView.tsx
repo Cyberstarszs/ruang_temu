@@ -52,6 +52,8 @@ export function AdminUsersView() {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('EMPLOYEE');
   const [pinCode, setPinCode] = useState('');
+  const [stockAccessEnabled, setStockAccessEnabled] = useState(false);
+  const [stockAccessPin, setStockAccessPin] = useState('');
   const [addFaceCapture, setAddFaceCapture] = useState<FaceCaptureResult | null>(null);
   const [modalError, setModalError] = useState('');
 
@@ -69,6 +71,9 @@ export function AdminUsersView() {
   const [editPassword, setEditPassword] = useState('');
   const [editPinMode, setEditPinMode] = useState<'keep' | 'change' | 'reset'>('keep');
   const [editPinCode, setEditPinCode] = useState('');
+  const [editStockAccessEnabled, setEditStockAccessEnabled] = useState(false);
+  const [editStockPinMode, setEditStockPinMode] = useState<'keep' | 'change' | 'reset'>('keep');
+  const [editStockPinCode, setEditStockPinCode] = useState('');
   const [editFaceCapture, setEditFaceCapture] = useState<FaceCaptureResult | null>(null);
   const [editError, setEditError] = useState('');
   const [isSubmittingEdit, setIsSubmittingEdit] = useState(false);
@@ -199,6 +204,11 @@ export function AdminUsersView() {
       return;
     }
 
+    if (role === 'EMPLOYEE' && stockAccessEnabled && !/^\d{4,6}$/.test(stockAccessPin.trim())) {
+      setModalError('PIN cek stok wajib 4 hingga 6 digit angka.');
+      return;
+    }
+
     if (role === 'EMPLOYEE' && !addFaceCapture) {
       setModalError('Scan wajah wajib diselesaikan untuk akun Karyawan agar dapat melakukan absensi.');
       return;
@@ -215,6 +225,8 @@ export function AdminUsersView() {
         pin_code: pinCode.trim() || undefined,
         face_descriptor: addFaceCapture?.descriptor,
         face_photo: addFaceCapture?.photoBase64,
+        stock_access_enabled: role === 'EMPLOYEE' && stockAccessEnabled,
+        stock_access_pin: role === 'EMPLOYEE' && stockAccessEnabled ? stockAccessPin.trim() : undefined,
       });
 
       if (res.success) {
@@ -225,6 +237,8 @@ export function AdminUsersView() {
         setPassword('');
         setRole('EMPLOYEE');
         setPinCode('');
+        setStockAccessEnabled(false);
+        setStockAccessPin('');
         setAddFaceCapture(null);
         loadUsers();
       }
@@ -266,6 +280,9 @@ export function AdminUsersView() {
     setEditPassword('');
     setEditPinMode('keep');
     setEditPinCode('');
+    setEditStockAccessEnabled(user.stock_access_enabled === true);
+    setEditStockPinMode('keep');
+    setEditStockPinCode('');
     setEditFaceCapture(null);
     setEditError('');
   };
@@ -292,6 +309,9 @@ export function AdminUsersView() {
         password?: string;
         face_descriptor?: number[];
         face_photo?: string;
+        stock_access_enabled?: boolean;
+        stock_access_pin_mode?: 'keep' | 'change' | 'reset';
+        stock_access_pin?: string;
       } = {
         name: editName.trim(),
         username: editUsername.trim().toLowerCase(),
@@ -308,6 +328,19 @@ export function AdminUsersView() {
         payload.pin_code = editPinCode.trim();
       } else if (editPinMode === 'reset') {
         payload.pin_code = null;
+      }
+
+      if (editRole === 'EMPLOYEE' && editStockAccessEnabled && editStockPinMode === 'change') {
+        if (!/^\d{4,6}$/.test(editStockPinCode.trim())) {
+          setEditError('PIN cek stok harus 4 hingga 6 digit angka.');
+          setIsSubmittingEdit(false);
+          return;
+        }
+      }
+      payload.stock_access_enabled = editRole === 'EMPLOYEE' && editStockAccessEnabled;
+      payload.stock_access_pin_mode = editRole === 'EMPLOYEE' ? editStockPinMode : 'reset';
+      if (editRole === 'EMPLOYEE' && editStockAccessEnabled && editStockPinMode === 'change') {
+        payload.stock_access_pin = editStockPinCode.trim();
       }
 
       // Password logic
@@ -437,6 +470,8 @@ export function AdminUsersView() {
               setModalError('');
               setRole('EMPLOYEE');
               setAddFaceCapture(null);
+              setStockAccessEnabled(false);
+              setStockAccessPin('');
             }}
             style={{
               display: 'flex',
@@ -750,6 +785,7 @@ export function AdminUsersView() {
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Peran (Role)</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Wajah Absensi</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>PIN Kasir</th>
+                <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Cek Stok</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Status Akun</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Terdaftar</th>
                 <th style={{ padding: '0 14px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.04em', textAlign: 'right' }}>Aksi</th>
@@ -758,13 +794,13 @@ export function AdminUsersView() {
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '36px', textAlign: 'center', color: '#64746b' }}>
+                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#64746b' }}>
                     Memuat daftar karyawan...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={8} style={{ padding: '36px', textAlign: 'center', color: '#8b968f' }}>
+                  <td colSpan={9} style={{ padding: '36px', textAlign: 'center', color: '#8b968f' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' }}>
                       <span style={{ fontSize: '14px', fontWeight: 600 }}>Tidak ada staf yang sesuai</span>
                       <small style={{ fontSize: '12px', color: '#a1a1aa' }}>
@@ -961,7 +997,16 @@ export function AdminUsersView() {
                         )}
                       </td>
 
-                      {/* 5. Status Akun */}
+                      {/* 5. Akses Cek Stok */}
+                      <td style={{ padding: '0 12px', verticalAlign: 'middle' }}>
+                        {u.role === 'EMPLOYEE' && u.stock_access_enabled ? (
+                          <span style={{ color: '#15803d', fontWeight: 700, fontSize: '11.5px' }}>Aktif</span>
+                        ) : (
+                          <span style={{ color: '#a1a1aa', fontSize: '11.5px' }}>-</span>
+                        )}
+                      </td>
+
+                      {/* 6. Status Akun */}
                       <td style={{ padding: '0 12px', verticalAlign: 'middle' }}>
                         <span
                           style={{
@@ -1450,6 +1495,30 @@ export function AdminUsersView() {
                 )}
               </div>
 
+              {editRole === 'EMPLOYEE' && (
+                <div style={{ background: '#f0f7f2', border: '1px solid #cfe2d3', borderRadius: '10px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 700, color: '#334437', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={editStockAccessEnabled} onChange={(e) => setEditStockAccessEnabled(e.target.checked)} />
+                    Izinkan karyawan melihat stok
+                  </label>
+                  {editStockAccessEnabled && (
+                    <>
+                      <div style={{ display: 'flex', gap: '7px', flexWrap: 'wrap' }}>
+                        {(['keep', 'change', 'reset'] as const).map((mode) => (
+                          <button key={mode} type="button" onClick={() => setEditStockPinMode(mode)} style={{ flex: 1, minWidth: '92px', padding: '6px 8px', borderRadius: '6px', border: editStockPinMode === mode ? '1.5px solid #57695b' : '1px solid #dcdfd5', background: editStockPinMode === mode ? '#ffffff' : '#f8faf8', color: mode === 'reset' ? '#b91c1c' : '#334437', fontSize: '11px', fontWeight: 600 }}>
+                            {mode === 'keep' ? 'Pertahankan PIN' : mode === 'change' ? 'Ganti PIN' : 'Reset PIN'}
+                          </button>
+                        ))}
+                      </div>
+                      {editStockPinMode === 'change' && (
+                        <input {...NO_SAVE_PASSWORD_ATTRS} inputMode="numeric" maxLength={6} placeholder="PIN cek stok (4–6 angka)" value={editStockPinCode} onChange={(e) => setEditStockPinCode(e.target.value.replace(/\D/g, ''))} style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #57695b', fontSize: '13px', letterSpacing: '0.1em' }} />
+                      )}
+                      <small style={{ color: '#64746b', fontSize: '11px' }}>PIN ini diminta saat menu Cek Stok dibuka.</small>
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Scan Wajah Karyawan (Edit) */}
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#374151', marginBottom: '6px' }}>
@@ -1726,6 +1795,21 @@ export function AdminUsersView() {
                   />
                 </div>
               </div>
+
+              {role === 'EMPLOYEE' && (
+                <div style={{ background: '#f0f7f2', border: '1px solid #cfe2d3', borderRadius: '10px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', fontWeight: 700, color: '#334437', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={stockAccessEnabled} onChange={(e) => setStockAccessEnabled(e.target.checked)} />
+                    Izinkan karyawan cek stok
+                  </label>
+                  {stockAccessEnabled && (
+                    <>
+                      <input {...NO_SAVE_PASSWORD_ATTRS} inputMode="numeric" maxLength={6} placeholder="PIN cek stok (4–6 angka)" value={stockAccessPin} onChange={(e) => setStockAccessPin(e.target.value.replace(/\D/g, ''))} style={{ width: '100%', padding: '9px 12px', borderRadius: '7px', border: '1px solid #57695b', fontSize: '13px', letterSpacing: '0.1em' }} />
+                      <small style={{ color: '#64746b', fontSize: '11px' }}>PIN dipakai untuk membuka menu Cek Stok.</small>
+                    </>
+                  )}
+                </div>
+              )}
 
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#4b5563', marginBottom: '6px' }}>

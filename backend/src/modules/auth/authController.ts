@@ -33,7 +33,7 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
     }
 
     const userRes = await pool.query(
-      `SELECT id, name, username, password_hash, role, pin_code, is_active,
+      `SELECT id, name, username, password_hash, role, pin_code, stock_access_enabled, is_active,
               (face_descriptor IS NOT NULL) as has_face, face_photo_url
        FROM users WHERE username = $1`,
       [username.trim().toLowerCase()]
@@ -80,6 +80,7 @@ export async function login(req: Request, res: Response, next: NextFunction): Pr
           username: user.username,
           role: user.role,
           hasPin: !!user.pin_code,
+          canViewStock: user.role === 'EMPLOYEE' && user.stock_access_enabled === true,
           hasFace: Boolean(user.has_face),
           facePhotoUrl: user.face_photo_url || null,
         },
@@ -131,6 +132,8 @@ export async function getUsers(req: Request, res: Response, next: NextFunction):
     const result = await pool.query(`
       SELECT id, name, username, role,
              pin_code IS NOT NULL as has_pin,
+             stock_access_enabled,
+             stock_access_pin_hash IS NOT NULL as has_stock_pin,
              (face_descriptor IS NOT NULL) as has_face,
              face_photo_url,
              is_active, created_at, updated_at
@@ -145,7 +148,7 @@ export async function getUsers(req: Request, res: Response, next: NextFunction):
 
 export async function createUser(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { name, username, password, role, pin_code, face_descriptor, face_photo } = req.body;
+    const { name, username, password, role, pin_code, face_descriptor, face_photo, stock_access_enabled, stock_access_pin } = req.body;
     if (!name || !username || !password || !role) {
       res.status(400).json({ success: false, message: 'Nama, username, password, dan peran (role) wajib diisi.' });
       return;
@@ -176,6 +179,12 @@ export async function createUser(req: Request, res: Response, next: NextFunction
       return;
     }
 
+    const stockEnabled = role === 'EMPLOYEE' && stock_access_enabled === true;
+    if (stockEnabled && (!stock_access_pin || !/^\d{4,6}$/.test(String(stock_access_pin).trim()))) {
+      res.status(400).json({ success: false, message: 'PIN akses stok wajib 4 hingga 6 digit jika akses stok diaktifkan.' });
+      return;
+    }
+
     let facePhotoUrl: string | null = null;
     if (typeof face_photo === 'string' && face_photo.trim().startsWith('data:image/')) {
       facePhotoUrl = await saveFacePhotoBase64(face_photo.trim(), username.trim().toLowerCase());
@@ -183,12 +192,15 @@ export async function createUser(req: Request, res: Response, next: NextFunction
 
     const salt = await bcrypt.genSalt(10);
     const passwordHash = await bcrypt.hash(password, salt);
+    const stockPinHash = stockEnabled ? await bcrypt.hash(String(stock_access_pin).trim(), 10) : null;
 
     const result = await pool.query(`
-      INSERT INTO users (name, username, password_hash, role, pin_code, face_descriptor, face_photo_url)
-      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      INSERT INTO users (name, username, password_hash, role, pin_code, face_descriptor, face_photo_url, stock_access_enabled, stock_access_pin_hash)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING id, name, username, role, pin_code IS NOT NULL as has_pin,
-                (face_descriptor IS NOT NULL) as has_face, face_photo_url, is_active, created_at
+                (face_descriptor IS NOT NULL) as has_face, face_photo_url,
+                stock_access_enabled, stock_access_pin_hash IS NOT NULL as has_stock_pin,
+                is_active, created_at
     `, [
       name.trim(),
       username.trim().toLowerCase(),
@@ -197,6 +209,8 @@ export async function createUser(req: Request, res: Response, next: NextFunction
       pin_code ? pin_code.trim() : null,
       parsedDescriptor ? JSON.stringify(parsedDescriptor) : null,
       facePhotoUrl,
+      stockEnabled,
+      stockPinHash,
     ]);
 
     res.status(201).json({
@@ -220,10 +234,13 @@ export async function createUser(req: Request, res: Response, next: NextFunction
 export async function updateUser(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id } = req.params;
-    const { name, username, role, pin_code, password, face_descriptor, face_photo, clear_face } = req.body;
+    const { name, username, role, pin_code, password, face_descriptor, face_photo, clear_face,
+      stock_access_enabled, stock_access_pin, stock_access_pin_mode } = req.body;
 
     const userRes = await pool.query(
-      'SELECT id, name, username, role, pin_code, face_descriptor, is_active FROM users WHERE id = $1',
+      `SELECT id, name, username, role, pin_code, face_descriptor, is_active,
+              stock_access_enabled, stock_access_pin_hash
+       FROM users WHERE id = $1`,
       [id]
     );
     if (userRes.rows.length === 0) {
@@ -232,6 +249,15 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
     }
     const targetUser = userRes.rows[0];
     const nextRole = role && ['OWNER', 'CASHIER', 'EMPLOYEE'].includes(role) ? role : targetUser.role;
+    const nextStockEnabled = nextRole === 'EMPLOYEE'
+      ? (stock_access_enabled !== undefined ? stock_access_enabled === true : targetUser.stock_access_enabled === true)
+      : false;
+
+    if (nextStockEnabled && stock_access_pin_mode === 'change' &&
+        (!stock_access_pin || !/^\d{4,6}$/.test(String(stock_access_pin).trim()))) {
+      res.status(400).json({ success: false, message: 'PIN akses stok harus 4 hingga 6 digit angka.' });
+      return;
+    }
 
     // If changing role from OWNER to non-OWNER, verify there is another active OWNER
     if (targetUser.role === 'OWNER' && role && role !== 'OWNER') {
@@ -272,6 +298,17 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
     if (role && ['OWNER', 'CASHIER', 'EMPLOYEE'].includes(role)) {
       updates.push(`role = $${idx++}`);
       values.push(role);
+    }
+
+    if (stock_access_enabled !== undefined || nextRole !== targetUser.role || stock_access_pin_mode !== undefined) {
+      updates.push(`stock_access_enabled = $${idx++}`);
+      values.push(nextStockEnabled);
+      if (!nextStockEnabled || stock_access_pin_mode === 'reset' || nextRole !== 'EMPLOYEE') {
+        updates.push('stock_access_pin_hash = NULL');
+      } else if (stock_access_pin_mode === 'change') {
+        updates.push(`stock_access_pin_hash = $${idx++}`);
+        values.push(await bcrypt.hash(String(stock_access_pin).trim(), 10));
+      }
     }
 
     // PIN code handling
@@ -348,7 +385,9 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
       SET ${updates.join(', ')}
       WHERE id = $${idx}
       RETURNING id, name, username, role, pin_code IS NOT NULL as has_pin,
-                (face_descriptor IS NOT NULL) as has_face, face_photo_url, is_active, updated_at
+                (face_descriptor IS NOT NULL) as has_face, face_photo_url,
+                stock_access_enabled, stock_access_pin_hash IS NOT NULL as has_stock_pin,
+                is_active, updated_at
     `;
 
     const result = await pool.query(query, values);

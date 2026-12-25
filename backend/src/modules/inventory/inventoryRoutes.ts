@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import { requireAuth, requireRoles } from '../../middlewares/auth';
-import { getInventory, recordWastage, submitStocktake, createIngredient, updateIngredient, deleteIngredient } from './inventoryController';
+import { getInventory, getEmployeeStock, recordWastage, submitStocktake, createIngredient, updateIngredient, deleteIngredient } from './inventoryController';
 
 const router = Router();
+
+router.post('/employee-view', requireAuth, requireRoles('EMPLOYEE'), getEmployeeStock);
 
 router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 

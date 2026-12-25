@@ -1,0 +1,121 @@
+'use client';
+
+import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import Link from 'next/link';
+import { ArrowLeft, CheckCircle2, LockKeyhole, LogOut, Search } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
+import { api } from '@/lib/api';
+
+type Ingredient = {
+  id: string; code?: string; name: string; usage_unit?: string; stock_actual: number;
+  safe_stock: number; is_low_stock?: boolean; is_out_of_stock?: boolean;
+};
+type Product = {
+  id: string; sku?: string; name: string; category?: string; print_target?: string;
+  is_active: boolean; is_force_sold_out?: boolean; is_auto_sold_out?: boolean;
+};
+
+const numberValue = (value: unknown) => Number(value || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+
+export default function EmployeeStockView() {
+  const { user, isAuthenticated, isLoading: authLoading, logout } = useAuth();
+  const router = useRouter();
+  const [pin, setPin] = useState('');
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [opened, setOpened] = useState(false);
+  const [activeTab, setActiveTab] = useState<'ingredients' | 'products'>('ingredients');
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!authLoading && (!isAuthenticated || !user)) router.replace('/absensi/login');
+    if (!authLoading && user && (user.role !== 'EMPLOYEE' || !user.canViewStock)) router.replace('/absensi');
+  }, [authLoading, isAuthenticated, user, router]);
+
+  const openStock = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!/^\d{4,6}$/.test(pin)) {
+      setError('Masukkan PIN cek stok 4–6 angka.');
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const response = await api.inventory.employeeView(pin);
+      if (!response.success) throw new Error('Stok belum dapat dibuka.');
+      setIngredients(response.data.ingredients || []);
+      setProducts(response.data.products || []);
+      setOpened(true);
+      setPin('');
+    } catch (err: any) {
+      setError(err?.message || 'PIN salah atau data stok tidak dapat dimuat.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const filteredIngredients = useMemo(() => ingredients.filter((item) => `${item.name} ${item.code || ''}`.toLowerCase().includes(query.toLowerCase())), [ingredients, query]);
+  const filteredProducts = useMemo(() => products.filter((item) => `${item.name} ${item.sku || ''} ${item.category || ''}`.toLowerCase().includes(query.toLowerCase())), [products, query]);
+  const lowCount = ingredients.filter((item) => item.is_low_stock).length;
+  const soldOutCount = products.filter((item) => item.is_force_sold_out || item.is_auto_sold_out).length;
+
+  if (authLoading || !user || user.role !== 'EMPLOYEE' || !user.canViewStock) return null;
+
+  return (
+    <main style={{ minHeight: '100vh', background: '#f6f8f5', color: '#1c2826', padding: '20px 16px 36px' }}>
+      <div style={{ width: '100%', maxWidth: '960px', margin: '0 auto' }}>
+        <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', marginBottom: '20px' }}>
+          <div>
+            <div style={{ color: '#57695b', fontSize: '12px', fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase' }}>Ruang Temu</div>
+            <h1 style={{ margin: '4px 0 0', fontSize: 'clamp(22px, 5vw, 30px)', lineHeight: 1.1 }}>Cek Stok</h1>
+            <p style={{ margin: '7px 0 0', color: '#64746b', fontSize: '13px' }}>Halo, {user.name}. Data ini hanya untuk dilihat.</p>
+          </div>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Link href="/absensi" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '42px', padding: '0 13px', borderRadius: '9px', border: '1px solid #d4ded6', color: '#334437', background: '#fff', textDecoration: 'none', fontSize: '13px', fontWeight: 700 }}><ArrowLeft size={16} /> Absensi</Link>
+            <button type="button" onClick={logout} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '42px', padding: '0 13px', borderRadius: '9px', border: '1px solid #f2c4c4', color: '#b91c1c', background: '#fff', fontSize: '13px', fontWeight: 700 }}><LogOut size={16} /> Keluar</button>
+          </div>
+        </header>
+
+        {!opened ? (
+          <section style={{ maxWidth: '430px', margin: '50px auto 0', background: '#fff', border: '1px solid #e1e8e2', borderRadius: '16px', padding: '24px', boxShadow: '0 10px 30px rgba(50,70,55,.06)' }}>
+            <div style={{ width: '44px', height: '44px', display: 'grid', placeItems: 'center', borderRadius: '12px', background: '#edf3ee', color: '#57695b', marginBottom: '14px' }}><LockKeyhole size={21} /></div>
+            <h2 style={{ margin: 0, fontSize: '20px' }}>Buka stok</h2>
+            <p style={{ color: '#64746b', fontSize: '13px', lineHeight: 1.5, margin: '8px 0 18px' }}>Masukkan PIN yang diberikan Owner untuk melihat stok bahan dan menu.</p>
+            <form onSubmit={openStock}>
+              <label htmlFor="stock-pin" style={{ display: 'block', fontSize: '12px', fontWeight: 700, marginBottom: '6px' }}>PIN cek stok</label>
+              <input id="stock-pin" inputMode="numeric" autoComplete="off" maxLength={6} value={pin} onChange={(event) => setPin(event.target.value.replace(/\D/g, ''))} placeholder="4–6 angka" style={{ width: '100%', boxSizing: 'border-box', minHeight: '46px', padding: '0 13px', border: '1px solid #cfd9d1', borderRadius: '9px', fontSize: '18px', letterSpacing: '.18em', color: '#1c2826' }} />
+              {error && <div role="alert" style={{ color: '#b91c1c', background: '#fff1f1', border: '1px solid #fecaca', borderRadius: '8px', padding: '9px 11px', marginTop: '10px', fontSize: '12px' }}>{error}</div>}
+              <button type="submit" disabled={loading} style={{ width: '100%', minHeight: '46px', marginTop: '14px', border: 0, borderRadius: '9px', background: '#57695b', color: '#fff', fontWeight: 800, fontSize: '14px', opacity: loading ? .65 : 1 }}>{loading ? 'Memuat stok...' : 'Lihat Stok'}</button>
+            </form>
+          </section>
+        ) : (
+          <>
+            <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '10px', marginBottom: '14px' }}>
+              <div style={{ background: '#fff', border: '1px solid #e1e8e2', borderRadius: '12px', padding: '14px' }}><div style={{ color: '#64746b', fontSize: '12px' }}>Bahan</div><strong style={{ fontSize: '24px' }}>{ingredients.length}</strong></div>
+              <div style={{ background: '#fff', border: '1px solid #e1e8e2', borderRadius: '12px', padding: '14px' }}><div style={{ color: '#64746b', fontSize: '12px' }}>Perlu dicek</div><strong style={{ color: lowCount ? '#b45309' : '#15803d', fontSize: '24px' }}>{lowCount}</strong></div>
+              <div style={{ background: '#fff', border: '1px solid #e1e8e2', borderRadius: '12px', padding: '14px' }}><div style={{ color: '#64746b', fontSize: '12px' }}>Menu habis</div><strong style={{ color: soldOutCount ? '#b91c1c' : '#15803d', fontSize: '24px' }}>{soldOutCount}</strong></div>
+            </section>
+            <section style={{ background: '#fff', border: '1px solid #e1e8e2', borderRadius: '14px', overflow: 'hidden' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '14px', borderBottom: '1px solid #edf0eb' }}>
+                <div style={{ display: 'flex', background: '#f1f4f0', borderRadius: '9px', padding: '3px', gap: '2px' }}>
+                  <button type="button" onClick={() => setActiveTab('ingredients')} style={{ border: 0, borderRadius: '7px', padding: '8px 12px', background: activeTab === 'ingredients' ? '#fff' : 'transparent', color: '#334437', fontWeight: 700 }}>Bahan</button>
+                  <button type="button" onClick={() => setActiveTab('products')} style={{ border: 0, borderRadius: '7px', padding: '8px 12px', background: activeTab === 'products' ? '#fff' : 'transparent', color: '#334437', fontWeight: 700 }}>Menu</button>
+                </div>
+                <div style={{ position: 'relative', flex: '1 1 220px' }}><Search size={16} color="#64746b" style={{ position: 'absolute', left: '11px', top: '12px' }} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama..." style={{ width: '100%', boxSizing: 'border-box', minHeight: '40px', padding: '0 12px 0 34px', border: '1px solid #d4ded6', borderRadius: '8px', color: '#1c2826' }} /></div>
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                {activeTab === 'ingredients' ? <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '560px' }}><thead><tr style={{ background: '#f8faf8', textAlign: 'left' }}><th style={{ padding: '11px 14px', fontSize: '12px' }}>Bahan</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Stok</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Batas aman</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Status</th></tr></thead><tbody>{filteredIngredients.map((item) => <tr key={item.id} style={{ borderTop: '1px solid #edf0eb' }}><td style={{ padding: '12px 14px' }}><strong>{item.name}</strong><div style={{ color: '#7a877f', fontSize: '11px' }}>{item.code || 'Tanpa kode'}</div></td><td style={{ padding: '12px 14px', fontWeight: 800 }}>{numberValue(item.stock_actual)} {item.usage_unit || ''}</td><td style={{ padding: '12px 14px', color: '#64746b' }}>{numberValue(item.safe_stock)} {item.usage_unit || ''}</td><td style={{ padding: '12px 14px' }}>{item.is_out_of_stock ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>Habis</span> : item.is_low_stock ? <span style={{ color: '#b45309', fontWeight: 700 }}>Menipis</span> : <span style={{ color: '#15803d', fontWeight: 700 }}>Aman</span>}</td></tr>)}</tbody></table> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: '560px' }}><thead><tr style={{ background: '#f8faf8', textAlign: 'left' }}><th style={{ padding: '11px 14px', fontSize: '12px' }}>Menu</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Kategori</th><th style={{ padding: '11px 14px', fontSize: '12px' }}>Status</th></tr></thead><tbody>{filteredProducts.map((item) => <tr key={item.id} style={{ borderTop: '1px solid #edf0eb' }}><td style={{ padding: '12px 14px' }}><strong>{item.name}</strong><div style={{ color: '#7a877f', fontSize: '11px' }}>{item.sku || 'Tanpa SKU'}</div></td><td style={{ padding: '12px 14px', color: '#64746b' }}>{item.category || '-'}</td><td style={{ padding: '12px 14px' }}>{!item.is_active || item.is_force_sold_out || item.is_auto_sold_out ? <span style={{ color: '#b91c1c', fontWeight: 700 }}>Tidak tersedia</span> : <span style={{ color: '#15803d', fontWeight: 700 }}>Tersedia</span>}</td></tr>)}</tbody></table>}
+                {((activeTab === 'ingredients' && filteredIngredients.length === 0) || (activeTab === 'products' && filteredProducts.length === 0)) && <div style={{ padding: '34px', textAlign: 'center', color: '#64746b', fontSize: '13px' }}>Data tidak ditemukan.</div>}
+              </div>
+            </section>
+          </>
+        )}
+        {error && opened && <div role="alert" style={{ marginTop: '12px', color: '#b91c1c', fontSize: '12px' }}>{error}</div>}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '7px', color: '#7a877f', fontSize: '11px', marginTop: '14px' }}><CheckCircle2 size={14} /> Akses hanya baca. Perubahan stok dilakukan oleh Owner.</div>
+      </div>
+    </main>
+  );
+}

@@ -6,6 +6,7 @@ import { testConnection, pool } from './config/database';
 import { ensureCategorySchema } from './database/ensureCategorySchema';
 import { ensureVariantSchema } from './database/ensureVariantSchema';
 import { ensureAttendanceSchema } from './database/ensureAttendanceSchema';
+import { ensureStockAccessSchema } from './database/ensureStockAccessSchema';
 import { ensurePrinterSchema } from './database/ensurePrinterSchema';
 import { ensureQrisSchema } from './database/ensureQrisSchema';
 import { ensureOfflineSyncSchema } from './database/ensureOfflineSyncSchema';
@@ -43,6 +44,7 @@ async function bootstrap() {
   await ensureCategorySchema();
   await ensureVariantSchema();
   await ensureAttendanceSchema();
+  await ensureStockAccessSchema();
   await ensurePrinterSchema();
   await ensureQrisSchema();
   await ensureOfflineSyncSchema();

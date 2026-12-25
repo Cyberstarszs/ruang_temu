@@ -1,5 +1,52 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool, getClient } from '../../config/database';
+import bcrypt from 'bcryptjs';
+
+export async function getEmployeeStock(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const pin = typeof req.body?.pin === 'string' ? req.body.pin.trim() : '';
+    if (!/^\d{4,6}$/.test(pin)) {
+      res.status(400).json({ success: false, message: 'PIN akses stok harus 4 hingga 6 digit.' });
+      return;
+    }
+
+    const userRes = await pool.query(
+      `SELECT stock_access_enabled, stock_access_pin_hash FROM users WHERE id = $1 AND role = 'EMPLOYEE' AND is_active = TRUE`,
+      [req.user?.id]
+    );
+    const user = userRes.rows[0];
+    if (!user?.stock_access_enabled || !user.stock_access_pin_hash || !(await bcrypt.compare(pin, user.stock_access_pin_hash))) {
+      res.status(403).json({ success: false, message: 'PIN akses stok salah atau izin stok belum diaktifkan.' });
+      return;
+    }
+
+    const [ingredients, products] = await Promise.all([
+      pool.query(`
+        SELECT id, code, name, usage_unit, stock_actual, safe_stock, unit_cost,
+               (stock_actual <= safe_stock) AS is_low_stock,
+               (stock_actual = 0) AS is_out_of_stock
+        FROM ingredients ORDER BY name ASC
+      `),
+      pool.query(`
+        SELECT p.id, p.sku, p.name, p.category, p.print_target, p.is_active,
+               p.is_force_sold_out,
+               EXISTS (
+                 SELECT 1 FROM product_recipes pr
+                 JOIN ingredients i ON i.id = pr.ingredient_id
+                 WHERE pr.product_id = p.id
+                   AND pr.variant_id IS NULL
+                   AND pr.is_packaging_only = FALSE
+                   AND i.stock_actual < pr.quantity
+               ) AS is_auto_sold_out
+        FROM products p ORDER BY p.name ASC
+      `),
+    ]);
+
+    res.json({ success: true, data: { ingredients: ingredients.rows, products: products.rows } });
+  } catch (err) {
+    next(err);
+  }
+}
 
 export async function getInventory(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

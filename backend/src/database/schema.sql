@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS users (
     pin_code VARCHAR(6) NULL, -- PIN 6 angka untuk otorisasi void & diskon oleh Owner
     face_descriptor JSONB NULL,
     face_photo_url TEXT NULL,
+      stock_access_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+      stock_access_pin_hash VARCHAR(255) NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

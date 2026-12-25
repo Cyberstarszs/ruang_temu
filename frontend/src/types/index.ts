@@ -7,6 +7,7 @@ export interface User {
   role: UserRole;
   hasPin?: boolean;
   hasFace?: boolean;
+  canViewStock?: boolean;
   facePhotoUrl?: string | null;
 }
 
@@ -841,6 +842,8 @@ export interface StaffUser {
   username: string;
   role: UserRole;
   has_pin: boolean;
+  stock_access_enabled?: boolean;
+  has_stock_pin?: boolean;
   has_face?: boolean;
   face_photo_url?: string | null;
   is_active: boolean;

@@ -338,6 +338,10 @@ export const api = {
   // Inventory
   inventory: {
     getAll: () => request<{ success: boolean; data: any[] }>('/inventory'),
+    employeeView: (pin: string) => request<{ success: boolean; data: { ingredients: any[]; products: any[] } }>('/inventory/employee-view', {
+      method: 'POST',
+      body: JSON.stringify({ pin }),
+    }),
     create: (payload: any) =>
       request<{ success: boolean; data: any; message: string }>('/inventory', {
         method: 'POST',
@@ -589,6 +593,8 @@ export const api = {
       password: string;
       role: string;
       pin_code?: string;
+      stock_access_enabled?: boolean;
+      stock_access_pin?: string;
       face_descriptor?: number[];
       face_photo?: string;
     }) =>
@@ -606,6 +612,9 @@ export const api = {
         password?: string;
         face_descriptor?: number[];
         face_photo?: string;
+        stock_access_enabled?: boolean;
+        stock_access_pin?: string | null;
+        stock_access_pin_mode?: 'keep' | 'change' | 'reset';
         clear_face?: boolean;
       }
     ) =>
