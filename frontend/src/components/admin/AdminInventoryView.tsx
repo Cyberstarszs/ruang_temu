@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   X,
   CheckCircle2,
+  Power,
 } from 'lucide-react';
 
 const cleanNumStr = (val: any, fallback = '0') => {
@@ -56,6 +57,7 @@ export function AdminInventoryView() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'CRITICAL' | 'SAFE'>('ALL');
+  const [lifecycleFilter, setLifecycleFilter] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [filterUnit, setFilterUnit] = useState<string>('ALL');
   const [filterStation, setFilterStation] = useState<'ALL' | 'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED'>('ALL');
 
@@ -99,7 +101,7 @@ export function AdminInventoryView() {
 
   // Memoized options for Combobox
   const ingredientOptions = useMemo(() => {
-    return ingredients.map((ing) => ({
+    return ingredients.filter((ing) => ing.is_active !== false).map((ing) => ({
       value: ing.id,
       label: ing.name,
       subLabel: `${ing.code ? ing.code + ' • ' : ''}Saldo: ${Number(ing.stock_actual).toLocaleString('id-ID')} ${ing.usage_unit}`,
@@ -185,7 +187,7 @@ export function AdminInventoryView() {
     const initialCounts: { [id: string]: string } = {};
     const initialSnapshots: { [id: string]: number } = {};
     const initialNotes: { [id: string]: string } = {};
-    ingredients.forEach((ing) => {
+    ingredients.filter((ing) => ing.is_active !== false).forEach((ing) => {
       initialCounts[ing.id] = cleanNumStr(ing.stock_actual, '0');
       initialSnapshots[ing.id] = Number(ing.stock_actual || 0);
       initialNotes[ing.id] = '';
@@ -200,7 +202,7 @@ export function AdminInventoryView() {
   const handleSubmitOpname = async () => {
     setIsSubmittingOpname(true);
     try {
-      const items = ingredients.map((ing) => ({
+      const items = ingredients.filter((ing) => ing.is_active !== false).map((ing) => ({
         ingredientId: ing.id,
         actualCount: parseCleanNumber(opnameCounts[ing.id] ?? ing.stock_actual),
         systemCountSnapshot: opnameSnapshots[ing.id] ?? Number(ing.stock_actual || 0),
@@ -222,7 +224,8 @@ export function AdminInventoryView() {
 
   // Wastage Handlers
   const openWastageModal = (preselectedId?: string) => {
-    setWasteIngredientId(preselectedId || (ingredients[0]?.id ?? ''));
+    const activeIngredients = ingredients.filter((ing) => ing.is_active !== false);
+    setWasteIngredientId(preselectedId || (activeIngredients[0]?.id ?? ''));
     setWasteQuantity('');
     setWasteReason('Kedaluwarsa / Rusak');
     setWasteError('');
@@ -369,6 +372,18 @@ export function AdminInventoryView() {
     }
   };
 
+  const handleToggleIngredientActive = async (ingredient: Ingredient) => {
+    try {
+      const res = await api.inventory.toggleActive(ingredient.id);
+      if (res.success) {
+        showToast(res.message || (ingredient.is_active === false ? 'Bahan diaktifkan kembali.' : 'Bahan dinonaktifkan.'));
+        loadData();
+      }
+    } catch (err: any) {
+      showToast(err.message || 'Gagal mengubah status bahan.', 'error');
+    }
+  };
+
   // Metrics Calculations
   const metrics = useMemo(() => {
     const totalIngredients = ingredients.length;
@@ -422,6 +437,7 @@ export function AdminInventoryView() {
   const filteredIngredients = useMemo(() => {
     return ingredients.filter((ing) => {
       const q = searchQuery.toLowerCase().trim();
+      const matchesLifecycle = lifecycleFilter === 'ACTIVE' ? ing.is_active !== false : ing.is_active === false;
       const matchesSearch =
         !q ||
         ing.name.toLowerCase().includes(q) ||
@@ -439,9 +455,9 @@ export function AdminInventoryView() {
       const matchesUnit = filterUnit === 'ALL' || ing.usage_unit === filterUnit;
       const matchesStation = filterStation === 'ALL' || (ing.station || 'UNASSIGNED') === filterStation;
 
-      return matchesSearch && matchesStatus && matchesUnit && matchesStation;
+      return matchesLifecycle && matchesSearch && matchesStatus && matchesUnit && matchesStation;
     });
-  }, [ingredients, searchQuery, filterStatus, filterUnit, filterStation]);
+  }, [ingredients, searchQuery, filterStatus, filterUnit, filterStation, lifecycleFilter]);
 
   // Selected wastage item info
   const selectedWasteIng = useMemo(() => {
@@ -619,6 +635,50 @@ export function AdminInventoryView() {
             }}
           >
             <button
+              type="button"
+              onClick={() => setLifecycleFilter('ACTIVE')}
+              style={{
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: lifecycleFilter === 'ACTIVE' ? '#57695b' : 'transparent',
+                color: lifecycleFilter === 'ACTIVE' ? '#ffffff' : '#64746b',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Aktif ({ingredients.filter((ing) => ing.is_active !== false).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setLifecycleFilter('INACTIVE')}
+              style={{
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: lifecycleFilter === 'INACTIVE' ? '#b45309' : 'transparent',
+                color: lifecycleFilter === 'INACTIVE' ? '#ffffff' : '#64746b',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Nonaktif ({ingredients.filter((ing) => ing.is_active === false).length})
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'inline-flex',
+              background: '#f4f5f1',
+              borderRadius: '8px',
+              padding: '2px',
+              gap: '2px',
+            }}
+          >
+            <button
+              type="button"
               onClick={() => setFilterStatus('ALL')}
               style={{
                 padding: '4px 10px',
@@ -911,7 +971,20 @@ export function AdminInventoryView() {
                       </td>
 
                       <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
-                        {isOut ? (
+                        {ing.is_active === false ? (
+                          <span
+                            style={{
+                              padding: '2px 6px',
+                              borderRadius: '5px',
+                              background: '#f3f4f6',
+                              color: '#6b7280',
+                              fontWeight: 700,
+                              fontSize: '10.5px',
+                            }}
+                          >
+                            Nonaktif
+                          </span>
+                        ) : isOut ? (
                           <span
                             style={{
                               padding: '2px 6px',
@@ -958,19 +1031,37 @@ export function AdminInventoryView() {
                           <button
                             type="button"
                             onClick={() => openWastageModal(ing.id)}
+                            disabled={ing.is_active === false}
                             style={{
                               padding: '3px 8px',
-                              background: '#fff1f0',
-                              color: '#cf1322',
+                              background: ing.is_active === false ? '#f3f4f6' : '#fff1f0',
+                              color: ing.is_active === false ? '#9ca3af' : '#cf1322',
                               border: '1px solid #ffa39e',
                               borderRadius: '5px',
                               fontSize: '11px',
                               fontWeight: 600,
-                              cursor: 'pointer',
+                              cursor: ing.is_active === false ? 'not-allowed' : 'pointer',
                             }}
                             title="Catat limbah"
                           >
                             Limbah
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleIngredientActive(ing)}
+                            style={{
+                              padding: '4px 7px',
+                              background: ing.is_active === false ? '#ecfdf5' : '#fffbeb',
+                              color: ing.is_active === false ? '#15803d' : '#b45309',
+                              border: `1px solid ${ing.is_active === false ? '#bbf7d0' : '#fde68a'}`,
+                              borderRadius: '5px',
+                              cursor: 'pointer',
+                            }}
+                            title={ing.is_active === false ? 'Aktifkan bahan' : 'Nonaktifkan bahan'}
+                            aria-label={ing.is_active === false ? `Aktifkan ${ing.name}` : `Nonaktifkan ${ing.name}`}
+                          >
+                            <Power size={12} />
                           </button>
 
                           <button

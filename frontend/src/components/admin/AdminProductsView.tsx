@@ -2441,7 +2441,7 @@ export function AdminProductsView() {
                           zIndex: 99992,
                         }}
                       >
-                        {ingredients.filter((ing) => {
+                        {ingredients.filter((ing) => ing.is_active !== false).filter((ing) => {
                           if (!ingredientSearch.trim()) return true;
                           const q = ingredientSearch.toLowerCase();
                           return ing.name.toLowerCase().includes(q) || ing.code.toLowerCase().includes(q);
@@ -2451,6 +2451,7 @@ export function AdminProductsView() {
                           </div>
                         ) : (
                           ingredients
+                            .filter((ing) => ing.is_active !== false)
                             .filter((ing) => {
                               if (!ingredientSearch.trim()) return true;
                               const q = ingredientSearch.toLowerCase();

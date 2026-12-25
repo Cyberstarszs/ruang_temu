@@ -486,6 +486,55 @@ export async function updateIngredient(req: Request, res: Response, next: NextFu
   }
 }
 
+export async function toggleIngredientActive(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await getClient();
+  try {
+    const userId = req.user?.id;
+    const { id } = req.params;
+    await client.query('BEGIN');
+
+    const result = await client.query(
+      `UPDATE ingredients
+       SET is_active = NOT is_active, updated_at = NOW()
+       WHERE id = $1
+       RETURNING *`,
+      [id]
+    );
+
+    if (result.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, message: 'Bahan baku tidak ditemukan.' });
+      return;
+    }
+
+    const ingredient = result.rows[0];
+    await client.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, $2, 'ingredients', $3, $4)`,
+      [
+        userId || null,
+        ingredient.is_active ? 'ACTIVATE_INGREDIENT' : 'DEACTIVATE_INGREDIENT',
+        id,
+        JSON.stringify({ code: ingredient.code, name: ingredient.name, isActive: ingredient.is_active }),
+      ]
+    );
+
+    await client.query('COMMIT');
+    res.json({
+      success: true,
+      message: ingredient.is_active
+        ? `Bahan baku "${ingredient.name}" diaktifkan kembali.`
+        : `Bahan baku "${ingredient.name}" dinonaktifkan. Riwayat dan resep lama tetap tersimpan.`,
+      data: ingredient,
+    });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(err);
+  } finally {
+    client.release();
+  }
+}
+
 export async function deleteIngredient(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id } = req.params;

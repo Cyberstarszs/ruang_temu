@@ -357,6 +357,10 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(payload),
       }),
+    toggleActive: (id: string) =>
+      request<{ success: boolean; data: any; message: string }>(`/inventory/${id}/toggle-active`, {
+        method: 'PATCH',
+      }),
     delete: (id: string) =>
       request<{ success: boolean; data?: any; message: string }>(`/inventory/${id}`, {
         method: 'DELETE',

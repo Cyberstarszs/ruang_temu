@@ -11,5 +11,8 @@ export async function ensureIngredientStationSchema(): Promise<void> {
     ALTER TABLE ingredients
     ADD CONSTRAINT ingredients_station_check
     CHECK (station IN ('BAR', 'KITCHEN', 'SHARED', 'UNASSIGNED'));
+
+    ALTER TABLE ingredients
+    ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
   `);
 }
