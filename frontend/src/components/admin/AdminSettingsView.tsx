@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { NumberInput } from '@/components/ui/number-input';
+import { DEFAULT_QRIS_STATIC, extractQrisNmid } from '@/lib/qris';
 import {
   Store,
   Printer,
@@ -29,9 +30,6 @@ import {
   BellRing,
   Gift,
 } from 'lucide-react';
-
-const DEFAULT_JASHUB_QRIS_STATIC =
-  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
 
 export function AdminSettingsView() {
   const [settings, setSettings] = useState<StoreSettings | null>(null);
@@ -111,9 +109,9 @@ export function AdminSettingsView() {
   const [isGettingGps, setIsGettingGps] = useState(false);
 
   // Form Fields: QRIS Dinamis & Notifikasi Bank HP Kasir
-  const [qrisStaticString, setQrisStaticString] = useState(DEFAULT_JASHUB_QRIS_STATIC);
+  const [qrisStaticString, setQrisStaticString] = useState(DEFAULT_QRIS_STATIC);
   const [qrisNmid, setQrisNmid] = useState('');
-  const [qrisAllowedApps, setQrisAllowedApps] = useState('dana,bca,merchant,mybca,brimo,livin,bni,qris');
+  const [qrisAllowedApps, setQrisAllowedApps] = useState('dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay');
   const [qrisUseUniqueCode, setQrisUseUniqueCode] = useState(true);
   const [qrisDynamicEnabled, setQrisDynamicEnabled] = useState(true);
   const [qrisNotifySecret, setQrisNotifySecret] = useState('');
@@ -220,9 +218,10 @@ export function AdminSettingsView() {
             ? String(d.attendance_max_gps_accuracy_meters)
             : '100'
         );
-        setQrisStaticString((d.qris_static_string || '').trim() || DEFAULT_JASHUB_QRIS_STATIC);
-        setQrisNmid((d.qris_nmid || '').trim());
-        setQrisAllowedApps(d.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris');
+        const savedQris = (d.qris_static_string || '').trim() || DEFAULT_QRIS_STATIC;
+        setQrisStaticString(savedQris);
+        setQrisNmid(extractQrisNmid(savedQris) || (d.qris_nmid || '').trim());
+        setQrisAllowedApps(d.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay');
         setQrisUseUniqueCode(d.qris_use_unique_code !== false);
         setQrisDynamicEnabled(d.qris_dynamic_enabled !== false);
         setQrisNotifySecret(d.qris_notify_secret || '');
@@ -342,9 +341,9 @@ export function AdminSettingsView() {
         attendance_allowed_ips: attendanceAllowedIps.trim() || '192.168.0.,192.168.1.,127.0.0.1,::1',
         attendance_min_face_match_pct: Math.min(95, Math.max(60, Number(attendanceMinFaceMatchPct) || 78)),
         attendance_max_gps_accuracy_meters: Math.min(1000, Math.max(10, Number(attendanceMaxGpsAccuracy) || 100)),
-        qris_static_string: qrisStaticString.trim() || DEFAULT_JASHUB_QRIS_STATIC,
+        qris_static_string: qrisStaticString.trim() || DEFAULT_QRIS_STATIC,
         qris_nmid: qrisNmid.trim() ? qrisNmid.trim().toUpperCase() : undefined,
-        qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
+        qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay',
         qris_use_unique_code: qrisUseUniqueCode,
         qris_dynamic_enabled: qrisDynamicEnabled,
         referral_enabled: referralEnabled,
@@ -1909,7 +1908,7 @@ export function AdminSettingsView() {
             {activeTab === 'QRIS' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div style={{ background: '#f4f7f4', border: '1px solid #d7e2d8', borderRadius: '8px', padding: '10px 12px', fontSize: '12px', color: '#2e4733' }}>
-                  <strong>QRIS statis sebagai dasar pembayaran:</strong> Sistem mengunci nominal dan kode unik pada QR pembayaran, lalu menghitung ulang CRC. Payload awal meniru contoh Jashub untuk pengujian; ganti NMID dan payload dengan data merchant Ruang Temu sebelum menerima pembayaran nyata.
+                  <strong>QRIS Ruang Temu siap digunakan.</strong> Saat aktif, aplikasi membuat QR sesuai nominal transaksi dan mencocokkan notifikasi pembayaran masuk secara otomatis.
                 </div>
 
                 <label
@@ -1953,7 +1952,7 @@ export function AdminSettingsView() {
                     style={{ width: '100%', padding: '8px 10px', borderRadius: '8px', border: '1px solid #d1d5db', fontSize: '12px', fontFamily: 'monospace', outline: 'none' }}
                   />
                   <span style={{ display: 'block', fontSize: '10.5px', color: '#64748b', marginTop: '4px' }}>
-                    NMID saja tidak mengganti akun penerima pada payload QRIS. Untuk produksi, tempel payload lengkap resmi dari PJP agar NMID dan akun penerima cocok. Payload contoh Jashub diblokir backend pada mode produksi.
+                    NMID diambil dari payload QRIS yang Anda isi. Pastikan payload berasal dari QR resmi merchant Ruang Temu.
                   </span>
                 </div>
 
@@ -1965,8 +1964,8 @@ export function AdminSettingsView() {
                     <button
                       type="button"
                       onClick={() => {
-                        setQrisStaticString(DEFAULT_JASHUB_QRIS_STATIC);
-                        setQrisNmid('ID1025422483103');
+                        setQrisStaticString(DEFAULT_QRIS_STATIC);
+                        setQrisNmid(extractQrisNmid(DEFAULT_QRIS_STATIC));
                       }}
                       style={{
                         fontSize: '11px',
@@ -1978,13 +1977,17 @@ export function AdminSettingsView() {
                         textDecoration: 'underline',
                       }}
                     >
-                      Reset ke Default Jashub
+                      Pulihkan QR Ruang Temu
                     </button>
                   </div>
                   <textarea
                     rows={3}
                     value={qrisStaticString}
-                    onChange={(e) => setQrisStaticString(e.target.value)}
+                    onChange={(e) => {
+                      const nextQris = e.target.value;
+                      setQrisStaticString(nextQris);
+                      setQrisNmid(extractQrisNmid(nextQris));
+                    }}
                     placeholder="000201..."
                     style={{
                       width: '100%',
@@ -2034,7 +2037,7 @@ export function AdminSettingsView() {
                     type="text"
                     value={qrisAllowedApps}
                     onChange={(e) => setQrisAllowedApps(e.target.value)}
-                    placeholder="dana,bca,merchant,mybca,brimo,livin,bni,qris"
+                    placeholder="dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay"
                     style={{
                       width: '100%',
                       padding: '8px 10px',

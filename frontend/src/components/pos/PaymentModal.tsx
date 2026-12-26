@@ -320,7 +320,7 @@ export function PaymentModal({
       } catch {
         // Ignore transient poll failure
       }
-    }, 2500);
+    }, 1000);
 
     return () => clearInterval(pollInterval);
   }, [qrisIntent?.id, qrisIntent?.status]);
@@ -459,11 +459,7 @@ export function PaymentModal({
       refNumber.trim() ||
       `QRIS-AUTO-${qrisIntent.id.slice(0, 8)}${qrisIntent.uniqueCode > 0 ? ` (+${qrisIntent.uniqueCode})` : ''}`;
 
-    const timer = setTimeout(() => {
-      submitPayment(autoRef);
-    }, 450);
-
-    return () => clearTimeout(timer);
+    void submitPayment(autoRef);
   }, [qrisIntent, method, isSplitValid, normalizedSplitQris, isSubmitting, refNumber, submitPayment]);
 
   const handleSubmit = () => submitPayment();
@@ -821,7 +817,12 @@ export function PaymentModal({
 
           {method === 'QRIS' && !qrisDynamicEnabled && (
             <div style={{ padding: '14px 12px', borderRadius: '8px', backgroundColor: '#f6f8f5', color: '#374151', fontSize: '12.5px', textAlign: 'center' }}>
-              QRIS dipilih. Silakan gunakan barcode QRIS statis di depan kasir, lalu selesaikan transaksi.
+              <img
+                src="/ruang-temu-qris-static.jpeg"
+                alt="QRIS statis Ruang Temu"
+                style={{ display: 'block', width: 'min(100%, 280px)', height: 'auto', margin: '0 auto 12px', objectFit: 'contain', borderRadius: '8px' }}
+              />
+              Scan QRIS Ruang Temu, lalu pastikan pembayaran masuk sebelum menyelesaikan transaksi.
             </div>
           )}
 

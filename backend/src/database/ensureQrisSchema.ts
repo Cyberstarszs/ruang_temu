@@ -1,8 +1,6 @@
 import crypto from 'crypto';
 import { pool } from '../config/database';
-
-export const DEFAULT_JASHUB_QRIS_STATIC =
-  '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
+import { DEFAULT_QRIS_STATIC, isJashubTestQris } from '../utils/qrisEngine';
 
 /**
  * Ensures dynamic QRIS settings columns on `store_settings` and
@@ -15,21 +13,25 @@ export async function ensureQrisSchema(): Promise<void> {
 
     await client.query(
       `ALTER TABLE store_settings
-         ADD COLUMN IF NOT EXISTS qris_static_string TEXT NOT NULL DEFAULT '${DEFAULT_JASHUB_QRIS_STATIC}',
+         ADD COLUMN IF NOT EXISTS qris_static_string TEXT NOT NULL DEFAULT '${DEFAULT_QRIS_STATIC}',
          ADD COLUMN IF NOT EXISTS qris_notify_secret VARCHAR(64) NULL,
-         ADD COLUMN IF NOT EXISTS qris_allowed_apps TEXT NOT NULL DEFAULT 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
+         ADD COLUMN IF NOT EXISTS qris_allowed_apps TEXT NOT NULL DEFAULT 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay',
          ADD COLUMN IF NOT EXISTS qris_use_unique_code BOOLEAN NOT NULL DEFAULT TRUE,
          ADD COLUMN IF NOT EXISTS qris_dynamic_enabled BOOLEAN NOT NULL DEFAULT TRUE;`
     );
 
+    await client.query(`ALTER TABLE store_settings ALTER COLUMN qris_static_string SET DEFAULT '${DEFAULT_QRIS_STATIC}'`);
+
+    const settingsRows = await client.query(`SELECT id, qris_static_string FROM store_settings`);
+    for (const row of settingsRows.rows) {
+      if (isJashubTestQris(row.qris_static_string || '')) {
+        await client.query(`UPDATE store_settings SET qris_static_string = $1 WHERE id = $2`, [DEFAULT_QRIS_STATIC, row.id]);
+      }
+    }
     await client.query(
       `UPDATE store_settings
-       SET qris_static_string = $1
-       WHERE qris_static_string = $2`,
-      [
-        DEFAULT_JASHUB_QRIS_STATIC,
-        '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5910Jashub pay6012Kab. Sampang6105692816304B22C',
-      ],
+       SET qris_allowed_apps = qris_allowed_apps || ',gopay'
+       WHERE qris_allowed_apps = 'dana,bca,merchant,mybca,brimo,livin,bni,qris'`,
     );
 
     const rowsWithoutSecret = await client.query(

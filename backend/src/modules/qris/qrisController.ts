@@ -20,7 +20,7 @@ async function getQrisConfig() {
   return {
     staticString: staticStr.startsWith('000201') ? staticStr : DEFAULT_QRIS_STATIC,
     notifySecret: (row.qris_notify_secret || process.env.QRIS_NOTIFY_SECRET || '').trim(),
-    allowedApps: (row.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris').trim(),
+    allowedApps: (row.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay').trim(),
     useUniqueCode: row.qris_use_unique_code !== false,
     dynamicEnabled: row.qris_dynamic_enabled !== false,
   };

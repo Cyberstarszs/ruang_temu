@@ -5,6 +5,9 @@
  */
 
 export const DEFAULT_QRIS_STATIC =
+  '00020101021126610014COM.GO-JEK.WWW01189360091433946749580210G3946749580303UMI51440014ID.CO.QRIS.WWW0215ID10266744470690303UMI5204581253033605802ID5917Ruang Temu Coffee6009PAMEKASAN61056931162140703A011103621630413E3';
+
+const LEGACY_JASHUB_QRIS_STATIC =
   '00020101021126570011ID.DANA.WWW011893600915396426270802099642627080303UMI51440014ID.CO.QRIS.WWW0215ID10254224831030303UMI5204899953033605802ID5921Jashub store, Service6012Kab. Sampang6105692816304764D';
 
 export interface TlvTag {
@@ -59,7 +62,7 @@ export function extractQrisNmid(staticQris: string): string {
 export function isJashubTestQris(staticQris: string): boolean {
   try {
     const account = parseTLV((staticQris || '').trim()).find((tag) => tag.tag === '26');
-    const sampleAccount = parseTLV(DEFAULT_QRIS_STATIC).find((tag) => tag.tag === '26');
+    const sampleAccount = parseTLV(LEGACY_JASHUB_QRIS_STATIC).find((tag) => tag.tag === '26');
     return Boolean(account && sampleAccount && account.val === sampleAccount.val);
   } catch {
     return false;

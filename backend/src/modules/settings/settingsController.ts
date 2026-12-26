@@ -530,7 +530,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         validatedQrisStatic ?? DEFAULT_QRIS_STATIC,
         typeof qris_allowed_apps === 'string' && qris_allowed_apps.trim()
           ? qris_allowed_apps.trim()
-          : 'dana,bca,merchant,mybca,brimo,livin,bni,qris',
+          : 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay',
         qris_use_unique_code !== undefined ? Boolean(qris_use_unique_code) : true,
         nextQrisSecret ?? crypto.randomBytes(20).toString('hex'),
       ]);
