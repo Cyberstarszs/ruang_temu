@@ -512,6 +512,7 @@ export async function reactivateProduct(req: Request, res: Response, next: NextF
       message: `Produk ${result.rows[0].name} berhasil diaktifkan kembali.`,
       data: result.rows[0],
     });
+    emitToClients('catalog:products_changed', null);
   } catch (err) {
     next(err);
   }

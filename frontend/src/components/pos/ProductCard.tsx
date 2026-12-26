@@ -134,6 +134,7 @@ export function ProductCard({
             src={resolvedImage}
             alt={product.name}
             loading="lazy"
+            decoding="async"
             onError={() => setImageError(true)}
             className="pos-product-image w-full h-full object-contain transition-transform duration-300"
             style={{
