@@ -795,11 +795,12 @@ export class OrderService {
 
       // 5. Resolve Table ID if fallback string matches table_number
       let resolvedTableId = orderType === 'TAKEAWAY' ? null : tableId || null;
+      let resolvedTableNumber: string | null = null;
       if (orderType === 'DINE_IN' && !resolvedTableId && tableNumberFallback) {
         const rawTbl = tableNumberFallback.trim();
         const digits = rawTbl.replace(/\D/g, '');
         const findTbl = await client.query(
-          `SELECT id FROM dining_tables 
+          `SELECT id, table_number FROM dining_tables
            WHERE UPPER(table_number) = UPPER($1)
               OR (NULLIF($2, '') IS NOT NULL AND (
                    UPPER(table_number) = UPPER('M' || $2)
@@ -811,8 +812,19 @@ export class OrderService {
         );
         if (findTbl.rows.length > 0) {
           resolvedTableId = findTbl.rows[0].id;
+          resolvedTableNumber = findTbl.rows[0].table_number;
         }
       }
+      if (orderType === 'DINE_IN' && resolvedTableId && !resolvedTableNumber) {
+        const tableRes = await client.query(
+          `SELECT table_number FROM dining_tables WHERE id = $1`,
+          [resolvedTableId]
+        );
+        resolvedTableNumber = tableRes.rows[0]?.table_number || null;
+      }
+      const tableNumberSnapshot = orderType === 'DINE_IN'
+        ? resolvedTableNumber || tableNumberFallback?.trim() || null
+        : null;
 
       // 6. Create Order
       const orderNumber = generateOrderNumber();
@@ -822,8 +834,8 @@ export class OrderService {
           referrer_customer_id, referral_code_used, referral_discount_amount, referral_points_awarded, loyalty_points_earned,
           order_type, subtotal, discount_amount, redeemed_points, points_discount_amount, claimed_down_payment,
           tax_rate, tax_amount, service_charge_rate, service_charge_amount, rounding_amount,
-          total_amount, total_hpp, status, notes, paid_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'PAID', $27, NOW())
+          total_amount, total_hpp, status, notes, paid_at, table_number_snapshot
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'PAID', $27, NOW(), $28)
         RETURNING *`,
         [
           orderNumber,
@@ -853,6 +865,7 @@ export class OrderService {
           totalAmount,
           totalHpp,
           notes || null,
+          tableNumberSnapshot,
         ]
       );
 
@@ -1559,7 +1572,8 @@ export class OrderService {
     );
 
     const query = `
-      SELECT o.*, t.table_number, u.name as cashier_name, c.name as customer_name, c_ref.name as referrer_name,
+      SELECT o.*, COALESCE(t.table_number, o.table_number_snapshot) AS table_number,
+        u.name as cashier_name, c.name as customer_name, c_ref.name as referrer_name,
         COALESCE(
           (SELECT json_agg(json_build_object(
             'id', oi.id,

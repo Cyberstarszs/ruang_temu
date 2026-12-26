@@ -7,7 +7,8 @@ import { pool } from '../config/database';
 export async function ensureOfflineSyncSchema(): Promise<void> {
   await pool.query(`
     ALTER TABLE orders
-      ADD COLUMN IF NOT EXISTS client_offline_id VARCHAR(100);
+      ADD COLUMN IF NOT EXISTS client_offline_id VARCHAR(100),
+      ADD COLUMN IF NOT EXISTS table_number_snapshot VARCHAR(50);
 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_client_offline_id
       ON orders (client_offline_id)

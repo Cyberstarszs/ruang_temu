@@ -211,6 +211,7 @@ CREATE TABLE IF NOT EXISTS orders (
     shift_id UUID NOT NULL REFERENCES cashier_shifts(id),
     cashier_id UUID NULL REFERENCES users(id),
     table_id UUID NULL REFERENCES dining_tables(id),
+    table_number_snapshot VARCHAR(50) NULL,
     customer_id UUID NULL REFERENCES customers(id),
     reservation_id UUID NULL REFERENCES reservations(id),
     promo_id UUID NULL REFERENCES promos(id) ON DELETE SET NULL,
