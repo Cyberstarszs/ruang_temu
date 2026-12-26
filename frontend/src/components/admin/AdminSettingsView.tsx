@@ -112,7 +112,6 @@ export function AdminSettingsView() {
   const [qrisStaticString, setQrisStaticString] = useState(DEFAULT_QRIS_STATIC);
   const [qrisNmid, setQrisNmid] = useState('');
   const [qrisAllowedApps, setQrisAllowedApps] = useState('dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay');
-  const [qrisUseUniqueCode, setQrisUseUniqueCode] = useState(true);
   const [qrisDynamicEnabled, setQrisDynamicEnabled] = useState(true);
   const [qrisNotifySecret, setQrisNotifySecret] = useState('');
   const [qrisLogs, setQrisLogs] = useState<any[]>([]);
@@ -222,7 +221,6 @@ export function AdminSettingsView() {
         setQrisStaticString(savedQris);
         setQrisNmid(extractQrisNmid(savedQris) || (d.qris_nmid || '').trim());
         setQrisAllowedApps(d.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay');
-        setQrisUseUniqueCode(d.qris_use_unique_code !== false);
         setQrisDynamicEnabled(d.qris_dynamic_enabled !== false);
         setQrisNotifySecret(d.qris_notify_secret || '');
         api.qris
@@ -344,7 +342,7 @@ export function AdminSettingsView() {
         qris_static_string: qrisStaticString.trim() || DEFAULT_QRIS_STATIC,
         qris_nmid: qrisNmid.trim() ? qrisNmid.trim().toUpperCase() : undefined,
         qris_allowed_apps: qrisAllowedApps.trim() || 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay',
-        qris_use_unique_code: qrisUseUniqueCode,
+        qris_use_unique_code: false,
         qris_dynamic_enabled: qrisDynamicEnabled,
         referral_enabled: referralEnabled,
         referral_discount_type: referralDiscountType,
@@ -2001,33 +1999,9 @@ export function AdminSettingsView() {
                   />
                 </div>
 
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    border: '1px solid #e2e4dc',
-                    background: '#fbfbf9',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#1c2826' }}>
-                      Gunakan Kode Unik Anti-Bentrok (+Rp 1 s.d. +Rp 99)
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#64746b' }}>
-                      Menjamin notifikasi bank selalu cocok akurat meski ada 2 pelanggan membayar bersamaan
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={qrisUseUniqueCode}
-                    onChange={(e) => setQrisUseUniqueCode(e.target.checked)}
-                  />
-                </label>
+                <div style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #d7e2d8', background: '#f4f7f4', color: '#2e4733', fontSize: '12px' }}>
+                  Nominal QRIS sama dengan total pesanan. Tambahan Rp1–Rp99 hanya muncul jika ada tagihan aktif dengan total yang sama.
+                </div>
 
                 <div>
                   <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>

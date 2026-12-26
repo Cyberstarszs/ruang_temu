@@ -11,7 +11,7 @@ import {
 
 async function getQrisConfig() {
   const res = await pool.query(
-    `SELECT qris_static_string, qris_notify_secret, qris_allowed_apps, qris_use_unique_code, qris_dynamic_enabled
+    `SELECT qris_static_string, qris_notify_secret, qris_allowed_apps, qris_dynamic_enabled
      FROM store_settings
      LIMIT 1`
   );
@@ -21,7 +21,6 @@ async function getQrisConfig() {
     staticString: staticStr.startsWith('000201') ? staticStr : DEFAULT_QRIS_STATIC,
     notifySecret: (row.qris_notify_secret || process.env.QRIS_NOTIFY_SECRET || '').trim(),
     allowedApps: (row.qris_allowed_apps || 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay').trim(),
-    useUniqueCode: row.qris_use_unique_code !== false,
     dynamicEnabled: row.qris_dynamic_enabled !== false,
   };
 }
@@ -30,14 +29,11 @@ function allocateUniqueAmount(
   baseAmount: number,
   activeSet: Set<number>,
 ): { uniqueCode: number; totalAmount: number } | null {
-  const rounded = Math.max(1, Math.round(baseAmount));
-  const offset = Math.floor(Math.random() * 999);
-  for (let i = 1; i <= 999; i++) {
-    const code = ((i + offset - 1) % 999) + 1;
-    const candidate = rounded + code;
-    if (!activeSet.has(candidate)) {
-      return { uniqueCode: code, totalAmount: candidate };
-    }
+  const offset = Math.floor(Math.random() * 99);
+  for (let i = 0; i < 99; i++) {
+    const uniqueCode = ((i + offset) % 99) + 1;
+    const totalAmount = baseAmount + uniqueCode;
+    if (!activeSet.has(totalAmount)) return { uniqueCode, totalAmount };
   }
   return null;
 }
@@ -84,23 +80,17 @@ export async function createQrisIntent(req: Request, res: Response, next: NextFu
       const activeRes = await client.query(`
         SELECT DISTINCT ROUND(total_amount)::int AS amt
         FROM qris_payment_intents
-        WHERE (status = 'PENDING' AND expires_at > NOW())
-           OR (created_at >= NOW() - INTERVAL '60 minutes'
-               AND status IN ('PENDING', 'PAID', 'CANCELLED', 'EXPIRED'))
+        WHERE status = 'PENDING' AND expires_at > NOW()
       `);
       const activeSet = new Set<number>(activeRes.rows.map((row) => Number(row.amt)));
-      const allocation = cfg.useUniqueCode
+      const allocation = activeSet.has(baseAmount)
         ? allocateUniqueAmount(baseAmount, activeSet)
-        : activeSet.has(baseAmount)
-          ? null
-          : { uniqueCode: 0, totalAmount: baseAmount };
+        : { uniqueCode: 0, totalAmount: baseAmount };
       if (!allocation) {
         await client.query('ROLLBACK');
         res.status(409).json({
           success: false,
-          message: cfg.useUniqueCode
-            ? 'Tidak tersedia kode unik QRIS yang aman saat ini. Coba buat tagihan kembali.'
-            : 'Nominal ini baru saja digunakan. Aktifkan kode unik atau gunakan nominal lain.',
+          message: 'Tagihan dengan nominal sama sedang aktif dan tidak ada nominal pembeda yang tersedia. Coba lagi setelah salah satu tagihan selesai.',
         });
         return;
       }

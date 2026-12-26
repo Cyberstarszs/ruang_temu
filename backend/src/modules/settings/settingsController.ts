@@ -531,7 +531,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         typeof qris_allowed_apps === 'string' && qris_allowed_apps.trim()
           ? qris_allowed_apps.trim()
           : 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay',
-        qris_use_unique_code !== undefined ? Boolean(qris_use_unique_code) : true,
+        false,
         nextQrisSecret ?? crypto.randomBytes(20).toString('hex'),
       ]);
     } else {
@@ -649,7 +649,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         nextAgentToken,
         validatedQrisStatic,
         typeof qris_allowed_apps === 'string' && qris_allowed_apps.trim() ? qris_allowed_apps.trim() : undefined,
-        qris_use_unique_code !== undefined ? Boolean(qris_use_unique_code) : undefined,
+        false,
         nextQrisSecret,
         referral_enabled !== undefined ? Boolean(referral_enabled) : undefined,
         parsedRefDiscountType,

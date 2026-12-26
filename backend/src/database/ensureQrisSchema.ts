@@ -16,11 +16,13 @@ export async function ensureQrisSchema(): Promise<void> {
          ADD COLUMN IF NOT EXISTS qris_static_string TEXT NOT NULL DEFAULT '${DEFAULT_QRIS_STATIC}',
          ADD COLUMN IF NOT EXISTS qris_notify_secret VARCHAR(64) NULL,
          ADD COLUMN IF NOT EXISTS qris_allowed_apps TEXT NOT NULL DEFAULT 'dana,bca,merchant,mybca,brimo,livin,bni,qris,gopay',
-         ADD COLUMN IF NOT EXISTS qris_use_unique_code BOOLEAN NOT NULL DEFAULT TRUE,
+         ADD COLUMN IF NOT EXISTS qris_use_unique_code BOOLEAN NOT NULL DEFAULT FALSE,
          ADD COLUMN IF NOT EXISTS qris_dynamic_enabled BOOLEAN NOT NULL DEFAULT TRUE;`
     );
 
     await client.query(`ALTER TABLE store_settings ALTER COLUMN qris_static_string SET DEFAULT '${DEFAULT_QRIS_STATIC}'`);
+    await client.query(`ALTER TABLE store_settings ALTER COLUMN qris_use_unique_code SET DEFAULT FALSE`);
+    await client.query(`UPDATE store_settings SET qris_use_unique_code = FALSE WHERE qris_use_unique_code IS DISTINCT FROM FALSE`);
 
     const settingsRows = await client.query(`SELECT id, qris_static_string FROM store_settings`);
     for (const row of settingsRows.rows) {

@@ -30,6 +30,34 @@ interface QrisIntentState {
   isLocalFallback?: boolean;
 }
 
+const LOCAL_QRIS_RESERVATIONS_KEY = 'ruang_temu_local_qris_reservations';
+
+interface LocalQrisReservation {
+  id: string;
+  totalAmount: number;
+  expiresAt: string;
+}
+
+function readLocalQrisReservations(): LocalQrisReservation[] {
+  try {
+    const stored = JSON.parse(localStorage.getItem(LOCAL_QRIS_RESERVATIONS_KEY) || '[]');
+    const active = Array.isArray(stored)
+      ? stored.filter((item) => item?.id && Number(item.totalAmount) > 0 && new Date(item.expiresAt).getTime() > Date.now())
+      : [];
+    localStorage.setItem(LOCAL_QRIS_RESERVATIONS_KEY, JSON.stringify(active));
+    return active;
+  } catch {
+    return [];
+  }
+}
+
+function removeLocalQrisReservation(id: string): void {
+  try {
+    const remaining = readLocalQrisReservations().filter((item) => item.id !== id);
+    localStorage.setItem(LOCAL_QRIS_RESERVATIONS_KEY, JSON.stringify(remaining));
+  } catch {}
+}
+
 interface PaymentModalProps {
   grandTotal: number;
   onClose: () => void;
@@ -145,22 +173,39 @@ export function PaymentModal({
       } catch {}
 
       const staticStr = (cachedSettings?.qris_static_string || '').trim() || DEFAULT_QRIS_STATIC;
-      const useUnique = cachedSettings?.qris_use_unique_code !== false;
       const baseAmount = Math.round(targetAmount);
-      const uniqueCode = useUnique ? ((Math.floor(Date.now() / 100) % 89) + 11) : 0;
+      const id = `LOCAL-QRIS-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
+      const activeTotals = new Set(readLocalQrisReservations().map((item) => Number(item.totalAmount)));
+      let uniqueCode = 0;
+      if (activeTotals.has(baseAmount)) {
+        const offset = Math.floor(Math.random() * 99);
+        for (let i = 0; i < 99; i++) {
+          const candidateCode = ((i + offset) % 99) + 1;
+          if (!activeTotals.has(baseAmount + candidateCode)) {
+            uniqueCode = candidateCode;
+            break;
+          }
+        }
+        if (uniqueCode === 0) throw new Error('Semua nominal pembeda lokal sedang dipakai. Tunggu tagihan lain selesai atau kedaluwarsa.');
+      }
       const totalAmount = baseAmount + uniqueCode;
       const qrString = toDynamicQris(staticStr, totalAmount);
       const merchantName = extractMerchantNameFromQris(staticStr);
+      localStorage.setItem(
+        LOCAL_QRIS_RESERVATIONS_KEY,
+        JSON.stringify([...readLocalQrisReservations(), { id, totalAmount, expiresAt }]),
+      );
 
       return {
-        id: `LOCAL-QRIS-${Date.now()}`,
+        id,
         baseAmount,
         uniqueCode,
         totalAmount,
         qrString,
         merchantName,
         status: 'PENDING',
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        expiresAt,
         isLocalFallback: true,
       };
     };
@@ -279,6 +324,7 @@ export function PaymentModal({
       });
 
       if (!parsed.ignored && parsed.amount && Math.round(parsed.amount) === Math.round(qrisIntent.totalAmount)) {
+        if (qrisIntent.isLocalFallback) removeLocalQrisReservation(qrisIntent.id);
         setQrisIntent((prev) =>
           prev && prev.id === qrisIntent.id
             ? {
@@ -332,6 +378,7 @@ export function PaymentModal({
       const remaining = Math.max(0, Math.floor((new Date(qrisIntent.expiresAt).getTime() - Date.now()) / 1000));
       setQrisCountdownSec(remaining);
       if (remaining <= 0) {
+        if (qrisIntent.isLocalFallback) removeLocalQrisReservation(qrisIntent.id);
         setQrisIntent((prev) => (prev && prev.status === 'PENDING' ? { ...prev, status: 'EXPIRED' } : prev));
       }
     }, 1000);
@@ -424,6 +471,7 @@ export function PaymentModal({
             ],
           });
         }
+        if (qrisIntent?.isLocalFallback) removeLocalQrisReservation(qrisIntent.id);
       } catch (err: any) {
         setErrorMessage(err.message || 'Terjadi kesalahan pemrosesan pembayaran.');
         setIsSubmitting(false);
