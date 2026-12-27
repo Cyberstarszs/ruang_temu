@@ -45,6 +45,19 @@ export async function voidOrder(req: Request, res: Response, next: NextFunction)
   }
 }
 
+export async function changePaymentMethod(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await orderService.changePaymentMethod(req.params.id as string, req.body, req.user);
+    res.json({ success: true, message: 'Metode pembayaran transaksi berhasil diubah.', data: result });
+  } catch (err: any) {
+    if (err.statusCode) {
+      res.status(err.statusCode).json({ success: false, message: err.message });
+      return;
+    }
+    next(err);
+  }
+}
+
 // 5. GET ORDERS
 export async function getOrders(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {

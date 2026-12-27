@@ -1,4 +1,4 @@
-import { pool } from '../../config/database';
+import { pool, getClient } from '../../config/database';
 import { eventBus } from '../../core/eventBus';
 import { ORDER_EVENTS, PreparedOrderItem } from './orderEvents';
 import { AuthUser } from '../../middlewares/auth';
@@ -71,6 +71,50 @@ export interface DirectCheckoutInput {
 }
 
 export class OrderService {
+  async changePaymentMethod(id: string, body: { paymentMethod: 'CASH' | 'QRIS' | 'DEBIT_CARD' | 'BANK_TRANSFER'; reason: string }, user?: { id?: string }) {
+    const client = await getClient();
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query(
+        `SELECT id, order_number, status, total_amount FROM orders WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      if (orderResult.rows.length === 0) throw { statusCode: 404, message: 'Transaksi tidak ditemukan.' };
+      const order = orderResult.rows[0];
+      if (order.status !== 'PAID') throw { statusCode: 409, message: 'Hanya transaksi berhasil (PAID) yang dapat diubah.' };
+
+      const payments = await client.query(
+        `SELECT id, payment_method, amount_paid, cash_received, cash_change, reference_number
+         FROM order_payments WHERE order_id = $1 ORDER BY created_at ASC FOR UPDATE`,
+        [id],
+      );
+      if (payments.rows.length === 0) throw { statusCode: 409, message: 'Detail pembayaran transaksi tidak ditemukan.' };
+      const previousMethods = payments.rows.map((p) => `${p.payment_method}:${p.amount_paid}`).join(', ');
+      const totalPaid = payments.rows.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0);
+      if (Math.abs(totalPaid - Number(order.total_amount)) > 0.01) {
+        throw { statusCode: 409, message: 'Total detail pembayaran tidak sama dengan total transaksi.' };
+      }
+
+      await client.query('DELETE FROM order_payments WHERE order_id = $1', [id]);
+      await client.query(
+        `INSERT INTO order_payments (order_id, payment_method, amount_paid, cash_received, cash_change, reference_number)
+         VALUES ($1, $2::payment_method_enum, $3, $4, $5, $6)`,
+        [id, body.paymentMethod, totalPaid, body.paymentMethod === 'CASH' ? totalPaid : null, 0, null],
+      );
+      await client.query(
+        `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+         VALUES ($1, 'CHANGE_PAYMENT_METHOD', 'orders', $2, $3::jsonb)`,
+        [user?.id || null, id, JSON.stringify({ orderNumber: order.order_number, previousMethods, newMethod: body.paymentMethod, reason: body.reason })],
+      );
+      await client.query('COMMIT');
+      return { orderId: id, orderNumber: order.order_number, paymentMethod: body.paymentMethod, amountPaid: totalPaid };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
   // 1. POS DIRECT CHECKOUT (PAY-FIRST)
   async directCheckout(input: DirectCheckoutInput, user?: AuthUser) {
     const client = await pool.connect();

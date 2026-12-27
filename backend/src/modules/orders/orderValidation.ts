@@ -58,3 +58,8 @@ export const voidOrderSchema = z.object({
   reason: z.string().min(3, { message: 'Alasan pembatalan wajib diisi minimal 3 karakter' }),
   restock: z.boolean().default(false),
 });
+
+export const changePaymentMethodSchema = z.object({
+  paymentMethod: normalizedPaymentMethod,
+  reason: z.string().trim().min(3, { message: 'Alasan perubahan metode pembayaran wajib diisi minimal 3 karakter' }).max(500),
+});

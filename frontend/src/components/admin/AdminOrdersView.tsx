@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
 import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
@@ -44,6 +45,7 @@ const formatModifiers = (modifiers: any): string => {
 const PAGE_SIZE = 100;
 
 export function AdminOrdersView() {
+  const { user } = useAuth();
   const { offlineOrders } = useOfflineSync();
   const [orders, setOrders] = useState<Order[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -86,6 +88,11 @@ export function AdminOrdersView() {
   const [restockStock, setRestockStock] = useState(true);
   const [voidError, setVoidError] = useState('');
   const [isVoiding, setIsVoiding] = useState(false);
+  const [isChangingPayment, setIsChangingPayment] = useState(false);
+  const [paymentEditOrder, setPaymentEditOrder] = useState<Order | null>(null);
+  const [paymentEditMethod, setPaymentEditMethod] = useState<'CASH' | 'QRIS' | 'DEBIT_CARD' | 'BANK_TRANSFER'>('CASH');
+  const [paymentEditReason, setPaymentEditReason] = useState('');
+  const [paymentEditError, setPaymentEditError] = useState('');
   const [toastMessage, setToastMessage] = useState('');
   const { isNudged, triggerNudge } = useCloseButtonNudge();
   const [storeSettings, setStoreSettings] = useState<Partial<StoreSettings> | null>(() => {
@@ -303,6 +310,30 @@ export function AdminOrdersView() {
       setVoidError(err.message || 'Gagal membatalkan transaksi.');
     } finally {
       setIsVoiding(false);
+    }
+  };
+
+  const handleChangePaymentMethod = async () => {
+    if (!paymentEditOrder || user?.role !== 'OWNER') return;
+    if (paymentEditReason.trim().length < 3) {
+      setPaymentEditError('Alasan perubahan wajib diisi minimal 3 karakter.');
+      return;
+    }
+    setIsChangingPayment(true);
+    try {
+      const res = await api.orders.changePaymentMethod(paymentEditOrder.id, { paymentMethod: paymentEditMethod, reason: paymentEditReason.trim() });
+      setToastMessage(res.message || 'Metode pembayaran berhasil diubah.');
+      setTimeout(() => setToastMessage(''), 3500);
+      setPaymentEditOrder(null);
+      setPaymentEditReason('');
+      setPaymentEditError('');
+      setSelectedOrder(null);
+      loadOrders();
+    } catch (err: any) {
+      setToastMessage(err.message || 'Gagal mengubah metode pembayaran.');
+      setTimeout(() => setToastMessage(''), 3500);
+    } finally {
+      setIsChangingPayment(false);
     }
   };
 
@@ -1750,6 +1781,20 @@ export function AdminOrdersView() {
                 <Printer size={14} />
                 Cetak Struk
               </button>
+              {user?.role === 'OWNER' && selectedOrder.status === 'PAID' && (
+                <button
+                  onClick={() => {
+                    setPaymentEditOrder(selectedOrder);
+                    setPaymentEditMethod(selectedOrder.payments?.[0]?.method || 'CASH');
+                    setPaymentEditReason('');
+                    setPaymentEditError('');
+                  }}
+                  disabled={isChangingPayment}
+                  style={{ padding: '7px 14px', background: '#fff7ed', color: '#9a3412', border: '1px solid #fed7aa', borderRadius: '7px', fontSize: '12.5px', fontWeight: 600 }}
+                >
+                  {isChangingPayment ? 'Menyimpan...' : 'Ubah Metode Bayar'}
+                </button>
+              )}
 
               <div style={{ display: 'flex', gap: '8px' }}>
                 {selectedOrder.status === 'PAID' && (
@@ -1790,6 +1835,43 @@ export function AdminOrdersView() {
                   Tutup
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {paymentEditOrder && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 11000, background: 'rgba(17, 24, 22, 0.42)', backdropFilter: 'blur(2px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '100%', maxWidth: '460px', boxShadow: '0 16px 36px rgba(0,0,0,.14)', overflow: 'hidden' }}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid #e7e8e3' }}>
+              <div style={{ fontSize: '16px', fontWeight: 800, color: '#1c2826' }}>Ubah Metode Pembayaran</div>
+              <div style={{ marginTop: '4px', fontSize: '12px', color: '#64746b' }}>Transaksi #{paymentEditOrder.order_number} · hanya untuk koreksi administrasi OWNER</div>
+            </div>
+            <div style={{ padding: '18px 20px', display: 'grid', gap: '14px' }}>
+              <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fff7ed', color: '#9a3412', fontSize: '12px', lineHeight: 1.5 }}>
+                Total transaksi tidak berubah. Perubahan ini akan tercatat pada audit log.
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#374151' }}>Metode pembayaran baru</label>
+                <Select value={paymentEditMethod} onValueChange={(value) => setPaymentEditMethod(value as typeof paymentEditMethod)}>
+                  <SelectTrigger style={{ width: '100%', height: '40px', background: '#fff', borderRadius: '7px', border: '1px solid #d1d5db' }}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CASH">Tunai</SelectItem>
+                    <SelectItem value="QRIS">QRIS</SelectItem>
+                    <SelectItem value="DEBIT_CARD">Debit / EDC</SelectItem>
+                    <SelectItem value="BANK_TRANSFER">Transfer Bank</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <label style={{ display: 'block', marginBottom: '5px', fontSize: '12px', fontWeight: 700, color: '#374151' }}>Alasan perubahan</label>
+                <textarea value={paymentEditReason} onChange={(e) => { setPaymentEditReason(e.target.value); setPaymentEditError(''); }} placeholder="Contoh: Salah input metode pembayaran oleh kasir" rows={3} style={{ width: '100%', resize: 'vertical', padding: '9px 11px', borderRadius: '7px', border: `1px solid ${paymentEditError ? '#ef4444' : '#d1d5db'}`, fontSize: '13px', outline: 'none' }} />
+                {paymentEditError && <div style={{ marginTop: '5px', fontSize: '12px', color: '#dc2626' }}>{paymentEditError}</div>}
+              </div>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', padding: '14px 20px', borderTop: '1px solid #e7e8e3', background: '#fafaf8' }}>
+              <button type="button" onClick={() => setPaymentEditOrder(null)} disabled={isChangingPayment} style={{ padding: '8px 14px', background: '#fff', color: '#374151', border: '1px solid #d1d5db', borderRadius: '7px', fontSize: '12.5px', fontWeight: 600 }}>Batal</button>
+              <button type="button" onClick={handleChangePaymentMethod} disabled={isChangingPayment} style={{ padding: '8px 14px', background: '#1b4332', color: '#fff', border: '1px solid #1b4332', borderRadius: '7px', fontSize: '12.5px', fontWeight: 700 }}>{isChangingPayment ? 'Menyimpan...' : 'Simpan Perubahan'}</button>
             </div>
           </div>
         </div>

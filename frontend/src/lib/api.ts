@@ -908,6 +908,11 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
+    changePaymentMethod: (id: string, payload: { paymentMethod: 'CASH' | 'QRIS' | 'DEBIT_CARD' | 'BANK_TRANSFER'; reason: string }) =>
+      request<{ success: boolean; data: any; message: string }>(`/orders/${id}/payment-method`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      }),
   },
 
   // Held Orders (Persistent DB Parked Orders)
