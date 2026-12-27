@@ -435,7 +435,9 @@ export function AdminOrdersView() {
   );
 
   const paymentSummary = useMemo(() => {
-    if (serverSummary?.paymentSummary) {
+    // Saat kasir dipilih, gunakan transaksi kasir tersebut agar rincian pembayaran
+    // tidak tetap menampilkan agregasi seluruh kasir dari server.
+    if (cashierFilter === 'ALL' && serverSummary?.paymentSummary) {
       return serverSummary.paymentSummary;
     }
     const stats = {
@@ -446,7 +448,10 @@ export function AdminOrdersView() {
       debitCard: { count: 0, amount: 0 },
       otherNonCash: { count: 0, amount: 0 },
     };
-    for (const o of localPaidOrders) {
+    const sourceOrders = cashierFilter === 'ALL'
+      ? localPaidOrders
+      : orders.filter((o) => o.status === 'PAID' && o.cashier_name === cashierFilter);
+    for (const o of sourceOrders) {
       const pays = o.payments || [];
       if (pays.length === 0) {
         stats.cash.count += 1;
@@ -481,7 +486,16 @@ export function AdminOrdersView() {
       if (hasNonCash) stats.nonCashTotal.count += 1;
     }
     return stats;
-  }, [serverSummary, localPaidOrders]);
+  }, [serverSummary, localPaidOrders, orders, cashierFilter]);
+
+  const cashierReportSummary = useMemo(() => {
+    if (cashierFilter === 'ALL') return { paidCount: paidOrders.length, revenue: totalRevenue };
+    const selectedPaidOrders = orders.filter((o) => o.status === 'PAID' && o.cashier_name === cashierFilter);
+    return {
+      paidCount: selectedPaidOrders.length,
+      revenue: selectedPaidOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0),
+    };
+  }, [cashierFilter, orders, paidOrders.length, totalRevenue]);
 
   // Export to CSV
   const handleExportCsv = () => {
@@ -838,7 +852,7 @@ export function AdminOrdersView() {
               Laporan Transaksi Tunai &amp; Non-Tunai per Metode Pembayaran
             </span>
             <span style={{ fontSize: '11.5px', color: '#71717a', marginLeft: '8px' }}>
-              (Total Keseluruhan: {paidOrders.length} transaksi lunas)
+              ({cashierFilter === 'ALL' ? 'Total Keseluruhan' : `Kasir ${cashierFilter}`}: {cashierReportSummary.paidCount} transaksi lunas)
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px', fontWeight: 700 }}>
@@ -863,8 +877,8 @@ export function AdminOrdersView() {
             {
               key: 'ALL',
               label: 'Semua Metode',
-              count: paidOrders.length,
-              amount: totalRevenue,
+              count: cashierReportSummary.paidCount,
+              amount: cashierReportSummary.revenue,
               accent: '#1c2826',
               bg: '#f8fafc',
             },
