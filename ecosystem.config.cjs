@@ -14,7 +14,7 @@ module.exports = {
       time: true,
       env: {
         NODE_ENV: 'production',
-        PORT: 5000,
+        PORT: 5003,
       },
     },
     {
