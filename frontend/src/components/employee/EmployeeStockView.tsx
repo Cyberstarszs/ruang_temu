@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, LockKeyhole, LogOut, Search } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
+import { ShadcnSelect } from '@/components/ui/select';
 
 type Ingredient = {
   id: string; code?: string; name: string; usage_unit?: string; stock_actual: number;
@@ -144,7 +145,20 @@ export default function EmployeeStockView() {
                   <button type="button" onClick={() => setActiveTab('ingredients')} style={{ border: 0, borderRadius: '7px', padding: '8px 12px', background: activeTab === 'ingredients' ? '#fff' : 'transparent', color: '#334437', fontWeight: 700 }}>Bahan</button>
                   <button type="button" onClick={() => setActiveTab('products')} style={{ border: 0, borderRadius: '7px', padding: '8px 12px', background: activeTab === 'products' ? '#fff' : 'transparent', color: '#334437', fontWeight: 700 }}>Menu</button>
                 </div>
-                {activeTab === 'ingredients' && <select aria-label="Filter bagian" value={stationFilter} onChange={(event) => setStationFilter(event.target.value as typeof stationFilter)} style={{ minHeight: '40px', padding: '0 10px', border: '1px solid #d4ded6', borderRadius: '8px', color: '#334437', background: '#fff' }}><option value="ALL">Semua bagian</option><option value="BAR">Bar</option><option value="KITCHEN">Dapur</option><option value="SHARED">Bersama</option><option value="UNASSIGNED">Belum diatur</option></select>}
+                {activeTab === 'ingredients' && (
+                  <ShadcnSelect
+                    value={stationFilter}
+                    onChange={(value) => setStationFilter(value as typeof stationFilter)}
+                    options={[
+                      { value: 'ALL', label: 'Semua bagian' },
+                      { value: 'BAR', label: 'Bar' },
+                      { value: 'KITCHEN', label: 'Dapur' },
+                      { value: 'SHARED', label: 'Bersama' },
+                      { value: 'UNASSIGNED', label: 'Belum diatur' },
+                    ]}
+                    style={{ width: '170px', minHeight: '40px' }}
+                  />
+                )}
                 <div style={{ position: 'relative', flex: '1 1 220px' }}><Search size={16} color="#64746b" style={{ position: 'absolute', left: '11px', top: '12px' }} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama..." style={{ width: '100%', boxSizing: 'border-box', minHeight: '40px', padding: '0 12px 0 34px', border: '1px solid #d4ded6', borderRadius: '8px', color: '#1c2826' }} /></div>
               </div>
               <div style={{ overflowX: 'auto' }}>
