@@ -572,7 +572,7 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
   const client = await pool.connect();
   try {
     const userId = req.user?.id;
-    const { shiftId, type, paymentChannel, payment_channel, category, description, amount, receipt_url, clientOfflineId } = req.body;
+    const { shiftId, type, paymentChannel, payment_channel, category, description, amount, receipt_url, clientOfflineId, recipientOwnerId } = req.body;
     const cleanClientOfflineId = clientOfflineId ? String(clientOfflineId).trim() : null;
     const numericAmount = Number(amount);
     const channel = String(paymentChannel || payment_channel || 'CASH').toUpperCase();
@@ -592,8 +592,13 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       return;
     }
 
+    if (type === 'CASH_OUT' && category === 'SETORAN_OWNER' && !recipientOwnerId) {
+      res.status(400).json({ success: false, message: 'Owner penerima wajib dipilih untuk setoran owner.' });
+      return;
+    }
+
     // Mandatory receipt proof photo for every expense transaction (CASH_OUT)
-    if (type === 'CASH_OUT' && (!receipt_url || !String(receipt_url).trim())) {
+    if (type === 'CASH_OUT' && category !== 'SETORAN_OWNER' && (!receipt_url || !String(receipt_url).trim())) {
       res.status(400).json({
         success: false,
         message: 'Foto bukti nota atau struk wajib dilampirkan untuk setiap transaksi pengeluaran.',
@@ -641,6 +646,12 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       const fin = await computeShiftFinancials(client, shiftId, shift.opening_cash);
       const availableDrawerCash = fin.expectedCash;
 
+      if (category === 'SETORAN_OWNER' && numericAmount > Number(availableDrawerCash)) {
+        await client.query('ROLLBACK');
+        res.status(400).json({ success: false, message: `Nominal setoran tidak boleh melebihi kas tunai tersedia (Rp ${Math.max(0, Number(availableDrawerCash)).toLocaleString('id-ID')}).` });
+        return;
+      }
+
       if (numericAmount > availableDrawerCash) {
         await client.query('ROLLBACK');
         res.status(400).json({
@@ -664,7 +675,7 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       [
         userId || null,
         insertRes.rows[0].id,
-        JSON.stringify({ shiftId, type, paymentChannel: channel, category, amount: numericAmount, hasReceipt: Boolean(receipt_url) }),
+        JSON.stringify({ shiftId, type, paymentChannel: channel, category, amount: numericAmount, recipientOwnerId: recipientOwnerId || null, hasReceipt: Boolean(receipt_url) }),
       ]
     );
 
@@ -681,6 +692,96 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
   } finally {
     client.release();
   }
+}
+
+const DEPOSIT_TYPES = ['SETORAN_HARIAN'] as const;
+
+export async function getDepositOwners(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await pool.query(`SELECT id, name, username FROM users WHERE role = 'OWNER' AND is_active = TRUE ORDER BY name`);
+    res.json({ success: true, data: result.rows });
+  } catch (err) { next(err); }
+}
+
+export async function getDepositRequests(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const isOwner = req.user?.role === 'OWNER';
+    const result = await pool.query(`
+      SELECT d.*, s.shift_sequence, u.name AS requested_by_name, ro.name AS recipient_owner_name,
+             a.name AS approved_by_name
+      FROM cash_deposit_requests d
+      JOIN cashier_shifts s ON s.id = d.shift_id
+      JOIN users u ON u.id = d.requested_by
+      JOIN users ro ON ro.id = d.recipient_owner_id
+      LEFT JOIN users a ON a.id = d.approved_by
+      WHERE ($1::boolean = TRUE OR d.requested_by = $2 OR d.shift_id = (SELECT id FROM cashier_shifts WHERE cashier_id = $2 AND status = 'OPEN' LIMIT 1))
+      ORDER BY d.created_at DESC LIMIT 200
+    `, [isOwner, req.user?.id || null]);
+    res.json({ success: true, data: result.rows });
+  } catch (err) { next(err); }
+}
+
+export async function createDepositRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
+  try {
+    const { shiftId, amount, depositType, recipientOwnerId, note } = req.body;
+    const numericAmount = Number(amount);
+    if (!shiftId || !Number.isFinite(numericAmount) || numericAmount <= 0 || !DEPOSIT_TYPES.includes(depositType) || !recipientOwnerId) {
+      res.status(400).json({ success: false, message: 'Shift, nominal, jenis setoran, dan Owner penerima wajib valid.' }); return;
+    }
+    await client.query('BEGIN');
+    const shiftRes = await client.query(`SELECT id, status, opening_cash FROM cashier_shifts WHERE id = $1 FOR UPDATE`, [shiftId]);
+    if (!shiftRes.rows[0] || shiftRes.rows[0].status !== 'OPEN') throw { statusCode: 400, message: 'Setoran hanya dapat dibuat dari shift yang masih terbuka.' };
+    const ownerRes = await client.query(`SELECT id FROM users WHERE id = $1 AND role = 'OWNER' AND is_active = TRUE`, [recipientOwnerId]);
+    if (!ownerRes.rows[0]) throw { statusCode: 400, message: 'Owner penerima tidak valid atau tidak aktif.' };
+    const fin = await computeShiftFinancials(client, shiftId, shiftRes.rows[0].opening_cash);
+    const pendingRes = await client.query(`SELECT COALESCE(SUM(amount), 0) AS total FROM cash_deposit_requests WHERE shift_id = $1 AND status = 'PENDING'`, [shiftId]);
+    const availableAfterReserve = Number(fin.expectedCash) - Number(pendingRes.rows[0].total || 0);
+    const automaticAmount = Math.max(0, availableAfterReserve);
+    if (Math.abs(numericAmount - automaticAmount) > 0.01) throw { statusCode: 400, message: `Nominal setoran otomatis harus Rp ${automaticAmount.toLocaleString('id-ID')} agar seluruh kas dapat disetor.` };
+    const inserted = await client.query(`INSERT INTO cash_deposit_requests (shift_id, amount, deposit_type, recipient_owner_id, requested_by, note) VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`, [shiftId, numericAmount, depositType, recipientOwnerId, req.user?.id, note || null]);
+    await client.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_REQUESTED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, inserted.rows[0].id, JSON.stringify({ amount: numericAmount, depositType, recipientOwnerId })]);
+    await client.query('COMMIT');
+    res.status(201).json({ success: true, message: 'Pengajuan setoran berhasil dibuat dan menunggu persetujuan Owner.', data: inserted.rows[0] });
+  } catch (err: any) { await client.query('ROLLBACK').catch(() => {}); if (err.statusCode) { res.status(err.statusCode).json({ success: false, message: err.message }); return; } next(err); } finally { client.release(); }
+}
+
+export async function approveDepositRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const d = await client.query(`SELECT * FROM cash_deposit_requests WHERE id = $1 FOR UPDATE`, [req.params.id]);
+    if (!d.rows[0]) throw { statusCode: 404, message: 'Pengajuan setoran tidak ditemukan.' };
+    const request = d.rows[0];
+    if (request.status !== 'PENDING') throw { statusCode: 409, message: 'Pengajuan setoran sudah diproses.' };
+    const shift = await client.query(`SELECT id, status, opening_cash FROM cashier_shifts WHERE id = $1 FOR UPDATE`, [request.shift_id]);
+    if (!shift.rows[0] || shift.rows[0].status !== 'OPEN') throw { statusCode: 400, message: 'Shift asal setoran sudah tidak terbuka.' };
+    const fin = await computeShiftFinancials(client, request.shift_id, shift.rows[0].opening_cash);
+    if (Number(fin.expectedCash) - Number(request.amount) < 0) throw { statusCode: 400, message: 'Setoran ditolak karena melebihi saldo kas tunai yang tersedia.' };
+    const movement = await client.query(`INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount) VALUES ($1, 'CASH_OUT', 'CASH', $2, $3, $4) RETURNING id`, [request.shift_id, request.deposit_type, `${request.deposit_type === 'DIVIDEN_HARIAN' ? 'Dividen' : 'Setoran harian'} ke ${request.recipient_owner_id}`, request.amount]);
+    await client.query(`UPDATE cash_deposit_requests SET status='APPROVED', approved_by=$1, cash_movement_id=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3`, [req.user?.id, movement.rows[0].id, request.id]);
+    await client.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_APPROVED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, request.id, JSON.stringify({ amount: request.amount, depositType: request.deposit_type, cashMovementId: movement.rows[0].id })]);
+    await client.query('COMMIT');
+    res.json({ success: true, message: 'Setoran berhasil disetujui dan masuk jurnal kas.', data: { id: request.id, cashMovementId: movement.rows[0].id } });
+  } catch (err: any) { await client.query('ROLLBACK').catch(() => {}); if (err.statusCode) { res.status(err.statusCode).json({ success: false, message: err.message }); return; } next(err); } finally { client.release(); }
+}
+
+export async function rejectDepositRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const reason = String(req.body?.reason || '').trim();
+    if (reason.length < 3) { res.status(400).json({ success: false, message: 'Alasan penolakan wajib diisi.' }); return; }
+    const result = await pool.query(`UPDATE cash_deposit_requests SET status='REJECTED', approved_by=$1, rejection_reason=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='PENDING' RETURNING id`, [req.user?.id, reason, req.params.id]);
+    if (!result.rows[0]) { res.status(409).json({ success: false, message: 'Pengajuan tidak ditemukan atau sudah diproses.' }); return; }
+    await pool.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_REJECTED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, req.params.id, JSON.stringify({ reason })]);
+    res.json({ success: true, message: 'Pengajuan setoran ditolak.' });
+  } catch (err) { next(err); }
+}
+
+export async function getDepositSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await pool.query(`SELECT ro.id AS owner_id, ro.name AS owner_name, d.deposit_type, COUNT(*)::int AS count, COALESCE(SUM(d.amount),0) AS amount FROM cash_deposit_requests d JOIN users ro ON ro.id=d.recipient_owner_id WHERE d.status='APPROVED' AND ($1::date IS NULL OR d.created_at::date >= $1) AND ($2::date IS NULL OR d.created_at::date <= $2) GROUP BY ro.id, ro.name, d.deposit_type ORDER BY ro.name, d.deposit_type`, [req.query.from || null, req.query.to || null]);
+    res.json({ success: true, data: result.rows });
+  } catch (err) { next(err); }
 }
 
 export async function uploadReceiptImage(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -721,7 +822,18 @@ export async function getCashMovements(req: Request, res: Response, next: NextFu
     }
 
     const result = await pool.query(
-      `SELECT *, COALESCE(payment_channel, 'CASH') as payment_channel FROM cash_movements WHERE shift_id = $1 ORDER BY created_at DESC`,
+      `SELECT cm.*, COALESCE(cm.payment_channel, 'CASH') AS payment_channel,
+        owner.name AS recipient_owner_name
+       FROM cash_movements cm
+       LEFT JOIN LATERAL (
+         SELECT (details->>'recipientOwnerId')::uuid AS owner_id
+         FROM audit_logs
+         WHERE target_table = 'cash_movements' AND target_id = cm.id
+           AND action = 'CASH_MOVEMENT' AND details->>'recipientOwnerId' IS NOT NULL
+         ORDER BY created_at DESC LIMIT 1
+       ) al ON TRUE
+       LEFT JOIN users owner ON owner.id = al.owner_id
+       WHERE cm.shift_id = $1 ORDER BY cm.created_at DESC`,
       [shiftId]
     );
 

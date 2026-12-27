@@ -20,7 +20,7 @@ interface PosHeaderProps {
   onOpenHistory: () => void;
   onOpenPrinter: () => void;
   onOpenMatrix: () => void;
-  onOpenShiftModal: (modal: 'open' | 'recap' | 'cash' | 'close') => void;
+  onOpenShiftModal: (modal: 'open' | 'recap' | 'cash' | 'deposit' | 'close') => void;
   onOpenHeldOrders: () => void;
   onSwitchToAdmin?: () => void;
   heldOrdersCount?: number;

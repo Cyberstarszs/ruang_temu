@@ -118,6 +118,7 @@ export interface CashMovement {
   description?: string;
   amount: number | string;
   receipt_url?: string | null;
+  recipient_owner_name?: string | null;
   created_at: string;
 }
 

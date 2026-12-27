@@ -34,6 +34,7 @@ export function AdminShiftsView() {
   // Cash Journal States (Total Jurnal Kas)
   const [journalData, setJournalData] = useState<CashJournalData | null>(null);
   const [isLoadingJournal, setIsLoadingJournal] = useState(false);
+  const [depositRequests, setDepositRequests] = useState<any[]>([]);
   const [journalTypeFilter, setJournalTypeFilter] = useState<'ALL' | 'CASH_IN' | 'CASH_OUT'>('ALL');
 
   // Shift Movements Modal
@@ -118,13 +119,14 @@ export function AdminShiftsView() {
       if (dateRange.from) params.from = dateRange.from;
       if (dateRange.to) params.to = dateRange.to;
 
-      const [shiftRes, journalRes] = await Promise.all([
+      const [shiftRes, journalRes, depositRes] = await Promise.all([
         api.shifts.getHistory(params),
         api.shifts.getCashJournal({
           from: dateRange.from,
           to: dateRange.to,
           type: journalTypeFilter,
         }),
+        api.shifts.getDepositRequests(),
       ]);
       if (shiftRes.success && shiftRes.data) {
         setShifts(shiftRes.data);
@@ -132,6 +134,7 @@ export function AdminShiftsView() {
       if (journalRes.success && journalRes.data) {
         setJournalData(journalRes.data);
       }
+      if (depositRes.success) setDepositRequests(depositRes.data || []);
     } catch (err: any) {
       console.error('Failed to load shift history:', err);
       setLoadError(err?.message || 'Gagal memuat data shift dari server.');
@@ -177,6 +180,15 @@ export function AdminShiftsView() {
     } finally {
       setIsSubmittingForceClose(false);
     }
+  };
+
+  const handleDepositDecision = async (request: any, approve: boolean) => {
+    try {
+      const res = approve
+        ? await api.shifts.approveDepositRequest(request.id)
+        : await api.shifts.rejectDepositRequest(request.id, 'Ditolak oleh Owner');
+      if (res.success) await loadShifts();
+    } catch (err: any) { setLoadError(err?.message || 'Gagal memproses pengajuan setoran.'); }
   };
 
   const openShiftPopover = (
@@ -289,6 +301,17 @@ export function AdminShiftsView() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      {depositRequests.some((r) => r.status === 'PENDING') && (
+        <div style={{ background: '#fffdf5', border: '1px solid #f3d58a', borderRadius: '12px', padding: '14px 18px' }}>
+          <div style={{ fontWeight: 800, color: '#92400e', marginBottom: 10 }}>Pengajuan Setoran Owner</div>
+          {depositRequests.filter((r) => r.status === 'PENDING').map((r) => (
+            <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '9px 0', borderTop: '1px solid #f5e7b5', fontSize: 12 }}>
+              <span><b>Setoran Harian</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')}</span>
+              <span style={{ display: 'flex', gap: 6 }}><button type="button" onClick={() => handleDepositDecision(r, true)} style={{ padding: '6px 10px', border: 0, borderRadius: 7, background: '#1b4332', color: '#fff', fontWeight: 700 }}>Setujui</button><button type="button" onClick={() => handleDepositDecision(r, false)} style={{ padding: '6px 10px', border: '1px solid #fecaca', borderRadius: 7, background: '#fff', color: '#b91c1c', fontWeight: 700 }}>Tolak</button></span>
+            </div>
+          ))}
+        </div>
+      )}
       {/* 1. TOP BAR KONTROL: Rentang Tanggal & Tombol Segarkan */}
       <div
         style={{
@@ -783,7 +806,10 @@ export function AdminShiftsView() {
                               {isNonCash ? 'Non-Tunai' : 'Tunai'}
                             </span>
                           </td>
-                          <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1c2826' }}>{m.category}</td>
+                          <td style={{ padding: '8px 12px', fontWeight: 600, color: '#1c2826' }}>
+                            {m.category}
+                            {m.recipient_owner_name && <div style={{ fontSize: 11, color: '#57695b', fontWeight: 500 }}>Disetor ke: {m.recipient_owner_name}</div>}
+                          </td>
                           <td style={{ padding: '8px 12px', color: '#64746b', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {m.description || '-'}
                           </td>

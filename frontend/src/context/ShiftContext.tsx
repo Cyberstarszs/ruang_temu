@@ -46,6 +46,7 @@ interface ShiftContextType {
     description?: string;
     amount: number;
     receipt_url?: string | null;
+    recipientOwnerId?: string | null;
   }) => Promise<{ success: boolean; message?: string }>;
 }
 
@@ -89,6 +90,13 @@ async function computeSummaryWithOfflineDeltas(
   let cashSalesTotal = Number(baseSummary?.cashSalesTotal ?? 0);
   let totalCashIn = Number(baseSummary?.totalCashIn ?? 0);
   let totalCashOut = Number(baseSummary?.totalCashOut ?? 0);
+  const openingNonCash = Number(baseSummary?.openingNonCash ?? 0);
+  let nonCashSalesTotal = Number(baseSummary?.nonCashSalesTotal ?? 0);
+  let qrisSalesTotal = Number(baseSummary?.qrisSalesTotal ?? 0);
+  let debitCardSalesTotal = Number(baseSummary?.debitCardSalesTotal ?? 0);
+  let bankTransferSalesTotal = Number(baseSummary?.bankTransferSalesTotal ?? 0);
+  let totalNonCashIn = Number(baseSummary?.totalNonCashIn ?? 0);
+  let totalNonCashOut = Number(baseSummary?.totalNonCashOut ?? 0);
   let orderCount = Number(baseSummary?.orderCount ?? 0);
 
   const [orders, ops] = await Promise.all([
@@ -104,8 +112,14 @@ async function computeSummaryWithOfflineDeltas(
       orderCount += 1;
       const payments = Array.isArray(o.payload?.payments) ? o.payload.payments : [];
       for (const p of payments) {
-        if (p.method === 'CASH') {
-          cashSalesTotal += Number(p.amount || 0);
+        const method = String(p.method || '').toUpperCase();
+        const amount = Number(p.amount || 0);
+        if (method === 'CASH') cashSalesTotal += amount;
+        else {
+          nonCashSalesTotal += amount;
+          if (method === 'QRIS') qrisSalesTotal += amount;
+          else if (method === 'DEBIT_CARD' || method === 'DEBIT') debitCardSalesTotal += amount;
+          else if (method === 'BANK_TRANSFER' || method === 'TRANSFER') bankTransferSalesTotal += amount;
         }
       }
     }
@@ -118,17 +132,30 @@ async function computeSummaryWithOfflineDeltas(
         const amt = Number(op.payload?.amount || 0);
         if (op.payload?.type === 'CASH_IN') totalCashIn += amt;
         if (op.payload?.type === 'CASH_OUT') totalCashOut += amt;
+        if (op.payload?.paymentChannel === 'NON_CASH') {
+          if (op.payload?.type === 'CASH_IN') totalNonCashIn += amt;
+          if (op.payload?.type === 'CASH_OUT') totalNonCashOut += amt;
+        }
       }
     }
   }
 
   const expectedCash = openingCash + cashSalesTotal + totalCashIn - totalCashOut;
+  const expectedNonCash = openingNonCash + nonCashSalesTotal + totalNonCashIn - totalNonCashOut;
   return {
     openingCash,
     cashSalesTotal,
     totalCashIn,
     totalCashOut,
     expectedCash,
+    openingNonCash,
+    nonCashSalesTotal,
+    qrisSalesTotal,
+    debitCardSalesTotal,
+    bankTransferSalesTotal,
+    totalNonCashIn,
+    totalNonCashOut,
+    expectedNonCash,
     orderCount,
   };
 }

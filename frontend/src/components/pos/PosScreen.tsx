@@ -29,7 +29,7 @@ import { CartSidebar } from './CartSidebar';
 import { CustomerModal } from './CustomerModal';
 import { PaymentModal } from './PaymentModal';
 import { ReceiptModal } from './ReceiptModal';
-import { OpenShiftModal, ShiftRecapModal, CashMovementModal, CloseShiftModal } from './ShiftModals';
+import { OpenShiftModal, ShiftRecapModal, CashMovementModal, CloseShiftModal, DepositRequestModal } from './ShiftModals';
 import { OrderHistoryModal } from './OrderHistoryModal';
 import { PrinterStatusModal } from './PrinterStatusModal';
 import { MenuMatrixModal } from './MenuMatrixModal';
@@ -144,7 +144,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [receiptData, setReceiptData] = useState<any | null>(null);
   const [receiptCheckerOnly, setReceiptCheckerOnly] = useState(false);
   const [receiptAutoPrint, setReceiptAutoPrint] = useState(false);
-  const [activeShiftModal, setActiveShiftModal] = useState<'open' | 'recap' | 'cash' | 'close' | null>(null);
+  const [activeShiftModal, setActiveShiftModal] = useState<'open' | 'recap' | 'cash' | 'deposit' | 'close' | null>(null);
   const [orderHistoryOpen, setOrderHistoryOpen] = useState(false);
   const [printerStatusOpen, setPrinterStatusOpen] = useState(false);
   const [menuMatrixOpen, setMenuMatrixOpen] = useState(false);
@@ -1250,6 +1250,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       )}
       {activeShiftModal === 'cash' && (
         <CashMovementModal onClose={() => setActiveShiftModal(null)} />
+      )}
+      {activeShiftModal === 'deposit' && (
+        <DepositRequestModal onClose={() => setActiveShiftModal(null)} />
       )}
       {activeShiftModal === 'close' && (
         <CloseShiftModal onClose={() => setActiveShiftModal(null)} />

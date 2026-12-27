@@ -8,10 +8,10 @@ export function rupiah(amount: number | string | null | undefined): string {
 
 /**
  * Memformat angka/string angka menjadi format ribuan dengan pemisah titik (.)
- * Contoh: 50000 -> "50.000", 25000 -> "25.000", 0 / "" -> ""
+ * Contoh: 50000 -> "50.000", 25000 -> "25.000", 0 -> "0"
  */
 export function formatThousands(val: number | string | null | undefined): string {
-  if (val === null || val === undefined || val === '' || val === 0) return '';
+  if (val === null || val === undefined || val === '') return '';
   const numStr = String(val).replace(/\D/g, '');
   if (!numStr) return '';
   return Number(numStr).toLocaleString('id-ID');
