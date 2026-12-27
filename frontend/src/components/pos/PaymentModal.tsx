@@ -136,13 +136,7 @@ export function PaymentModal({
   const splitTotal = splitCash + normalizedSplitQris;
   const isSplitValid = normalizedSplitQris <= grandTotal && splitTotal >= grandTotal;
 
-  const quickCashOptions = [
-    { label: 'Uang Pas', value: grandTotal },
-    { label: rupiah(Math.ceil(grandTotal / 50000) * 50000 || 50000), value: Math.ceil(grandTotal / 50000) * 50000 || 50000 },
-    { label: 'Rp 50.000', value: 50000 },
-    { label: 'Rp 100.000', value: 100000 },
-    { label: 'Rp 200.000', value: 200000 },
-  ].filter((opt, idx, self) => idx === self.findIndex((t) => t.value === opt.value));
+  const cashDenominations = [1000, 2000, 5000, 10000, 20000, 50000, 100000];
 
   const activeQrisAmount =
     method === 'QRIS'
@@ -668,24 +662,39 @@ export function PaymentModal({
                 </div>
               </label>
 
-              {/* Quick Cash Chips */}
+              {/* Tombol pecahan menambahkan uang ke nominal yang sudah diinput */}
               <div className="quick-cash" style={{ marginTop: '8px', marginBottom: '14px' }}>
-                {quickCashOptions.map((opt) => (
+                <button
+                  type="button"
+                  onClick={() => setCashReceived(grandTotal)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '6px',
+                    border: '1px solid #b8cdbb',
+                    backgroundColor: cashReceived === grandTotal ? '#eef6ef' : '#fff',
+                    color: '#57695b',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Uang Pas
+                </button>
+                {cashDenominations.map((denomination) => (
                   <button
-                    key={opt.label}
+                    key={denomination}
                     type="button"
-                    onClick={() => setCashReceived(opt.value)}
+                    onClick={() => setCashReceived((current) => current + denomination)}
                     style={{
                       padding: '6px 12px',
                       borderRadius: '6px',
                       border: '1px solid #d1d1d1',
-                      backgroundColor: cashReceived === opt.value ? '#eef6ef' : '#fff',
-                      color: cashReceived === opt.value ? '#57695b' : '#333',
+                      backgroundColor: '#fff',
+                      color: '#333',
                       fontWeight: 600,
                       cursor: 'pointer',
                     }}
                   >
-                    {opt.label}
+                    {rupiah(denomination)}
                   </button>
                 ))}
               </div>
