@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRoles } from '../../middlewares/auth';
-import { getInventory, getEmployeeStock, updateEmployeeStock, recordWastage, submitStocktake, createIngredient, updateIngredient, deleteIngredient, toggleIngredientActive } from './inventoryController';
+import { getInventory, getIngredientMenuUsage, getEmployeeStock, updateEmployeeStock, recordWastage, submitStocktake, createIngredient, updateIngredient, deleteIngredient, toggleIngredientActive } from './inventoryController';
 
 const router = Router();
 
@@ -10,6 +10,7 @@ router.post('/employee-update', requireAuth, requireRoles('EMPLOYEE'), updateEmp
 router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
 router.get('/', getInventory);
+router.get('/:id/usage', requireRoles('OWNER'), getIngredientMenuUsage);
 router.post('/', requireRoles('OWNER'), createIngredient);
 router.put('/:id', requireRoles('OWNER'), updateIngredient);
 router.patch('/:id/toggle-active', requireRoles('OWNER'), toggleIngredientActive);

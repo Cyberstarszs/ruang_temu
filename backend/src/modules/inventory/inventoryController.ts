@@ -144,6 +144,55 @@ export async function getInventory(req: Request, res: Response, next: NextFuncti
   }
 }
 
+export async function getIngredientMenuUsage(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const ingredientId = String(req.params.id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ingredientId)) {
+      res.status(400).json({ success: false, message: 'ID bahan baku tidak valid.' });
+      return;
+    }
+
+    const ingredient = await pool.query(
+      `SELECT id, code, name, usage_unit FROM ingredients WHERE id = $1`,
+      [ingredientId]
+    );
+    if (!ingredient.rows[0]) {
+      res.status(404).json({ success: false, message: 'Bahan baku tidak ditemukan.' });
+      return;
+    }
+
+    const usage = await pool.query(
+      `SELECT p.id AS product_id, p.name AS product_name, p.sku, p.category,
+              p.is_active AS product_is_active,
+              v.id AS variant_id, v.name AS variant_name, v.is_active AS variant_is_active,
+              pr.quantity, pr.is_packaging_only
+       FROM product_recipes pr
+       JOIN products p ON p.id = pr.product_id
+       LEFT JOIN product_variants v ON v.id = pr.variant_id
+       WHERE pr.ingredient_id = $1
+       ORDER BY p.name ASC, v.name ASC NULLS FIRST`,
+      [ingredientId]
+    );
+
+    res.json({
+      success: true,
+      data: {
+        ingredient: ingredient.rows[0],
+        usages: usage.rows.map((row) => ({
+          ...row,
+          quantity: Number(row.quantity || 0),
+          variant_name: row.variant_name || null,
+          is_packaging_only: Boolean(row.is_packaging_only),
+          product_is_active: Boolean(row.product_is_active),
+          variant_is_active: row.variant_id ? Boolean(row.variant_is_active) : null,
+        })),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function recordWastage(req: Request, res: Response, next: NextFunction): Promise<void> {
   const client = await getClient();
   try {

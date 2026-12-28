@@ -338,6 +338,24 @@ export const api = {
   // Inventory
   inventory: {
     getAll: () => request<{ success: boolean; data: any[] }>('/inventory'),
+    getIngredientMenuUsage: (id: string) => request<{
+      success: boolean;
+      data: {
+        ingredient: { id: string; code: string; name: string; usage_unit: string };
+        usages: Array<{
+          product_id: string;
+          product_name: string;
+          sku: string;
+          category: string;
+          product_is_active: boolean;
+          variant_id: string | null;
+          variant_name: string | null;
+          variant_is_active: boolean | null;
+          quantity: number;
+          is_packaging_only: boolean;
+        }>;
+      };
+    }>(`/inventory/${id}/usage`),
     employeeView: (pin: string) => request<{ success: boolean; data: { ingredients: any[]; products: any[] } }>('/inventory/employee-view', {
       method: 'POST',
       body: JSON.stringify({ pin }),

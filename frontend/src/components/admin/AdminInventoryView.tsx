@@ -22,6 +22,7 @@ import {
   X,
   CheckCircle2,
   Power,
+  BookOpen,
 } from 'lucide-react';
 
 const cleanNumStr = (val: any, fallback = '0') => {
@@ -97,7 +98,37 @@ export function AdminInventoryView() {
   const [deleteIngTarget, setDeleteIngTarget] = useState<Ingredient | null>(null);
   const [deleteError, setDeleteError] = useState('');
   const [isDeletingIng, setIsDeletingIng] = useState(false);
+  const [usageIngredient, setUsageIngredient] = useState<Ingredient | null>(null);
+  const [ingredientUsages, setIngredientUsages] = useState<Array<{
+    product_id: string;
+    product_name: string;
+    sku: string;
+    category: string;
+    product_is_active: boolean;
+    variant_id: string | null;
+    variant_name: string | null;
+    variant_is_active: boolean | null;
+    quantity: number;
+    is_packaging_only: boolean;
+  }>>([]);
+  const [isLoadingUsage, setIsLoadingUsage] = useState(false);
+  const [usageError, setUsageError] = useState('');
   const { isNudged, triggerNudge } = useCloseButtonNudge();
+
+  const openIngredientUsage = async (ingredient: Ingredient) => {
+    setUsageIngredient(ingredient);
+    setIngredientUsages([]);
+    setUsageError('');
+    setIsLoadingUsage(true);
+    try {
+      const response = await api.inventory.getIngredientMenuUsage(ingredient.id);
+      setIngredientUsages(response.data?.usages || []);
+    } catch (err: any) {
+      setUsageError(err?.message || 'Gagal memuat daftar menu pemakai bahan.');
+    } finally {
+      setIsLoadingUsage(false);
+    }
+  };
 
   // Memoized options for Combobox
   const ingredientOptions = useMemo(() => {
@@ -1030,6 +1061,28 @@ export function AdminInventoryView() {
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                           <button
                             type="button"
+                            onClick={() => void openIngredientUsage(ing)}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              padding: '4px 7px',
+                              background: '#eff6ff',
+                              color: '#1d4ed8',
+                              border: '1px solid #bfdbfe',
+                              borderRadius: '5px',
+                              fontSize: '11px',
+                              fontWeight: 600,
+                              cursor: 'pointer',
+                            }}
+                            title={`Lihat menu yang memakai ${ing.name}`}
+                            aria-label={`Lihat menu yang memakai ${ing.name}`}
+                          >
+                            <BookOpen size={12} />
+                            Menu
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => openWastageModal(ing.id)}
                             disabled={ing.is_active === false}
                             style={{
@@ -1108,6 +1161,79 @@ export function AdminInventoryView() {
           </table>
         </div>
       </div>
+
+      {usageIngredient && (
+        <div
+          role="presentation"
+          onClick={(event) => { if (event.target === event.currentTarget && !isLoadingUsage) setUsageIngredient(null); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 10000,
+            background: 'rgba(17, 24, 22, 0.48)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ingredient-usage-title"
+            style={{ width: '100%', maxWidth: 620, maxHeight: '85vh', overflow: 'hidden', display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 14, border: '1px solid #e7e8e3', boxShadow: '0 20px 50px rgba(0,0,0,.2)' }}
+          >
+            <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 18px', borderBottom: '1px solid #edf0eb' }}>
+              <div>
+                <h2 id="ingredient-usage-title" style={{ margin: 0, fontSize: 17, color: '#1c2826' }}>Pemakaian Bahan di Menu</h2>
+                <div style={{ marginTop: 4, fontSize: 12, color: '#64746b' }}>{usageIngredient.name} · {usageIngredient.code || 'Tanpa kode'}</div>
+              </div>
+              <button type="button" onClick={() => setUsageIngredient(null)} aria-label="Tutup detail pemakaian" style={{ display: 'grid', placeItems: 'center', width: 32, height: 32, border: '1px solid #e5e7eb', borderRadius: 8, background: '#fff', color: '#64746b', cursor: 'pointer' }}>
+                <X size={16} />
+              </button>
+            </header>
+            <div style={{ padding: 18, overflowY: 'auto' }}>
+              {!isLoadingUsage && !usageError && ingredientUsages.length > 0 && (
+                <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 9, background: '#f3f6f3', color: '#334437', fontSize: 12 }}>
+                  Dipakai di <b>{new Set(ingredientUsages.map((usage) => usage.product_id)).size} menu</b> dalam <b>{ingredientUsages.length} resep</b>.
+                </div>
+              )}
+              {isLoadingUsage ? (
+                <div style={{ padding: 28, textAlign: 'center', color: '#64746b', fontSize: 13 }}>Memuat daftar menu...</div>
+              ) : usageError ? (
+                <div role="alert" style={{ padding: 12, borderRadius: 8, background: '#fef2f2', color: '#b91c1c', fontSize: 13 }}>{usageError}</div>
+              ) : ingredientUsages.length === 0 ? (
+                <div style={{ padding: 28, textAlign: 'center', border: '1px dashed #d7ded8', borderRadius: 10, color: '#64746b', fontSize: 13 }}>
+                  Bahan ini belum tercatat di resep menu mana pun.
+                </div>
+              ) : (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {ingredientUsages.map((usage, index) => (
+                    <div key={`${usage.product_id}-${usage.variant_id || 'base'}-${index}`} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '11px 12px', border: '1px solid #e7e8e3', borderRadius: 9 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', color: '#1c2826', fontWeight: 700, fontSize: 13 }}>
+                          <span>{usage.product_name}</span>
+                          {!usage.product_is_active && <span style={{ padding: '2px 6px', borderRadius: 5, background: '#f3f4f6', color: '#6b7280', fontSize: 10 }}>Menu nonaktif</span>}
+                        </div>
+                        <div style={{ marginTop: 4, color: '#64746b', fontSize: 11.5 }}>
+                          {usage.variant_name ? `Varian: ${usage.variant_name}` : 'Resep dasar'}
+                          {usage.variant_id && usage.variant_is_active === false ? ' · Varian nonaktif' : ''}
+                          {usage.is_packaging_only ? ' · Kemasan' : ''}
+                        </div>
+                        {!usage.variant_name && <div style={{ marginTop: 3, color: '#89938b', fontSize: 10.5 }}>Dipakai sebagai resep default pada menu tanpa resep varian khusus.</div>}
+                      </div>
+                      <div style={{ flexShrink: 0, textAlign: 'right', color: '#1b4332' }}>
+                        <b style={{ display: 'block', fontSize: 14 }}>{Number(usage.quantity).toLocaleString('id-ID')} {usageIngredient.usage_unit}</b>
+                        <span style={{ fontSize: 10.5, color: '#64746b' }}>per porsi</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
 
       {/* MODAL: TAMBAH / EDIT BAHAN BAKU (SUPER SIMPLE & MINIMALIS) */}
       {isIngModalOpen && (
