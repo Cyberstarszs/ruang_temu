@@ -31,12 +31,12 @@ export async function ensureDepositSchema(): Promise<void> {
       UPDATE cash_movements cm
       SET recipient_owner_id = (
         SELECT (al.details->>'recipientOwnerId')::uuid FROM audit_logs al
-        WHERE target_table = 'cash_movements' AND target_id = cm.id
+        WHERE target_table = 'cash_movements' AND target_id = cm.id::text
           AND al.action = 'CASH_MOVEMENT' AND al.details->>'recipientOwnerId' IS NOT NULL
         ORDER BY al.created_at DESC LIMIT 1
       )
       WHERE cm.category = 'SETORAN_OWNER' AND cm.recipient_owner_id IS NULL
-        AND EXISTS (SELECT 1 FROM audit_logs al WHERE al.target_table = 'cash_movements' AND al.target_id = cm.id
+        AND EXISTS (SELECT 1 FROM audit_logs al WHERE al.target_table = 'cash_movements' AND al.target_id = cm.id::text
           AND al.action = 'CASH_MOVEMENT' AND al.details->>'recipientOwnerId' IS NOT NULL);
       UPDATE cash_movements cm
       SET recipient_owner_id = d.recipient_owner_id,
