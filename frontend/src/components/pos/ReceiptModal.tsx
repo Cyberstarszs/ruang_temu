@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { rupiah, formatDateTime } from '@/lib/utils';
 import { Icon } from '@/components/common/Icons';
 import { api, isAndroidApkRuntime } from '@/lib/api';
@@ -17,6 +17,7 @@ import {
   triggerSystemPrint,
 } from '@/lib/rawbt';
 import { StoreSettings } from '@/types';
+import { playPrintFailureBeep } from '@/lib/printAlerts';
 
 interface ReceiptModalProps {
   orderData: {
@@ -93,6 +94,12 @@ export function ReceiptModal({
   const [printFeedback, setPrintFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [sendingWifi, setSendingWifi] = useState(false);
   const autoPrintedRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (printFeedback?.isError) playPrintFailureBeep();
+  }, [printFeedback]);
 
   useEffect(() => {
     let isMounted = true;
@@ -116,6 +123,7 @@ export function ReceiptModal({
   }, []);
 
   const [isPrintingTcp, setIsPrintingTcp] = useState(false);
+  const browserPrintCopyRef = useRef<HTMLElement | null>(null);
 
   const activePaperSize: '58mm' | '80mm' = storeSettings?.paper_size === '58mm' ? '58mm' : '80mm';
   const cashierConnMode = storeSettings?.cashier_connection_mode || 'RAWBT';
@@ -158,6 +166,31 @@ export function ReceiptModal({
   const currentTcpTarget = getCurrentTcpTarget();
   const currentBluetoothPrinter = isAndroidApkRuntime() && activeTab === 'CUSTOMER' && hasApkCashierBluetoothPrinter();
 
+  const printCurrentPage = useCallback(() => {
+    browserPrintCopyRef.current?.remove();
+    browserPrintCopyRef.current = null;
+    const receiptRoot = activeTab === 'CUSTOMER'
+      ? document.getElementById('printable-receipt')
+      : null;
+    if (receiptRoot) {
+      const secondCopy = document.createElement('div');
+      secondCopy.className = 'receipt-print-copy';
+      secondCopy.setAttribute('aria-hidden', 'true');
+      secondCopy.style.display = 'none';
+      secondCopy.innerHTML = receiptRoot.innerHTML;
+      receiptRoot.appendChild(secondCopy);
+      browserPrintCopyRef.current = secondCopy;
+    }
+
+    const cleanup = () => {
+      browserPrintCopyRef.current?.remove();
+      browserPrintCopyRef.current = null;
+      onCloseRef.current();
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(triggerSystemPrint, 250);
+  }, [activeTab]);
+
   const handlePrint = () => {
     if (isAndroidApkRuntime()) {
       if (currentBluetoothPrinter) {
@@ -174,8 +207,7 @@ export function ReceiptModal({
       }
       return;
     }
-    window.addEventListener('afterprint', onClose, { once: true });
-    triggerSystemPrint();
+    printCurrentPage();
   };
 
   const handleBluetoothPrint = async () => {
@@ -301,7 +333,8 @@ export function ReceiptModal({
     }
 
     if (cashierConnMode === 'WIFI_BRIDGE' && !orderData.isOffline) {
-      void handleWifiPrint();
+      // The paid-order listener owns automatic Wi-Fi cashier printing. The
+      // server queues one job containing both receipt copies.
       return;
     }
 
@@ -341,13 +374,11 @@ export function ReceiptModal({
     }
 
     if (cashierConnMode === 'USB_BROWSER') {
-      window.addEventListener('afterprint', onClose, { once: true });
       const timer = setTimeout(() => {
-        window.print();
+        printCurrentPage();
       }, 250);
       return () => {
         clearTimeout(timer);
-        window.removeEventListener('afterprint', onClose);
       };
     }
   }, [
@@ -361,7 +392,8 @@ export function ReceiptModal({
     currentTcpTarget,
     currentBluetoothPrinter,
     orderData,
-    onClose,
+    activeTab,
+    printCurrentPage,
   ]);
 
   return (

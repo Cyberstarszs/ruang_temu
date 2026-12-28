@@ -44,6 +44,7 @@ export interface OrderPaidEvent {
   payments: any[];
   notes?: string | null;
   suppressPrint?: boolean;
+  suppressCashierPrint?: boolean;
 }
 
 export interface OrderVoidedEvent {

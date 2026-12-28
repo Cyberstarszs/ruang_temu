@@ -30,6 +30,44 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 
+async function optimizeProductImage(file: File): Promise<string> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    const imageLoaded = new Promise<void>((resolve, reject) => {
+      image.onload = () => resolve();
+      image.onerror = () => reject(new Error('Gambar tidak dapat dibaca.'));
+    });
+    image.src = objectUrl;
+    await imageLoaded;
+
+    const maxDimension = 960;
+    const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('Browser tidak bisa memproses gambar ini.');
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+    const optimizedBlob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => (blob ? resolve(blob) : reject(new Error('Gambar gagal dikompres.'))),
+        'image/webp',
+        0.8
+      );
+    });
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gambar gagal disiapkan untuk diunggah.'));
+      reader.readAsDataURL(optimizedBlob);
+    });
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export function AdminProductsView() {
   const router = useRouter();
   const [products, setProducts] = useState<Product[]>([]);
@@ -635,11 +673,10 @@ export function AdminProductsView() {
 
     setModalError('');
     setIsUploadingImage(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
+    void (async () => {
       try {
-        const base64 = reader.result as string;
-        const res = await api.products.uploadImage(base64, file.name);
+        const optimizedImage = await optimizeProductImage(file);
+        const res = await api.products.uploadImage(optimizedImage, file.name);
         if (res.success && res.data?.url) {
           setFormImageUrl(res.data.url);
         } else {
@@ -653,12 +690,7 @@ export function AdminProductsView() {
           fileInputRef.current.value = '';
         }
       }
-    };
-    reader.onerror = () => {
-      setModalError('Gagal membaca file gambar.');
-      setIsUploadingImage(false);
-    };
-    reader.readAsDataURL(file);
+    })();
   };
 
   const handleSaveProduct = async (e: React.FormEvent) => {

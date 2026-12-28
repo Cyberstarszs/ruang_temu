@@ -16195,6 +16195,14 @@ textarea:focus-visible {
     border: none !important;
     z-index: 999999 !important;
   }
+  body:has(#printable-receipt) #printable-receipt .receipt-print-copy {
+    display: block !important;
+    margin-top: 5mm !important;
+    padding-top: 4mm !important;
+    border-top: 1px dashed #000 !important;
+    break-before: page !important;
+    page-break-before: always !important;
+  }
 
   .admin-v2 .v2-sidebar,
   .admin-v2 .v2-topbar,

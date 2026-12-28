@@ -32,6 +32,7 @@ function generateOrderNumber(): string {
 export interface DirectCheckoutInput {
   clientOfflineId?: string;
   suppressPrint?: boolean;
+  suppressCashierPrint?: boolean;
   shiftId: string;
   tableId?: string | null;
   tableNumberFallback?: string | null;
@@ -122,6 +123,7 @@ export class OrderService {
       let {
         clientOfflineId,
         suppressPrint,
+        suppressCashierPrint,
         shiftId,
         tableId,
         tableNumberFallback,
@@ -1174,6 +1176,7 @@ export class OrderService {
         payments: paymentsList,
         notes,
         suppressPrint: Boolean(suppressPrint),
+        suppressCashierPrint: Boolean(suppressCashierPrint),
       });
 
       return {

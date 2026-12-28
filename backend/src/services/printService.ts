@@ -411,7 +411,8 @@ export function formatEscPosChecker(
 export function formatEscPosCustomerReceipt(
   data: CustomerReceiptPrintData,
   cfg: ActivePrinterConfig,
-  openCashDrawer = false
+  openCashDrawer = false,
+  copies = 2
 ): { buffer: Buffer; plainText: string } {
   const ESC = '\x1B';
   const GS = '\x1D';
@@ -523,7 +524,9 @@ export function formatEscPosCustomerReceipt(
     out += `IG: ${sanitizeEscPosText(cfg.instagram)}\n`;
   }
 
-  out += `\n\n\n\n${GS}V\x42\x00`;
+  const safeCopies = Math.max(1, Math.min(3, Math.floor(Number(copies) || 2)));
+  const oneReceipt = `${out}\n\n\n\n${GS}V\x42\x00`;
+  out = oneReceipt.repeat(safeCopies);
   if (openCashDrawer) {
     out += `${ESC}p\x00\x19\xFA`;
   }
@@ -632,7 +635,7 @@ async function dispatchWebhookPrint(
         `UPDATE print_queue SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, updated_at = NOW() WHERE id = $2`,
         [errMsg, payload.jobId]
       );
-      emitToClients('printer:offline', { jobId: payload.jobId, ip: payload.targetIp, port: payload.targetPort, errorMessage: errMsg });
+      emitToClients('printer:offline', { jobId: payload.jobId, station: payload.station, ip: payload.targetIp, port: payload.targetPort, errorMessage: errMsg });
     }
     return { success: false, message: errMsg };
   }
@@ -666,13 +669,19 @@ async function dispatchWebhookPrint(
         `UPDATE print_queue SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, updated_at = NOW() WHERE id = $2`,
         [errMsg, payload.jobId]
       );
-      emitToClients('printer:offline', { jobId: payload.jobId, ip: payload.targetIp, port: payload.targetPort, errorMessage: errMsg });
+      emitToClients('printer:offline', { jobId: payload.jobId, station: payload.station, ip: payload.targetIp, port: payload.targetPort, errorMessage: errMsg });
     }
     return { success: false, message: errMsg };
   }
 }
 
-export function dispatchSocketPrint(jobId: string, ip: string, port: number, payload: Buffer) {
+export function dispatchSocketPrint(
+  jobId: string,
+  station: 'BAR' | 'KITCHEN' | 'CASHIER',
+  ip: string,
+  port: number,
+  payload: Buffer
+) {
   const client = new net.Socket();
   client.setTimeout(3500);
 
@@ -692,6 +701,7 @@ export function dispatchSocketPrint(jobId: string, ip: string, port: number, pay
 
     emitToClients('printer:offline', {
       jobId,
+      station,
       ip,
       port,
       errorMessage,
@@ -790,12 +800,13 @@ export async function acknowledgePrintJob(payload: AgentAckPayload): Promise<voi
       `UPDATE print_queue
        SET status = 'FAILED', retry_count = retry_count + 1, error_message = $1, claimed_at = NULL, updated_at = NOW()
        WHERE id = $2
-       RETURNING target_ip, target_port`,
+      RETURNING target_ip, target_port, doc_type`,
       [errText, jobId]
     );
     const row = updated.rows[0];
     emitToClients('printer:offline', {
       jobId,
+      station: row?.doc_type ? resolveStationFromDocType(row.doc_type) : payload.station,
       ip: row?.target_ip || '',
       port: row?.target_port || 9100,
       errorMessage: errText,
@@ -820,7 +831,7 @@ export async function dispatchJobByActiveMode(
   }
 
   if (config.mode === 'DIRECT_TCP') {
-    dispatchSocketPrint(jobId, targetIp, targetPort, payloadBuffer);
+    dispatchSocketPrint(jobId, station, targetIp, targetPort, payloadBuffer);
     return;
   }
 
@@ -851,7 +862,7 @@ export async function dispatchJobByActiveMode(
        WHERE id = $2`,
       [errMsg, jobId]
     );
-    emitToClients('printer:offline', { jobId, ip: targetIp, port: targetPort, errorMessage: errMsg });
+    emitToClients('printer:offline', { jobId, station, ip: targetIp, port: targetPort, errorMessage: errMsg });
     return;
   }
 
@@ -1219,7 +1230,8 @@ export async function dispatchTestPrintJob(station: 'BAR' | 'KITCHEN' | 'CASHIER
         notes: `Kertas ${cfg.paperSize} | RJ11 & Auto Cutter Siap`,
       },
       cfg,
-      false
+      false,
+      1
     );
 
     return sendEscPosViaActiveDispatch(

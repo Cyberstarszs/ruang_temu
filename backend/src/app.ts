@@ -81,6 +81,11 @@ export function createApp(): Application {
       fs.mkdirSync(dir, { recursive: true });
     }
   }
+  // Product filenames are unique on upload, so long-lived immutable caching is safe.
+  app.use(
+    '/uploads/products',
+    express.static(path.join(uploadsDir, 'products'), { maxAge: '30d', immutable: true })
+  );
   app.use('/uploads', express.static(uploadsDir));
 
   // Health Check

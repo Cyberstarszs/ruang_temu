@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { api, resolveApiOrigin } from '@/lib/api';
 import { buildTestTicketEscPos } from '@/lib/rawbt';
+import { playPrintFailureBeep } from '@/lib/printAlerts';
 import { CashierConnectionMode, PrintBridgeStatus, PrinterDispatchMode, StoreSettings } from '@/types';
 import {
   Select,
@@ -441,8 +442,10 @@ export function AdminSettingsView() {
         return;
       }
       const res = await api.print.testStation(station);
+      if (!res.success) playPrintFailureBeep();
       showToast(res.message, res.success ? 'success' : 'error');
     } catch (err: any) {
+      playPrintFailureBeep();
       showToast(err.message || `Gagal tes cetak printer ${station}.`, 'error');
     } finally {
       setTestingRemoteStation(null);

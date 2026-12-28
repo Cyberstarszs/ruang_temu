@@ -15,6 +15,7 @@ import { useSocket } from '@/context/SocketContext';
 import { useShift } from '@/context/ShiftContext';
 import { useCart } from '@/context/CartContext';
 import { useOfflineSync } from '@/context/OfflineSyncContext';
+import { playPrintFailureBeep } from '@/lib/printAlerts';
 import {
   saveOfflineOrder,
   cacheCatalogData,
@@ -296,9 +297,16 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       );
     };
 
-    const handlePrinterError = () => {
+    const handlePrinterError = (failure?: { station?: string; errorMessage?: string; ip?: string; port?: number }) => {
       setPrinterOnline(false);
-      showToast('Peringatan: Printer Bar/Dapur atau Print Bridge offline.');
+      playPrintFailureBeep();
+      const stationLabel =
+        failure?.station === 'BAR' ? 'Bar' :
+        failure?.station === 'KITCHEN' ? 'Dapur' :
+        failure?.station === 'CASHIER' ? 'Kasir' :
+        'printer';
+      const detail = failure?.errorMessage ? `: ${failure.errorMessage}` : ' tidak merespons.';
+      showToast(`Cetak ${stationLabel} gagal${detail}`);
     };
 
     const handleAgentStatus = (data: { online: boolean }) => {
@@ -599,8 +607,17 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       checkoutIdempotencyRef.current = `POS-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
     }
     const checkoutIdempotencyId = checkoutIdempotencyRef.current;
+    let localCashierAutoPrint = true;
+    try {
+      const cachedSettings = localStorage.getItem('ruang_temu_store_settings_cache');
+      if (cachedSettings) localCashierAutoPrint = JSON.parse(cachedSettings).auto_print_receipt !== false;
+    } catch {}
+    const hasLocalApkCashierPrinter =
+      localCashierAutoPrint && isAndroidApkRuntime() &&
+      (Boolean(getApkCashierPrinterConfig()) || hasApkCashierBluetoothPrinter());
     const payload = {
       clientOfflineId: checkoutIdempotencyId,
+      suppressCashierPrint: hasLocalApkCashierPrinter,
       shiftId: shift.id,
       tableId: orderType === 'DINE_IN' ? selectedTable?.id || null : null,
       tableNumberFallback: orderType === 'DINE_IN' ? selectedTable?.number || null : null,

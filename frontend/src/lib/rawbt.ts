@@ -271,7 +271,7 @@ export function openCashDrawerViaRawBt(): void {
 export function buildCustomerReceiptEscPos(
   orderData: PrintableOrderData,
   storeSettings?: Partial<StoreSettings> | null,
-  options?: { openCashDrawer?: boolean }
+  options?: { openCashDrawer?: boolean; copies?: number }
 ): string {
   const width = lineWidth(storeSettings?.paper_size);
   let out = `${ESC}@${ESC}a\x01`;
@@ -377,7 +377,9 @@ export function buildCustomerReceiptEscPos(
   if (storeSettings?.instagram) {
     out += `IG: ${cleanThermalText(storeSettings.instagram)}\n`;
   }
-  out += `\n\n\n\n${GS}V\x42\x00`;
+  const copies = Math.max(1, Math.min(3, Math.floor(Number(options?.copies) || 2)));
+  const oneReceipt = `${out}\n\n\n\n${GS}V\x42\x00`;
+  out = oneReceipt.repeat(copies);
   if (options?.openCashDrawer) {
     out += `${ESC}p\x00\x19\xFA`;
   }

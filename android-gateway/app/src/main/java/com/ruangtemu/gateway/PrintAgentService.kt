@@ -196,6 +196,7 @@ class PrintAgentService : Service() {
         } catch (error: Exception) {
             errorMessage = error.message ?: "Gagal mencetak ke printer"
             Log.w(TAG, "Gagal mencetak ${job.optString("jobId")}: $errorMessage")
+            showPrintFailureNotification(station, errorMessage, job.optString("jobId"))
         } finally {
             queueAndSendAck(jobId, success, errorMessage, job.optBoolean("isTest", false), station)
         }
@@ -340,7 +341,37 @@ class PrintAgentService : Service() {
                 NotificationManager.IMPORTANCE_LOW
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+
+            val failureChannel = NotificationChannel(
+                PRINT_FAILURE_CHANNEL_ID,
+                "Peringatan Cetak Gagal",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Bunyi peringatan saat printer Bar, Dapur, atau Kasir gagal mencetak."
+                enableVibration(true)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(failureChannel)
         }
+    }
+
+    private fun showPrintFailureNotification(station: String, errorMessage: String, jobId: String) {
+        val safeStation = when (station.uppercase()) {
+            "BAR" -> "Bar"
+            "KITCHEN" -> "Dapur"
+            "CASHIER" -> "Kasir"
+            else -> station
+        }
+        val notification = NotificationCompat.Builder(this, PRINT_FAILURE_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Gagal cetak $safeStation")
+            .setContentText(errorMessage.take(180))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(errorMessage))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        val notificationId = 4200 + (jobId.hashCode() and 0x0FFF)
+        getSystemService(NotificationManager::class.java).notify(notificationId, notification)
     }
 
     private fun buildNotification(text: String): Notification =
@@ -382,6 +413,7 @@ class PrintAgentService : Service() {
         private const val MAX_PENDING_ACKS = 50
         private const val TAG = "RuangTemuPrintAgent"
         private const val CHANNEL_ID = "ruang_temu_print_agent"
+        private const val PRINT_FAILURE_CHANNEL_ID = "ruang_temu_print_failures_v1"
         private const val NOTIFICATION_ID = 4101
 
         fun start(context: android.content.Context) {

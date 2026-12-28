@@ -24,7 +24,7 @@ export function initializePrintListener() {
         : true;
       const shouldKickDrawer = cfg.openCashDrawerOnCash && hasCashPayment;
 
-      if (cfg.cashierConnectionMode === 'WIFI_BRIDGE') {
+      if (cfg.cashierConnectionMode === 'WIFI_BRIDGE' && !event.suppressCashierPrint) {
         if (cfg.autoPrintReceipt) {
           const cashLeg = Array.isArray(event.payments)
             ? event.payments.find((p: any) => String(p?.method || '').toUpperCase() === 'CASH')

@@ -86,7 +86,7 @@ self.addEventListener('fetch', (event) => {
                 networkResponse &&
                 (networkResponse.status === 200 || networkResponse.type === 'opaque')
               ) {
-                cache.put(event.request, networkResponse.clone());
+                event.waitUntil(cache.put(event.request, networkResponse.clone()).catch(() => {}));
               }
               return networkResponse;
             })
