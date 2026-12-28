@@ -35,6 +35,8 @@ export function AdminShiftsView() {
   const [journalData, setJournalData] = useState<CashJournalData | null>(null);
   const [isLoadingJournal, setIsLoadingJournal] = useState(false);
   const [depositRequests, setDepositRequests] = useState<any[]>([]);
+  const [depositOwners, setDepositOwners] = useState<Array<{ id: string; name: string }>>([]);
+  const [recipientOwnerFilter, setRecipientOwnerFilter] = useState('ALL');
   const [journalTypeFilter, setJournalTypeFilter] = useState<'ALL' | 'CASH_IN' | 'CASH_OUT'>('ALL');
 
   // Shift Movements Modal
@@ -119,14 +121,16 @@ export function AdminShiftsView() {
       if (dateRange.from) params.from = dateRange.from;
       if (dateRange.to) params.to = dateRange.to;
 
-      const [shiftRes, journalRes, depositRes] = await Promise.all([
+      const [shiftRes, journalRes, depositRes, ownersRes] = await Promise.all([
         api.shifts.getHistory(params),
         api.shifts.getCashJournal({
           from: dateRange.from,
           to: dateRange.to,
           type: journalTypeFilter,
+          recipientOwnerId: recipientOwnerFilter,
         }),
         api.shifts.getDepositRequests(),
+        api.shifts.getDepositOwners(),
       ]);
       if (shiftRes.success && shiftRes.data) {
         setShifts(shiftRes.data);
@@ -135,6 +139,7 @@ export function AdminShiftsView() {
         setJournalData(journalRes.data);
       }
       if (depositRes.success) setDepositRequests(depositRes.data || []);
+      if (ownersRes.success) setDepositOwners(ownersRes.data || []);
     } catch (err: any) {
       console.error('Failed to load shift history:', err);
       setLoadError(err?.message || 'Gagal memuat data shift dari server.');
@@ -146,7 +151,7 @@ export function AdminShiftsView() {
 
   useEffect(() => {
     loadShifts();
-  }, [dateRange.from, dateRange.to, journalTypeFilter]);
+  }, [dateRange.from, dateRange.to, journalTypeFilter, recipientOwnerFilter]);
 
   const handleOpenForceClose = (shift: ShiftAuditItem) => {
     setForceCloseTarget(shift);
@@ -306,7 +311,7 @@ export function AdminShiftsView() {
           <div style={{ fontWeight: 800, color: '#92400e', marginBottom: 10 }}>Pengajuan Setoran Owner</div>
           {depositRequests.filter((r) => r.status === 'PENDING').map((r) => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '9px 0', borderTop: '1px solid #f5e7b5', fontSize: 12 }}>
-              <span><b>Setoran Harian</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')}</span>
+              <span><b>Setoran Harian</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')} {r.receipt_url && <button type="button" onClick={() => setViewingReceipt(r.receipt_url)} style={{ marginLeft: 8, border: 0, background: 'transparent', color: '#1b4332', textDecoration: 'underline', cursor: 'pointer' }}>Lihat bukti</button>}</span>
               <span style={{ display: 'flex', gap: 6 }}><button type="button" onClick={() => handleDepositDecision(r, true)} style={{ padding: '6px 10px', border: 0, borderRadius: 7, background: '#1b4332', color: '#fff', fontWeight: 700 }}>Setujui</button><button type="button" onClick={() => handleDepositDecision(r, false)} style={{ padding: '6px 10px', border: '1px solid #fecaca', borderRadius: 7, background: '#fff', color: '#b91c1c', fontWeight: 700 }}>Tolak</button></span>
             </div>
           ))}
@@ -674,6 +679,20 @@ export function AdminShiftsView() {
                       <SelectItem key={cName} value={cName}>
                         Kasir: {cName}
                       </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div style={{ width: '190px' }}>
+                <Select value={recipientOwnerFilter} onValueChange={setRecipientOwnerFilter}>
+                  <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
+                    <SelectValue placeholder="Penerima setoran" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua penerima owner</SelectItem>
+                    {depositOwners.map((owner) => (
+                      <SelectItem key={owner.id} value={owner.id}>{owner.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

@@ -510,7 +510,7 @@ export const api = {
       }>(`/shifts/cash-movements?shiftId=${shiftId}`),
     getDepositRequests: () => request<{ success: boolean; data: any[] }>('/shifts/deposit-requests'),
     getDepositOwners: () => request<{ success: boolean; data: any[] }>('/shifts/deposit-owners'),
-    createDepositRequest: (payload: { shiftId: string; amount: number; depositType: 'SETORAN_HARIAN'; recipientOwnerId: string; note?: string }) =>
+    createDepositRequest: (payload: { shiftId: string; amount: number; depositType: 'SETORAN_HARIAN'; recipientOwnerId: string; note?: string; receipt_url: string }) =>
       request<{ success: boolean; data: any; message: string }>('/shifts/deposit-requests', { method: 'POST', body: JSON.stringify(payload) }),
     approveDepositRequest: (id: string) => request<{ success: boolean; data: any; message: string }>(`/shifts/deposit-requests/${id}/approve`, { method: 'POST', body: '{}' }),
     rejectDepositRequest: (id: string, reason: string) => request<{ success: boolean; message: string }>(`/shifts/deposit-requests/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
@@ -518,12 +518,13 @@ export const api = {
       const q = new URLSearchParams(); if (params?.from) q.append('from', params.from); if (params?.to) q.append('to', params.to);
       return request<{ success: boolean; data: any[] }>(`/shifts/deposit-summary${q.toString() ? `?${q}` : ''}`);
     },
-    getCashJournal: (params?: { from?: string; to?: string; cashierId?: string; type?: string }) => {
+    getCashJournal: (params?: { from?: string; to?: string; cashierId?: string; type?: string; recipientOwnerId?: string }) => {
       const q = new URLSearchParams();
       if (params?.from) q.append('from', params.from);
       if (params?.to) q.append('to', params.to);
       if (params?.cashierId && params.cashierId !== 'ALL') q.append('cashierId', params.cashierId);
       if (params?.type && params.type !== 'ALL') q.append('type', params.type);
+      if (params?.recipientOwnerId && params.recipientOwnerId !== 'ALL') q.append('recipientOwnerId', params.recipientOwnerId);
       const queryStr = q.toString() ? `?${q.toString()}` : '';
       return request<{ success: boolean; data: any }>(`/shifts/cash-journal${queryStr}`);
     },

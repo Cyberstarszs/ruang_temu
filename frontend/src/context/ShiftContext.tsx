@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { CashierShift, ShiftSummary } from '@/types';
 import { api } from '@/lib/api';
 import { useAuth } from './AuthContext';
+import { useSocket } from './SocketContext';
 import {
   enqueueOfflineShiftOp,
   getAllOfflineOrders,
@@ -162,6 +163,7 @@ async function computeSummaryWithOfflineDeltas(
 
 export function ShiftProvider({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, user } = useAuth();
+  const { socket } = useSocket();
   const [shift, setShift] = useState<CashierShift | null>(null);
   const [summary, setSummary] = useState<ShiftSummary | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -258,6 +260,15 @@ export function ShiftProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('ruang-temu:sync-completed', onSyncCompleted);
     };
   }, [refreshShift]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const handleFinancialChange = (payload?: { shiftId?: string }) => {
+      if (!payload?.shiftId || payload.shiftId === shiftRef.current?.id) void refreshShift();
+    };
+    socket.on('shift:financials_changed', handleFinancialChange);
+    return () => { socket.off('shift:financials_changed', handleFinancialChange); };
+  }, [socket, refreshShift]);
 
   const openShift = async (
     payload: number | { countedOpeningCash: number; openingNotes?: string; managerPin?: string }

@@ -1,5 +1,6 @@
 import { pool, getClient } from '../../config/database';
 import { eventBus } from '../../core/eventBus';
+import { emitToClients } from '../../services/websocketService';
 import { ORDER_EVENTS, PreparedOrderItem } from './orderEvents';
 import { AuthUser } from '../../middlewares/auth';
 import {
@@ -77,7 +78,7 @@ export class OrderService {
     try {
       await client.query('BEGIN');
       const orderResult = await client.query(
-        `SELECT id, order_number, status, total_amount FROM orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, status, total_amount, shift_id FROM orders WHERE id = $1 FOR UPDATE`,
         [id],
       );
       if (orderResult.rows.length === 0) throw { statusCode: 404, message: 'Transaksi tidak ditemukan.' };
@@ -108,6 +109,7 @@ export class OrderService {
         [user?.id || null, id, JSON.stringify({ orderNumber: order.order_number, previousMethods, newMethod: body.paymentMethod, reason: body.reason })],
       );
       await client.query('COMMIT');
+      emitToClients('shift:financials_changed', { shiftId: order.shift_id });
       return { orderId: id, orderNumber: order.order_number, paymentMethod: body.paymentMethod, amountPaid: totalPaid };
     } catch (err) {
       await client.query('ROLLBACK');

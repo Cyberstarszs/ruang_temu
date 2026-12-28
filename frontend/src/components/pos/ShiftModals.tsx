@@ -1003,7 +1003,8 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
   const cameraStreamRef = useRef<MediaStream | null>(null);
 
   const isOwnerDeposit = type === 'CASH_OUT' && category === 'SETORAN_OWNER';
-  const automaticDepositAmount = Math.max(0, Number(summary?.expectedCash || 0));
+  const cashFloatReserve = 200_000;
+  const automaticDepositAmount = Math.max(0, Number(summary?.expectedCash || 0) - cashFloatReserve);
 
   useEffect(() => {
     api.shifts.getDepositOwners().then((res) => {
@@ -1160,7 +1161,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
       return;
     }
 
-    if (type === 'CASH_OUT' && !isOwnerDeposit && !receiptImage) {
+    if (type === 'CASH_OUT' && !receiptImage) {
       setError('Foto bukti nota atau struk wajib dilampirkan untuk setiap transaksi pengeluaran.');
       return;
     }
@@ -1448,7 +1449,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                   {owners.map((owner) => <SelectItem key={owner.id} value={owner.id}>{owner.name}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <div style={{ marginTop: '8px', fontSize: '12px', color: '#57695b' }}>Nominal otomatis mengambil seluruh kas tunai akhir, termasuk modal awal.</div>
+              <div style={{ marginTop: '8px', fontSize: '12px', color: '#57695b' }}>Sistem menyisakan petty cash Rp 200.000 di laci. Nominal setoran adalah kas tunai tersedia dikurangi petty cash.</div>
             </div>
           )}
 
@@ -1483,7 +1484,8 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 type="text"
                 inputMode="numeric"
                 value={formatThousands(amount)}
-                onChange={(e) => setAmount(parseThousands(e.target.value))}
+                onChange={(e) => { if (!isOwnerDeposit) setAmount(parseThousands(e.target.value)); }}
+                readOnly={isOwnerDeposit}
                 placeholder="0"
                 required
                 style={{
@@ -1495,14 +1497,14 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                   fontWeight: 700,
                   color: '#0f172a',
                   outline: 'none',
-                  backgroundColor: '#ffffff',
+                  backgroundColor: isOwnerDeposit ? '#f3f6f3' : '#ffffff',
                   boxSizing: 'border-box',
                 }}
               />
             </div>
 
             {/* Quick Add Nominal Pills */}
-            <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+            {!isOwnerDeposit && <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
               {[10000, 20000, 50000, 100000].map((val) => (
                 <button
                   key={val}
@@ -1540,7 +1542,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                   Reset
                 </button>
               )}
-            </div>
+            </div>}
           </div>
 
           {/* Kategori Select */}
@@ -1872,7 +1874,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
             </button>
             <button
               type="submit"
-              disabled={loading || amount <= 0 || (type === 'CASH_OUT' && !isOwnerDeposit && !receiptImage)}
+              disabled={loading || amount <= 0 || (type === 'CASH_OUT' && !receiptImage)}
               style={{
                 padding: '9px 20px',
                 borderRadius: '8px',
@@ -1881,11 +1883,11 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
                 color: '#ffffff',
                 fontSize: '13px',
                 fontWeight: 600,
-                cursor: loading || amount <= 0 || (type === 'CASH_OUT' && !isOwnerDeposit && !receiptImage) ? 'not-allowed' : 'pointer',
-                opacity: loading || amount <= 0 || (type === 'CASH_OUT' && !isOwnerDeposit && !receiptImage) ? 0.55 : 1,
+                cursor: loading || amount <= 0 || (type === 'CASH_OUT' && !receiptImage) ? 'not-allowed' : 'pointer',
+                opacity: loading || amount <= 0 || (type === 'CASH_OUT' && !receiptImage) ? 0.55 : 1,
                 boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
               }}
-              title={type === 'CASH_OUT' && !isOwnerDeposit && !receiptImage ? 'Lampirkan foto bukti nota terlebih dahulu' : undefined}
+              title={type === 'CASH_OUT' && !receiptImage ? 'Lampirkan foto bukti transaksi terlebih dahulu' : undefined}
             >
               {loading
                 ? 'Menyimpan...'
@@ -1907,24 +1909,27 @@ export function DepositRequestModal({ onClose }: { onClose: () => void }) {
   const [recipientOwnerId, setRecipientOwnerId] = useState('');
   const [amount, setAmount] = useState(0);
   const [note, setNote] = useState('');
+  const [receiptImage, setReceiptImage] = useState<string | null>(null);
+  const [receiptFileName, setReceiptFileName] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   useEffect(() => { api.shifts.getDepositOwners().then((r) => { if (r.success) { setOwners(r.data); setRecipientOwnerId(r.data[0]?.id || ''); } }).catch((e) => setError(e.message)); }, []);
-  const maxAmount = Math.max(0, Number(summary?.expectedCash || 0));
+  const maxAmount = Math.max(0, Number(summary?.expectedCash || 0) - 200_000);
   useEffect(() => { setAmount(maxAmount); }, [maxAmount]);
   const submit = async () => {
-    if (!shift || !recipientOwnerId || amount <= 0 || amount > maxAmount) { setError(`Nominal harus lebih dari 0 dan maksimal ${rupiah(maxAmount)}.`); return; }
+    if (!shift || !recipientOwnerId || amount <= 0 || amount !== maxAmount || !receiptImage) { setError(`Pilih owner dan lampirkan bukti. Nominal setoran harus ${rupiah(maxAmount)} agar Rp 200.000 tetap di laci.`); return; }
     setLoading(true); setError('');
-    try { const r = await api.shifts.createDepositRequest({ shiftId: shift.id, amount, depositType, recipientOwnerId, note: note.trim() || undefined }); if (!r.success) throw new Error(r.message); onClose(); } catch (e: any) { setError(e.message || 'Gagal membuat pengajuan setoran.'); } finally { setLoading(false); }
+    try { const uploaded = await api.shifts.uploadReceipt({ image: receiptImage, filename: receiptFileName }); if (!uploaded.success || !uploaded.data?.url) throw new Error('Gagal mengunggah bukti setoran.'); const r = await api.shifts.createDepositRequest({ shiftId: shift.id, amount, depositType, recipientOwnerId, note: note.trim() || undefined, receipt_url: uploaded.data.url }); if (!r.success) throw new Error(r.message); onClose(); } catch (e: any) { setError(e.message || 'Gagal membuat pengajuan setoran.'); } finally { setLoading(false); }
   };
   return <div className="bo-modal-layer" onClick={(e) => e.target === e.currentTarget && !loading && onClose()}><div className="bo-modal" style={{ maxWidth: 480, width: '92%' }} onClick={(e) => e.stopPropagation()}>
     <header className="bo-modal-head"><h2>Setoran ke Owner</h2><button type="button" onClick={onClose} disabled={loading}><Icon name="close" size={18} /></button></header>
     <div style={{ padding: 18, display: 'grid', gap: 12 }}>
       {error && <div style={{ padding: 10, borderRadius: 8, color: '#b91c1c', background: '#fef2f2', fontSize: 12 }}>{error}</div>}
-      <div style={{ padding: 10, borderRadius: 8, background: '#f3f6f3', fontSize: 12 }}>Saldo laci tersedia: <b>{rupiah(summary?.expectedCash || 0)}</b> · Seluruh saldo dapat disetor</div>
+      <div style={{ padding: 10, borderRadius: 8, background: '#f3f6f3', fontSize: 12 }}>Saldo laci tersedia: <b>{rupiah(summary?.expectedCash || 0)}</b> · Petty cash Rp 200.000 tetap di laci</div>
       <div style={{ padding: 10, borderRadius: 8, background: '#f8faf9', border: '1px solid #dce4dd', fontSize: 12, color: '#334437' }}>Jenis transaksi: <b>Setoran Harian</b></div>
       <label style={{ fontSize: 12, fontWeight: 700 }}>Owner penerima<select value={recipientOwnerId} onChange={(e) => setRecipientOwnerId(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8 }}>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
-      <label style={{ fontSize: 12, fontWeight: 700 }}>Nominal setoran (otomatis)<input inputMode="numeric" value={formatThousands(amount)} readOnly style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8, fontWeight: 700, background: '#f3f6f3', color: '#1b4332' }} /><span style={{ display: 'block', marginTop: 4, fontSize: 11, color: '#64746b', fontWeight: 500 }}>Setoran mengambil seluruh kas tunai akhir yang tersedia.</span></label>
+      <label style={{ fontSize: 12, fontWeight: 700 }}>Nominal setoran (otomatis)<input inputMode="numeric" value={formatThousands(amount)} readOnly style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8, fontWeight: 700, background: '#f3f6f3', color: '#1b4332' }} /><span style={{ display: 'block', marginTop: 4, fontSize: 11, color: '#64746b', fontWeight: 500 }}>Nominal = saldo laci dikurangi petty cash Rp 200.000.</span></label>
+      <label style={{ fontSize: 12, fontWeight: 700 }}>Foto bukti setoran<input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) { setError('Pilih foto maksimal 5MB.'); return; } setReceiptFileName(file.name); const reader = new FileReader(); reader.onload = () => setReceiptImage(String(reader.result)); reader.readAsDataURL(file); }} style={{ display: 'block', width: '100%', marginTop: 5 }} />{receiptImage && <span style={{ display: 'block', marginTop: 4, color: '#1b4332' }}>Bukti siap diunggah</span>}</label>
       <label style={{ fontSize: 12, fontWeight: 700 }}>Catatan (opsional)<textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8, resize: 'vertical' }} /></label>
     </div><footer className="modal-actions"><button type="button" onClick={onClose} disabled={loading}>Batal</button><button type="button" className="bo-primary" onClick={submit} disabled={loading}>{loading ? 'Mengirim...' : 'Ajukan Setoran'}</button></footer>
   </div></div>;
