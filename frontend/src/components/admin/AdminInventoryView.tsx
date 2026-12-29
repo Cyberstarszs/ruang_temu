@@ -57,7 +57,7 @@ export function AdminInventoryView() {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'ALL' | 'CRITICAL' | 'SAFE'>('ALL');
+  const [filterStatus, setFilterStatus] = useState<'ALL' | 'OUT' | 'LOW' | 'SAFE'>('ALL');
   const [lifecycleFilter, setLifecycleFilter] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
   const [filterUnit, setFilterUnit] = useState<string>('ALL');
   const [filterStation, setFilterStation] = useState<'ALL' | 'BAR' | 'KITCHEN' | 'SHARED' | 'UNASSIGNED'>('ALL');
@@ -476,12 +476,14 @@ export function AdminInventoryView() {
 
       const actual = Number(ing.stock_actual);
       const safe = Number(ing.safe_stock);
-      const isCritical = actual <= safe;
+      const isOut = actual === 0;
+      const isLow = actual > 0 && actual <= safe;
 
       const matchesStatus =
         filterStatus === 'ALL' ||
-        (filterStatus === 'CRITICAL' && isCritical) ||
-        (filterStatus === 'SAFE' && !isCritical);
+        (filterStatus === 'OUT' && isOut) ||
+        (filterStatus === 'LOW' && isLow) ||
+        (filterStatus === 'SAFE' && !isOut && !isLow);
 
       const matchesUnit = filterUnit === 'ALL' || ing.usage_unit === filterUnit;
       const matchesStation = filterStation === 'ALL' || (ing.station || 'UNASSIGNED') === filterStation;
@@ -725,19 +727,35 @@ export function AdminInventoryView() {
               Semua ({metrics.totalIngredients})
             </button>
             <button
-              onClick={() => setFilterStatus('CRITICAL')}
+              onClick={() => setFilterStatus('OUT')}
               style={{
                 padding: '4px 10px',
                 borderRadius: '6px',
                 border: 'none',
-                background: filterStatus === 'CRITICAL' ? '#b91c1c' : 'transparent',
-                color: filterStatus === 'CRITICAL' ? '#ffffff' : '#64746b',
+                background: filterStatus === 'OUT' ? '#b91c1c' : 'transparent',
+                color: filterStatus === 'OUT' ? '#ffffff' : '#64746b',
                 fontSize: '11.5px',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
             >
-              Kritis ({metrics.criticalCount})
+              Habis ({ingredients.filter((ing) => Number(ing.stock_actual) === 0).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterStatus('LOW')}
+              style={{
+                padding: '4px 10px',
+                borderRadius: '6px',
+                border: 'none',
+                background: filterStatus === 'LOW' ? '#d97706' : 'transparent',
+                color: filterStatus === 'LOW' ? '#ffffff' : '#64746b',
+                fontSize: '11.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+              }}
+            >
+              Menipis ({ingredients.filter((ing) => Number(ing.stock_actual) > 0 && Number(ing.stock_actual) <= Number(ing.safe_stock)).length})
             </button>
             <button
               onClick={() => setFilterStatus('SAFE')}
