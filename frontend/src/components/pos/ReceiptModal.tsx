@@ -93,6 +93,7 @@ export function ReceiptModal({
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [printFeedback, setPrintFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
   const [sendingWifi, setSendingWifi] = useState(false);
+  const [isPrintActionBusy, setIsPrintActionBusy] = useState(false);
   const autoPrintedRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -185,6 +186,7 @@ export function ReceiptModal({
     const cleanup = () => {
       browserPrintCopyRef.current?.remove();
       browserPrintCopyRef.current = null;
+      setIsPrintActionBusy(false);
       onCloseRef.current();
     };
     window.addEventListener('afterprint', cleanup, { once: true });
@@ -192,6 +194,7 @@ export function ReceiptModal({
   }, [activeTab]);
 
   const handlePrint = () => {
+    if (isPrintActionBusy || sendingWifi || isPrintingTcp) return;
     if (isAndroidApkRuntime()) {
       if (currentBluetoothPrinter) {
         void handleBluetoothPrint();
@@ -204,21 +207,31 @@ export function ReceiptModal({
           text: 'Printer lokal belum diatur. Isi IP dan port printer di Pengaturan APK.',
           isError: true,
         });
+        setIsPrintActionBusy(false);
       }
       return;
     }
+    setIsPrintActionBusy(true);
     printCurrentPage();
   };
 
   const handleBluetoothPrint = async () => {
+    if (isPrintActionBusy || sendingWifi || isPrintingTcp) return;
+    setIsPrintActionBusy(true);
     setPrintFeedback(null);
-    const result = await printEscPosViaApkBluetooth(getCurrentEscPos());
-    setPrintFeedback(result.success
-      ? { text: 'Struk kasir berhasil dikirim melalui Bluetooth.' }
-      : { text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
+    try {
+      const result = await printEscPosViaApkBluetooth(getCurrentEscPos());
+      setPrintFeedback(result.success
+        ? { text: 'Struk kasir berhasil dikirim melalui Bluetooth.' }
+        : { text: result.error || 'Gagal mencetak melalui Bluetooth kasir.', isError: true });
+    } finally {
+      setIsPrintActionBusy(false);
+    }
   };
 
   const handleRawBtPrint = () => {
+    if (isPrintActionBusy || sendingWifi || isPrintingTcp) return;
+    setIsPrintActionBusy(true);
     setPrintFeedback(null);
     const launched = sendToRawBt(getCurrentEscPos());
     if (launched) onClose();
@@ -227,6 +240,7 @@ export function ReceiptModal({
         text: 'Aplikasi RawBT belum terpasang di HP ini. Install RawBT dari Play Store atau atur IP Printer WiFi/LAN di Pengaturan APK.',
         isError: true,
       });
+      setIsPrintActionBusy(false);
     }
   };
 
@@ -840,7 +854,7 @@ export function ReceiptModal({
 
         <footer className="modal-actions" style={{ padding: '14px 20px', borderTop: '1px solid #eee', flexWrap: 'wrap', gap: '8px' }}>
           {!isAndroidApkRuntime() && (
-            <button type="button" onClick={handlePrint} title="Cetak lewat Browser / Driver USB Windows VSC TM-80UW">
+            <button type="button" disabled={isPrintActionBusy || sendingWifi || isPrintingTcp} onClick={handlePrint} title="Cetak lewat Browser / Driver USB Windows VSC TM-80UW">
               <Icon name="printer" size={16} />
               Cetak USB / Browser
             </button>
@@ -848,7 +862,7 @@ export function ReceiptModal({
           {cashierConnMode === 'WIFI_BRIDGE' && !checkerOnly && !orderData.isOffline && (
             <button
               type="button"
-              disabled={sendingWifi}
+              disabled={sendingWifi || isPrintActionBusy || isPrintingTcp}
               onClick={handleWifiPrint}
               title="Kirim struk 80mm ke VSC TM-80UW via WiFi Bridge"
               style={{
@@ -864,6 +878,7 @@ export function ReceiptModal({
           {!isAndroidApkRuntime() && (
             <button
               type="button"
+              disabled={isPrintActionBusy || sendingWifi || isPrintingTcp}
               onClick={handleRawBtPrint}
               title="Kirim ESC/POS 80mm ke printer 80-VIII-UELW via RawBT (Bluetooth / WiFi)"
               style={{
@@ -879,7 +894,8 @@ export function ReceiptModal({
           {currentBluetoothPrinter && (
             <button
               type="button"
-              onClick={handleBluetoothPrint}
+              disabled={isPrintActionBusy || sendingWifi || isPrintingTcp}
+              onClick={() => void handleBluetoothPrint()}
               title="Cetak langsung melalui Bluetooth printer kasir"
               style={{
                 backgroundColor: '#edf3ee',
@@ -894,7 +910,7 @@ export function ReceiptModal({
           {currentTcpTarget && (
             <button
               type="button"
-              disabled={isPrintingTcp}
+              disabled={isPrintingTcp || isPrintActionBusy || sendingWifi}
               onClick={handleTcpPrint}
               title={`Cetak langsung ke printer jaringan ${currentTcpTarget.ip}:${currentTcpTarget.port}`}
               style={{
