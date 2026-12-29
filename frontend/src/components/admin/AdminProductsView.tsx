@@ -1629,7 +1629,6 @@ export function AdminProductsView() {
                             </div>
                           </div>
                         ) : (
-                          <>
                           <button
                             onClick={() => openRecipeModal(p)}
                             style={{
@@ -1676,6 +1675,7 @@ export function AdminProductsView() {
                             Nonaktif
                           </span>
                         ) : (
+                          <>
                           <button
                             onClick={() => handleToggleSoldOut(p)}
                             style={{
