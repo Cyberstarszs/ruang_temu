@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { resolveProductVariantOptions } from '@/lib/utils';
+import { getSoldOutReason } from '@/lib/productOptions';
 import { Product, Ingredient, ProductRecipeItem, ProductVariant } from '@/types';
 import {
   Select,
@@ -1407,6 +1408,7 @@ export function AdminProductsView() {
                 filteredProducts.map((p) => {
                   const isInactive = p.is_active === false;
                   const isSoldOut = Boolean(p.is_force_sold_out || p.is_auto_sold_out);
+                  const soldOutReason = isSoldOut ? getSoldOutReason(p) : '';
                   const variants = p.variants || [];
                   const hasBaseRecipe = (p.recipe_count || 0) > 0;
                   const variantsWithRecipe = variants.filter((v) => (v.recipe_count || 0) > 0);
@@ -1689,17 +1691,18 @@ export function AdminProductsView() {
                               cursor: 'pointer',
                             }}
                             title={
-                              p.is_auto_sold_out && !p.is_force_sold_out
-                                ? 'Otomatis habis karena ada stok bahan resep yang kurang di inventaris.'
-                                : p.is_force_sold_out
-                                ? 'Status habis diatur manual oleh kasir/admin.'
-                                : 'Klik untuk mengubah ketersediaan di kasir'
+                              isSoldOut ? soldOutReason : 'Klik untuk mengubah ketersediaan di kasir'
                             }
                           >
                             {isSoldOut
                               ? (p.is_auto_sold_out && !p.is_force_sold_out ? 'Habis (Stok)' : 'Habis')
                               : 'Tersedia'}
                           </button>
+                          {isSoldOut && (
+                            <div style={{ maxWidth: '190px', marginTop: '4px', fontSize: '10px', lineHeight: 1.3, color: '#b91c1c' }} title={soldOutReason}>
+                              {soldOutReason}
+                            </div>
+                          )}
                         )}
                       </td>
 
