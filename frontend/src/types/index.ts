@@ -136,6 +136,7 @@ export interface ProductRecipeSummary {
   quantity: number;
   unit: string;
   unit_cost: number;
+  stock_actual?: number;
   item_hpp: number;
   is_packaging_only: boolean;
 }

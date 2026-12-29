@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { getProductOptions } from '@/lib/productOptions';
+import { getProductOptions, getSoldOutReason } from '@/lib/productOptions';
 import { Product } from '@/types';
 import { rupiah } from '@/lib/utils';
 import { Plus, Check, Coffee, UtensilsCrossed, Star } from 'lucide-react';
@@ -67,6 +67,7 @@ export function ProductCard({
   const options = getProductOptions(product);
   const availableOptions = options.filter((option) => !option.soldOut);
   const isSoldOut = availableOptions.length === 0;
+  const soldOutReason = isSoldOut ? getSoldOutReason(product) : '';
   const displayPrice = Math.min(...(isSoldOut ? options : availableOptions).map((option) => option.price));
   const isFavorite = Boolean(product.is_favorite);
 
@@ -76,6 +77,7 @@ export function ProductCard({
 
   return (
     <article
+      title={soldOutReason}
       role="button"
       tabIndex={isSoldOut ? -1 : 0}
       onClick={() => {
@@ -212,7 +214,7 @@ export function ProductCard({
               lineHeight: 1.25,
             }}
           >
-            Habis
+            Habis · lihat alasan
           </span>
         )}
 
@@ -326,6 +328,23 @@ export function ProductCard({
         >
           {product.name}
         </h3>
+        {isSoldOut && (
+          <p
+            style={{
+              margin: '3px 0 0',
+              fontSize: '10.5px',
+              lineHeight: 1.3,
+              color: '#b91c1c',
+              display: '-webkit-box',
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden',
+            }}
+            title={soldOutReason}
+          >
+            {soldOutReason}
+          </p>
+        )}
 
         {/* Bottom Row: Price on left, Circular Green Plus on right - Tightly adjacent */}
         <div

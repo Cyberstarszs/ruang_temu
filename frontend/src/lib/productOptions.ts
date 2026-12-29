@@ -16,3 +16,14 @@ export function getProductOptions(product: Product) {
     })),
   ];
 }
+
+export function getSoldOutReason(product: Product): string {
+  if (product.is_force_sold_out) return 'Menu dinonaktifkan manual oleh Owner/Admin.';
+  const shortages = (product.recipes || []).filter((recipe) =>
+    !recipe.is_packaging_only && recipe.stock_actual !== undefined && Number(recipe.stock_actual) < Number(recipe.quantity)
+  );
+  if (shortages.length === 0) return 'Stok bahan terlihat cukup. Periksa resep atau status varian menu.';
+  return shortages.map((recipe) =>
+    `${recipe.name}: tersedia ${Number(recipe.stock_actual).toLocaleString('id-ID')} ${recipe.unit}, butuh ${Number(recipe.quantity).toLocaleString('id-ID')} ${recipe.unit}`
+  ).join(' | ');
+}
