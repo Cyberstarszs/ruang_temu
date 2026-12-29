@@ -1629,6 +1629,7 @@ export function AdminProductsView() {
                             </div>
                           </div>
                         ) : (
+                          <>
                           <button
                             onClick={() => openRecipeModal(p)}
                             style={{
@@ -1703,6 +1704,7 @@ export function AdminProductsView() {
                               {soldOutReason}
                             </div>
                           )}
+                          </>
                         )}
                       </td>
 
