@@ -7,8 +7,10 @@ import { useOfflineSync } from '@/context/OfflineSyncContext';
 import { isAndroidApkRuntime } from '@/lib/api';
 import { OfflineOrdersModal } from '@/components/pos/OfflineOrdersModal';
 import { Icon } from '@/components/common/Icons';
+import { AlertTriangle } from 'lucide-react';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { rupiah, formatTime } from '@/lib/utils';
+import { api } from '@/lib/api';
 
 function getCashierInitials(name?: string | null): string {
   const value = String(name || 'Kasir').trim();
@@ -29,6 +31,8 @@ interface PosHeaderProps {
   onToggleCart?: () => void;
   cartItemCount?: number;
   cartGrandTotal?: number;
+  ignoreStockEnabled?: boolean;
+  onIgnoreStockChange?: (enabled: boolean) => void;
 }
 
 export function PosHeader({
@@ -44,6 +48,8 @@ export function PosHeader({
   onToggleCart,
   cartItemCount = 0,
   cartGrandTotal = 0,
+  ignoreStockEnabled = false,
+  onIgnoreStockChange,
 }: PosHeaderProps) {
   const { user, logout } = useAuth();
   const { shift, summary, hasActiveShift, refreshShift } = useShift();
@@ -53,6 +59,42 @@ export function PosHeader({
   const [shiftMinutes, setShiftMinutes] = useState(0);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [isApk, setIsApk] = useState(false);
+  const [ignoreStockPinOpen, setIgnoreStockPinOpen] = useState(false);
+  const [ignoreStockPin, setIgnoreStockPin] = useState('');
+  const [ignoreStockPinError, setIgnoreStockPinError] = useState('');
+  const [verifyingIgnoreStockPin, setVerifyingIgnoreStockPin] = useState(false);
+
+  const handleIgnoreStockToggle = async () => {
+    if (ignoreStockEnabled) {
+      onIgnoreStockChange?.(false);
+      return;
+    }
+    setIgnoreStockPin('');
+    setIgnoreStockPinError('');
+    setIgnoreStockPinOpen(true);
+  };
+
+  const confirmIgnoreStock = async () => {
+    if (!/^\d{4,6}$/.test(ignoreStockPin.trim())) {
+      setIgnoreStockPinError('PIN Owner harus berisi 4 sampai 6 angka.');
+      return;
+    }
+    setVerifyingIgnoreStockPin(true);
+    setIgnoreStockPinError('');
+    try {
+      const res = await api.auth.verifyPin(ignoreStockPin.trim());
+      if (res.success) {
+        onIgnoreStockChange?.(true);
+        setIgnoreStockPinOpen(false);
+      } else {
+        setIgnoreStockPinError(res.message || 'PIN Owner tidak valid.');
+      }
+    } catch (err: any) {
+      setIgnoreStockPinError(err.message || 'PIN Owner tidak valid.');
+    } finally {
+      setVerifyingIgnoreStockPin(false);
+    }
+  };
 
   useEffect(() => {
     setIsApk(isAndroidApkRuntime());
@@ -551,6 +593,29 @@ export function PosHeader({
 
                 {/* Secondary tools & shortcuts */}
                 <div style={{ padding: '6px 0 2px 0', borderTop: '1px solid #f1f5f9', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => void handleIgnoreStockToggle()}
+                    style={{
+                      padding: '9px 10px',
+                      border: `1px solid ${ignoreStockEnabled ? '#f59e0b' : '#e2e8f0'}`,
+                      background: ignoreStockEnabled ? '#fffbeb' : '#ffffff',
+                      borderRadius: '8px',
+                      fontSize: '12px',
+                      color: ignoreStockEnabled ? '#92400e' : '#475569',
+                      fontWeight: 700,
+                      width: '100%',
+                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      marginBottom: '6px',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}><AlertTriangle size={14} /> Abaikan Stok</span>
+                    <span>{ignoreStockEnabled ? 'Aktif' : 'Nonaktif'}</span>
+                  </button>
                   {user?.role === 'OWNER' && (
                     <button
                       type="button"
@@ -862,6 +927,30 @@ export function PosHeader({
           </button>
         </div>
       </header>
+
+      {ignoreStockPinOpen && (
+        <div className="bo-modal-layer" onClick={(e) => e.target === e.currentTarget && setIgnoreStockPinOpen(false)}>
+          <div className="bo-confirm" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <h2>Aktifkan Abaikan Stok</h2>
+            <p>Masukkan PIN Owner untuk mengizinkan kasir menjual menu meskipun stok sistem belum diperbarui.</p>
+            {ignoreStockPinError && <div style={{ color: '#b91c1c', background: '#fef2f2', padding: '8px 10px', borderRadius: '8px', fontSize: '12px' }}>{ignoreStockPinError}</div>}
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={ignoreStockPin}
+              onChange={(e) => setIgnoreStockPin(e.target.value.replace(/\D/g, ''))}
+              placeholder="PIN Owner"
+              autoFocus
+              style={{ width: '100%', marginTop: '12px', padding: '10px 12px', border: '1px solid #cbd5e1', borderRadius: '8px', boxSizing: 'border-box' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '16px' }}>
+              <button type="button" onClick={() => setIgnoreStockPinOpen(false)} disabled={verifyingIgnoreStockPin}>Batal</button>
+              <button type="button" className="bo-primary" onClick={() => void confirmIgnoreStock()} disabled={verifyingIgnoreStockPin}>{verifyingIgnoreStockPin ? 'Memeriksa...' : 'Aktifkan'}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Logout Confirmation Dialog */}
       {logoutConfirmOpen && (

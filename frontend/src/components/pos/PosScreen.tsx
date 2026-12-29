@@ -156,6 +156,21 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [splitCount, setSplitCount] = useState(2);
   const [tableWarningNonce, setTableWarningNonce] = useState(0);
   const [tableWarningIntent, setTableWarningIntent] = useState<'payment' | 'split'>('payment');
+  const [ignoreStockEnabled, setIgnoreStockEnabled] = useState(false);
+
+  useEffect(() => {
+    setIgnoreStockEnabled(localStorage.getItem('ruang_temu_ignore_stock_mode') === 'true');
+  }, []);
+
+  const toPosProduct = useCallback((product: Product) => {
+    if (!ignoreStockEnabled || product.is_force_sold_out) return product;
+    return {
+      ...product,
+      is_auto_sold_out: false,
+      is_base_auto_sold_out: false,
+      variants: product.variants?.map((variant) => ({ ...variant, is_auto_sold_out: false })),
+    };
+  }, [ignoreStockEnabled]);
 
   const triggerTableWarning = (intent: 'payment' | 'split' = 'payment') => {
     if (orderType !== 'DINE_IN') return;
@@ -633,6 +648,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         modifiers: item.customization?.selectedOptions || undefined,
         unitPriceAdjustment: item.customization?.unitPriceAdjustment || 0,
       })),
+      ignoreStock: ignoreStockEnabled,
       payments: paymentData.payments,
       paymentMethod: paymentData.paymentMethod,
       cashReceived: paymentData.cashReceived,
@@ -937,6 +953,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     <div className="new-pos">
       {/* Top Navbar */}
       <PosHeader
+        ignoreStockEnabled={ignoreStockEnabled}
+        onIgnoreStockChange={(enabled) => {
+          setIgnoreStockEnabled(enabled);
+          localStorage.setItem('ruang_temu_ignore_stock_mode', String(enabled));
+        }}
         onOpenHistory={() => setOrderHistoryOpen(true)}
         onOpenPrinter={() => setPrinterStatusOpen(true)}
         onOpenMatrix={() => setMenuMatrixOpen(true)}
@@ -1079,11 +1100,12 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
                 return (
                   <ProductCard
                     key={p.id}
-                    product={p}
+                    product={toPosProduct(p)}
                     quantityInCart={inCart}
                     onSelect={handleQuickAdd}
                     onQuickAdd={handleQuickAdd}
                     onToggleFavorite={handleToggleFavorite}
+                    ignoreStock={ignoreStockEnabled}
                   />
                 );
               })
@@ -1209,6 +1231,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         <ProductCustomizationModal
           key={customizingProduct.id}
           product={customizingProduct}
+          ignoreStock={ignoreStockEnabled}
           onClose={() => setCustomizingProductId(null)}
           onConfirm={handleCustomizationConfirm}
         />

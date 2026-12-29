@@ -10,14 +10,16 @@ interface ProductCustomizationModalProps {
   product: Product;
   onClose: () => void;
   onConfirm: (product: Product, quantity: number, customization: CartCustomization) => void;
+  ignoreStock?: boolean;
 }
 
 export function ProductCustomizationModal({
   product,
   onClose,
   onConfirm,
+  ignoreStock = false,
 }: ProductCustomizationModalProps) {
-  const options = getProductOptions(product);
+  const options = getProductOptions(product, ignoreStock);
   const defaultOption = options.find((option) => !option.soldOut) ?? options[0];
   const [quantity, setQuantity] = useState(1);
   const [selectedVariantId, setSelectedVariantId] = useState(defaultOption.id);

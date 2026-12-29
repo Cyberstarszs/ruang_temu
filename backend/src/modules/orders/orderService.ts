@@ -34,6 +34,7 @@ export interface DirectCheckoutInput {
   clientOfflineId?: string;
   suppressPrint?: boolean;
   suppressCashierPrint?: boolean;
+  ignoreStock?: boolean;
   shiftId: string;
   tableId?: string | null;
   tableNumberFallback?: string | null;
@@ -279,6 +280,7 @@ export class OrderService {
       let totalHpp = 0;
       const preparedItems: PreparedOrderItem[] = [];
       const stockDeductions: Array<{ ingredientId: string; quantity: number }> = [];
+      const stockOverrideDetails: Array<Record<string, unknown>> = [];
 
       for (const item of items) {
         const prodRes = await client.query(
@@ -982,11 +984,25 @@ export class OrderService {
         if (ingLockRes.rows.length > 0) {
           const ing = ingLockRes.rows[0];
           const availableStock = Number(ing.stock_actual || 0);
-          if (availableStock < totalQtyNeeded) {
+          if (availableStock < totalQtyNeeded && !input.ignoreStock) {
             throw {
               statusCode: 400,
               message: `Stok bahan "${ing.name}" tidak mencukupi (tersedia ${availableStock.toLocaleString('id-ID')} ${ing.usage_unit}, dibutuhkan ${totalQtyNeeded.toLocaleString('id-ID')} ${ing.usage_unit}).`,
             };
+          }
+
+          const deductedQuantity = input.ignoreStock
+            ? Math.min(availableStock, totalQtyNeeded)
+            : totalQtyNeeded;
+          if (input.ignoreStock && availableStock < totalQtyNeeded) {
+            stockOverrideDetails.push({
+              ingredientId,
+              ingredientName: ing.name,
+              usageUnit: ing.usage_unit,
+              availableStock,
+              requiredStock: totalQtyNeeded,
+              shortage: Number((totalQtyNeeded - availableStock).toFixed(3)),
+            });
           }
 
           const updateStockRes = await client.query(
@@ -994,14 +1010,14 @@ export class OrderService {
              SET stock_actual = stock_actual - $1, updated_at = NOW()
              WHERE id = $2 
              RETURNING stock_actual`,
-            [totalQtyNeeded, ingredientId]
+            [deductedQuantity, ingredientId]
           );
 
           const newBal = updateStockRes.rows[0].stock_actual;
           await client.query(
             `INSERT INTO stock_movements (ingredient_id, movement_type, quantity_change, resulting_balance, reference_id)
              VALUES ($1, 'SALE', $2, $3, $4)`,
-            [ingredientId, -totalQtyNeeded, newBal, order.order_number]
+            [ingredientId, -deductedQuantity, newBal, order.order_number]
           );
         }
       }
@@ -1103,6 +1119,23 @@ export class OrderService {
       }
 
       // 11b. Audit log for authorized manual discount outside promo code
+      if (input.ignoreStock && stockOverrideDetails.length > 0) {
+        await client.query(
+          `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+           VALUES ($1, 'STOCK_OVERRIDE_CHECKOUT', 'orders', $2, $3)`,
+          [
+            user?.id || null,
+            order.id,
+            JSON.stringify({
+              orderNumber: order.order_number,
+              stockOverride: true,
+              shortages: stockOverrideDetails,
+            }),
+          ]
+        );
+      }
+
+      // 11c. Audit log for authorized manual discount outside promo code
       if (manualDiscountAuthorizer && verifiedDiscountAmount > 0) {
         await client.query(
           `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)

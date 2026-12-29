@@ -7,6 +7,11 @@ export function playPrintFailureBeep(): void {
   lastPrintFailureBeepAt = now;
 
   try {
+    // Android/HP yang mendukung Vibration API akan bergetar bersamaan dengan alarm suara.
+    window.navigator.vibrate?.([180, 90, 180, 90, 300]);
+  } catch {}
+
+  try {
     const AudioContextConstructor = window.AudioContext || (window as any).webkitAudioContext;
     if (AudioContextConstructor) {
       const context: AudioContext = new AudioContextConstructor();
@@ -33,7 +38,4 @@ export function playPrintFailureBeep(): void {
     }
   } catch {}
 
-  try {
-    window.navigator.vibrate?.([100, 70, 100]);
-  } catch {}
 }

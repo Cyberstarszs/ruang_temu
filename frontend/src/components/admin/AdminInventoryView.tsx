@@ -65,6 +65,8 @@ export function AdminInventoryView() {
   // Stock Opname Modal State
   const [isOpnameModalOpen, setIsOpnameModalOpen] = useState(false);
   const [opnameSearch, setOpnameSearch] = useState('');
+  const [opnameStatusFilter, setOpnameStatusFilter] = useState<'ALL' | 'CRITICAL' | 'SAFE'>('ALL');
+  const [opnameStationFilter, setOpnameStationFilter] = useState<'ALL' | 'BAR' | 'KITCHEN' | 'SHARED'>('ALL');
   const [opnameCounts, setOpnameCounts] = useState<{ [id: string]: string }>({});
   const [opnameSnapshots, setOpnameSnapshots] = useState<{ [id: string]: number }>({});
   const [opnameNotes, setOpnameNotes] = useState<{ [id: string]: string }>({});
@@ -227,6 +229,8 @@ export function AdminInventoryView() {
     setOpnameSnapshots(initialSnapshots);
     setOpnameNotes(initialNotes);
     setOpnameSearch('');
+    setOpnameStatusFilter('ALL');
+    setOpnameStationFilter('ALL');
     setIsOpnameModalOpen(true);
   };
 
@@ -492,13 +496,67 @@ export function AdminInventoryView() {
     });
   }, [ingredients, searchQuery, filterStatus, filterUnit, filterStation, lifecycleFilter]);
 
+  const filteredOpnameIngredients = useMemo(() => {
+    const q = opnameSearch.toLowerCase().trim();
+    return ingredients.filter((ing) => {
+      if (ing.is_active === false) return false;
+      const actual = Number(ing.stock_actual);
+      const safe = Number(ing.safe_stock);
+      const isCritical = actual <= safe;
+      const matchesSearch = !q || ing.name.toLowerCase().includes(q) || ing.code.toLowerCase().includes(q);
+      const matchesStatus = opnameStatusFilter === 'ALL' || (opnameStatusFilter === 'CRITICAL' ? isCritical : !isCritical);
+      const matchesStation = opnameStationFilter === 'ALL' || (ing.station || 'UNASSIGNED') === opnameStationFilter;
+      return matchesSearch && matchesStatus && matchesStation;
+    });
+  }, [ingredients, opnameSearch, opnameStatusFilter, opnameStationFilter]);
+
   // Selected wastage item info
   const selectedWasteIng = useMemo(() => {
     return ingredients.find((i) => i.id === wasteIngredientId);
   }, [ingredients, wasteIngredientId]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', paddingBottom: '80px' }}>
+    <div className="inventory-view" style={{ display: 'flex', flexDirection: 'column', gap: '20px', paddingBottom: '80px' }}>
+      <style jsx>{`
+        .inventory-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; }
+        .inventory-filter-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+        .inventory-filter-controls, .inventory-action-buttons { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .inventory-status-tabs { display: inline-flex; max-width: 100%; overflow-x: auto; }
+        .inventory-search { flex: 1 1 180px; min-width: 150px; }
+        .inventory-table-scroll { overflow-x: auto; }
+        .inventory-table { min-width: 1040px; }
+        .inventory-opname-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+        .inventory-opname-search { width: 240px; max-width: 100%; }
+        @media (max-width: 720px) {
+          .inventory-view { gap: 12px !important; padding-bottom: 24px !important; }
+          .inventory-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+          .inventory-kpis > div { padding: 11px 12px !important; min-width: 0; }
+          .inventory-kpis > div > div { font-size: 18px !important; }
+          .inventory-filter-bar { padding: 10px !important; align-items: stretch; }
+          .inventory-filter-controls, .inventory-action-buttons { width: 100%; }
+          .inventory-filter-controls > div { flex: 1 1 140px; width: auto !important; min-width: 0; }
+          .inventory-status-tabs { width: 100%; }
+          .inventory-status-tabs button { flex: 0 0 auto; }
+          .inventory-search { flex-basis: 100%; }
+          .inventory-action-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+          .inventory-action-buttons button { justify-content: center; width: 100%; }
+          .inventory-action-buttons button:last-child { grid-column: 1 / -1; }
+          .inventory-table-scroll { overflow: visible; }
+          .inventory-table { min-width: 0 !important; display: block; white-space: normal !important; }
+          .inventory-table thead { display: none; }
+          .inventory-table tbody, .inventory-table tr, .inventory-table td { display: block; width: 100%; }
+          .inventory-table tr { padding: 12px; border: 1px solid #e7e8e3; border-radius: 10px; margin: 8px; background: #fff; height: auto !important; }
+          .inventory-table td { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 5px 0 !important; border: 0; white-space: normal; text-align: right; }
+          .inventory-table td::before { content: attr(data-label); color: #64746b; font-size: 10.5px; font-weight: 700; text-align: left; flex: 0 0 42%; }
+          .inventory-table td:first-child { padding-top: 0 !important; }
+          .inventory-table td:last-child { padding-bottom: 0 !important; }
+          .inventory-opname-toolbar { align-items: stretch; }
+          .inventory-opname-search { width: 100%; }
+          .inventory-opname-filters { display: grid !important; grid-template-columns: 1fr 1fr; width: 100%; }
+          .inventory-opname-filters > div { width: auto !important; }
+          .inventory-opname-table-scroll { overflow-x: auto; }
+        }
+      `}</style>
       {/* Toast Alert Banner */}
       {toastMessage && (
         <div
@@ -539,6 +597,7 @@ export function AdminInventoryView() {
 
       {/* 4 KPI Ringkasan Metrik Riil */}
       <div
+        className="inventory-kpis"
         style={{
           display: 'grid',
           gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
@@ -644,6 +703,7 @@ export function AdminInventoryView() {
 
       {/* Filter & Action Bar */}
       <div
+        className="inventory-filter-bar"
         style={{
           display: 'flex',
           flexWrap: 'wrap',
@@ -657,8 +717,9 @@ export function AdminInventoryView() {
         }}
       >
         {/* Left Side: Filter Status & Search */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+        <div className="inventory-filter-controls" style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
           <div
+            className="inventory-status-tabs"
             style={{
               display: 'inline-flex',
               background: '#f4f5f1',
@@ -702,6 +763,7 @@ export function AdminInventoryView() {
           </div>
 
           <div
+            className="inventory-status-tabs"
             style={{
               display: 'inline-flex',
               background: '#f4f5f1',
@@ -804,6 +866,7 @@ export function AdminInventoryView() {
           </div>
 
           <div
+            className="inventory-search"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -845,7 +908,7 @@ export function AdminInventoryView() {
         </div>
 
         {/* Right Side: Action Buttons */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="inventory-action-buttons" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <button
             onClick={openOpnameModal}
             style={{
@@ -909,8 +972,9 @@ export function AdminInventoryView() {
           overflow: 'hidden',
         }}
       >
-        <div style={{ overflowX: 'auto' }}>
+        <div className="inventory-table-scroll" style={{ overflowX: 'auto' }}>
           <table
+            className="inventory-table"
             style={{
               width: '100%',
               borderCollapse: 'collapse',
@@ -963,7 +1027,7 @@ export function AdminInventoryView() {
                         height: '42px',
                       }}
                     >
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
+                      <td data-label="Kode" style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                         <span
                           style={{
                             fontFamily: 'monospace',
@@ -979,24 +1043,24 @@ export function AdminInventoryView() {
                         </span>
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 700, color: '#1c2826' }}>
+                      <td data-label="Nama bahan" style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 700, color: '#1c2826' }}>
                         {ing.name}
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
+                      <td data-label="Bagian" style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                         <span style={{ display: 'inline-block', padding: '3px 8px', borderRadius: '999px', background: ing.station === 'KITCHEN' ? '#fff3df' : ing.station === 'SHARED' ? '#edf2ff' : ing.station === 'BAR' ? '#eaf5ed' : '#f1f2ef', color: ing.station === 'KITCHEN' ? '#9a5b00' : ing.station === 'SHARED' ? '#3e5792' : ing.station === 'BAR' ? '#27633b' : '#68736b', fontSize: '10.5px', fontWeight: 700 }}>
                           {ing.station === 'KITCHEN' ? 'Dapur' : ing.station === 'SHARED' ? 'Bersama' : ing.station === 'BAR' ? 'Bar' : 'Belum diatur'}
                         </span>
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle', color: '#4b5563' }}>
+                      <td data-label="Satuan & konversi" style={{ padding: '8px 12px', verticalAlign: 'middle', color: '#4b5563' }}>
                         <span>{ing.usage_unit}</span>
                         <span style={{ fontSize: '10.5px', color: '#8b968f', marginLeft: '6px' }}>
                           (1 {ing.purchase_unit} = {Number(ing.conversion_rate).toLocaleString('id-ID')} {ing.usage_unit})
                         </span>
                       </td>
 
-                      <td
+                      <td data-label="Stok aktual"
                         style={{
                           padding: '8px 12px',
                           verticalAlign: 'middle',
@@ -1007,19 +1071,19 @@ export function AdminInventoryView() {
                         {actual.toLocaleString('id-ID')} {ing.usage_unit}
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle', color: '#6b7280' }}>
+                      <td data-label="Batas aman" style={{ padding: '8px 12px', verticalAlign: 'middle', color: '#6b7280' }}>
                         {safe.toLocaleString('id-ID')} {ing.usage_unit}
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 600, color: '#1c2826' }}>
+                      <td data-label="HPP / satuan" style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 600, color: '#1c2826' }}>
                         Rp {cost.toLocaleString('id-ID')} / {ing.usage_unit}
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 700, color: '#1c2826' }}>
+                      <td data-label="Total nilai" style={{ padding: '8px 12px', verticalAlign: 'middle', fontWeight: 700, color: '#1c2826' }}>
                         Rp {Math.round(totalAssetVal).toLocaleString('id-ID')}
                       </td>
 
-                      <td style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
+                      <td data-label="Status" style={{ padding: '8px 12px', verticalAlign: 'middle' }}>
                         {ing.is_active === false ? (
                           <span
                             style={{
@@ -1075,7 +1139,7 @@ export function AdminInventoryView() {
                         )}
                       </td>
 
-                      <td style={{ padding: '8px 14px', verticalAlign: 'middle', textAlign: 'right' }}>
+                      <td data-label="Aksi" style={{ padding: '8px 14px', verticalAlign: 'middle', textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                           <button
                             type="button"
@@ -1287,6 +1351,7 @@ export function AdminInventoryView() {
           >
             {/* Header */}
             <div
+              className="inventory-opname-toolbar"
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -1731,10 +1796,37 @@ export function AdminInventoryView() {
                   style={{ border: 'none', background: 'transparent', outline: 'none', fontSize: '11.5px', width: '100%' }}
                 />
               </div>
-              <span style={{ fontSize: '11.5px', color: '#64746b' }}>{ingredients.length} Bahan Baku</span>
+              <div className="inventory-opname-filters" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ width: '140px' }}>
+                  <Select value={opnameStationFilter} onValueChange={(value) => setOpnameStationFilter(value as typeof opnameStationFilter)}>
+                    <SelectTrigger style={{ height: '30px', background: '#ffffff', fontSize: '11.5px' }}>
+                      <SelectValue placeholder="Bagian" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">Semua Bagian</SelectItem>
+                      <SelectItem value="BAR">Bar</SelectItem>
+                      <SelectItem value="KITCHEN">Dapur</SelectItem>
+                      <SelectItem value="SHARED">Bersama</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div style={{ width: '145px' }}>
+                  <Select value={opnameStatusFilter} onValueChange={(value) => setOpnameStatusFilter(value as typeof opnameStatusFilter)}>
+                    <SelectTrigger style={{ height: '30px', background: '#ffffff', fontSize: '11.5px' }}>
+                      <SelectValue placeholder="Status stok" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ALL">Semua Status</SelectItem>
+                      <SelectItem value="CRITICAL">Perlu diisi</SelectItem>
+                      <SelectItem value="SAFE">Stok aman</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <span style={{ fontSize: '11.5px', color: '#64746b', whiteSpace: 'nowrap' }}>{filteredOpnameIngredients.length} bahan</span>
+              </div>
             </div>
 
-            <div style={{ padding: '16px 20px', overflowX: 'auto' }}>
+            <div className="inventory-opname-table-scroll" style={{ padding: '16px 20px', overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', whiteSpace: 'nowrap' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid #e7e8e3', color: '#64746b' }}>
@@ -1746,13 +1838,7 @@ export function AdminInventoryView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {ingredients
-                    .filter((ing) => {
-                      if (!opnameSearch.trim()) return true;
-                      const q = opnameSearch.toLowerCase();
-                      return ing.name.toLowerCase().includes(q) || ing.code.toLowerCase().includes(q);
-                    })
-                    .map((ing) => {
+                  {filteredOpnameIngredients.map((ing) => {
                       const sysVal = Number(ing.stock_actual);
                       const countVal = parseCleanNumber(opnameCounts[ing.id] ?? sysVal);
                       const diff = countVal - sysVal;

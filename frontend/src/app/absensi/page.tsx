@@ -7,6 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { AttendanceConfig, AttendanceRecord } from '@/types';
 import { FaceScanner, FaceScannerHandle, FaceDetectionStatus } from '@/components/common/FaceScanner';
+import { ShadcnSelect } from '@/components/ui/select';
 import { MapPin, RefreshCw, LogOut, CheckCircle2, Clock, AlertCircle, Camera, Wifi } from 'lucide-react';
 
 function haversineMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -82,6 +83,7 @@ export default function AbsensiPage() {
   } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
+  const [selectedShiftNumber, setSelectedShiftNumber] = useState<1 | 2 | 3>(1);
 
   // Face Scanner live status
   const [faceStatus, setFaceStatus] = useState<FaceDetectionStatus>({
@@ -306,6 +308,7 @@ export default function AbsensiPage() {
         photoBase64: captured.photoBase64,
         faceDescriptor: captured.descriptor,
         notes: notes.trim() || undefined,
+        shiftNumber: selectedShiftNumber,
       };
 
       const res =
@@ -788,6 +791,26 @@ export default function AbsensiPage() {
                   )
                 )}
               </div>
+
+              {/* Note Input */}
+              {canClockIn && (
+                <div>
+                  <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '5px' }}>Pilih Shift</label>
+                  <ShadcnSelect
+                    value={String(selectedShiftNumber)}
+                    onChange={(value) => setSelectedShiftNumber(Number(value) as 1 | 2 | 3)}
+                    options={(config?.shifts || [
+                      { number: 1, clockIn: '08:00', clockOut: '16:00' },
+                      { number: 2, clockIn: '17:00', clockOut: '00:00' },
+                      { number: 3, clockIn: '19:00', clockOut: '02:00' },
+                    ]).map((shift) => ({
+                      value: String(shift.number),
+                      label: `Shift ${shift.number} · ${shift.clockIn}–${shift.clockOut}`,
+                    }))}
+                    style={{ height: '40px', background: '#ffffff', fontSize: '12.5px' }}
+                  />
+                </div>
+              )}
 
               {/* Note Input */}
               <div>

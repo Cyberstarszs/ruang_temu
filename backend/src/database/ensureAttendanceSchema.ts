@@ -34,6 +34,15 @@ export async function ensureAttendanceSchema(): Promise<void> {
       ADD COLUMN IF NOT EXISTS attendance_allowed_ips TEXT NOT NULL DEFAULT '192.168.0.,192.168.1.,127.0.0.1,::1',
       ADD COLUMN IF NOT EXISTS attendance_min_face_match_pct INT NOT NULL DEFAULT 78,
       ADD COLUMN IF NOT EXISTS attendance_max_gps_accuracy_meters INT NOT NULL DEFAULT 100;
+      ALTER TABLE store_settings
+      ADD COLUMN IF NOT EXISTS attendance_shift1_clock_in_time VARCHAR(5) NOT NULL DEFAULT '08:00',
+      ADD COLUMN IF NOT EXISTS attendance_shift1_clock_out_time VARCHAR(5) NOT NULL DEFAULT '16:00',
+      ADD COLUMN IF NOT EXISTS attendance_shift2_clock_in_time VARCHAR(5) NOT NULL DEFAULT '17:00',
+      ADD COLUMN IF NOT EXISTS attendance_shift2_clock_out_time VARCHAR(5) NOT NULL DEFAULT '00:00',
+      ADD COLUMN IF NOT EXISTS attendance_shift3_clock_in_time VARCHAR(5) NOT NULL DEFAULT '19:00',
+      ADD COLUMN IF NOT EXISTS attendance_shift3_clock_out_time VARCHAR(5) NOT NULL DEFAULT '02:00',
+      ADD COLUMN IF NOT EXISTS attendance_shift_window_before_minutes INT NOT NULL DEFAULT 60,
+      ADD COLUMN IF NOT EXISTS attendance_shift_window_after_minutes INT NOT NULL DEFAULT 60;
     `);
 
     // The VPS cannot see a phone's private 192.168.x.x address through the public
@@ -69,6 +78,10 @@ export async function ensureAttendanceSchema(): Promise<void> {
       ADD COLUMN IF NOT EXISTS clock_out_gps_accuracy NUMERIC(8, 2) NULL,
       ADD COLUMN IF NOT EXISTS is_gps_suspicious BOOLEAN NOT NULL DEFAULT FALSE,
       ADD COLUMN IF NOT EXISTS gps_anomaly_notes TEXT NULL;
+      ALTER TABLE employee_attendances
+      ADD COLUMN IF NOT EXISTS shift_number SMALLINT NULL,
+      ADD COLUMN IF NOT EXISTS scheduled_clock_in_time VARCHAR(5) NULL,
+      ADD COLUMN IF NOT EXISTS scheduled_clock_out_time VARCHAR(5) NULL;
     `);
 
     await client.query('COMMIT');

@@ -175,6 +175,7 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
               'unit', i.usage_unit,
               'unit_cost', i.unit_cost,
               'stock_actual', i.stock_actual,
+              'safe_stock', i.safe_stock,
               'item_hpp', (pr.quantity * i.unit_cost),
               'is_packaging_only', pr.is_packaging_only
             ) ORDER BY pr.is_packaging_only ASC, i.name ASC)
@@ -224,6 +225,7 @@ export async function getProducts(req: Request, res: Response, next: NextFunctio
                     'unit', i.usage_unit,
                     'unit_cost', i.unit_cost,
                     'stock_actual', i.stock_actual,
+                    'safe_stock', i.safe_stock,
                     'item_hpp', (pr.quantity * i.unit_cost),
                     'is_packaging_only', pr.is_packaging_only
                   ) ORDER BY pr.is_packaging_only ASC, i.name ASC)

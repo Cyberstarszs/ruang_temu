@@ -102,6 +102,14 @@ export function AdminSettingsView() {
   const [attendanceClockInTime, setAttendanceClockInTime] = useState('09:00');
   const [attendanceClockOutTime, setAttendanceClockOutTime] = useState('17:00');
   const [attendanceLateTolerance, setAttendanceLateTolerance] = useState('15');
+  const [attendanceShift1In, setAttendanceShift1In] = useState('08:00');
+  const [attendanceShift1Out, setAttendanceShift1Out] = useState('16:00');
+  const [attendanceShift2In, setAttendanceShift2In] = useState('17:00');
+  const [attendanceShift2Out, setAttendanceShift2Out] = useState('00:00');
+  const [attendanceShift3In, setAttendanceShift3In] = useState('19:00');
+  const [attendanceShift3Out, setAttendanceShift3Out] = useState('02:00');
+  const [attendanceShiftWindowBefore, setAttendanceShiftWindowBefore] = useState('60');
+  const [attendanceShiftWindowAfter, setAttendanceShiftWindowAfter] = useState('60');
   const [attendanceRequireCafeWifi, setAttendanceRequireCafeWifi] = useState(false);
   const [attendanceAllowedIps, setAttendanceAllowedIps] = useState('192.168.0.,192.168.1.,127.0.0.1,::1');
   const [attendanceMinFaceMatchPct, setAttendanceMinFaceMatchPct] = useState('78');
@@ -201,6 +209,14 @@ export function AdminSettingsView() {
         );
         setAttendanceClockInTime(d.attendance_clock_in_time || '09:00');
         setAttendanceClockOutTime(d.attendance_clock_out_time || '17:00');
+        setAttendanceShift1In(d.attendance_shift1_clock_in_time || '08:00');
+        setAttendanceShift1Out(d.attendance_shift1_clock_out_time || '16:00');
+        setAttendanceShift2In(d.attendance_shift2_clock_in_time || '17:00');
+        setAttendanceShift2Out(d.attendance_shift2_clock_out_time || '00:00');
+        setAttendanceShift3In(d.attendance_shift3_clock_in_time || '19:00');
+        setAttendanceShift3Out(d.attendance_shift3_clock_out_time || '02:00');
+        setAttendanceShiftWindowBefore(String(d.attendance_shift_window_before_minutes ?? 60));
+        setAttendanceShiftWindowAfter(String(d.attendance_shift_window_after_minutes ?? 60));
         setAttendanceLateTolerance(
           d.attendance_late_tolerance_minutes !== null && d.attendance_late_tolerance_minutes !== undefined
             ? String(d.attendance_late_tolerance_minutes)
@@ -336,6 +352,14 @@ export function AdminSettingsView() {
         attendance_clock_in_time: attendanceClockInTime || '09:00',
         attendance_clock_out_time: attendanceClockOutTime || '17:00',
         attendance_late_tolerance_minutes: Math.max(0, Number(attendanceLateTolerance) || 0),
+        attendance_shift1_clock_in_time: attendanceShift1In,
+        attendance_shift1_clock_out_time: attendanceShift1Out,
+        attendance_shift2_clock_in_time: attendanceShift2In,
+        attendance_shift2_clock_out_time: attendanceShift2Out,
+        attendance_shift3_clock_in_time: attendanceShift3In,
+        attendance_shift3_clock_out_time: attendanceShift3Out,
+        attendance_shift_window_before_minutes: Math.max(0, Number(attendanceShiftWindowBefore) || 60),
+        attendance_shift_window_after_minutes: Math.max(0, Number(attendanceShiftWindowAfter) || 60),
         attendance_require_cafe_wifi: attendanceRequireCafeWifi,
         attendance_allowed_ips: attendanceAllowedIps.trim() || '192.168.0.,192.168.1.,127.0.0.1,::1',
         attendance_min_face_match_pct: Math.min(95, Math.max(60, Number(attendanceMinFaceMatchPct) || 78)),
@@ -1726,6 +1750,32 @@ export function AdminSettingsView() {
                       />
                     </div>
                   </div>
+                </div>
+
+                <div style={{ background: '#fbfbf9', padding: '12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <strong style={{ fontSize: '12px', color: '#1c2826' }}>Jadwal Absensi 3 Shift</strong>
+                  {[
+                    ['Shift 1', attendanceShift1In, setAttendanceShift1In, attendanceShift1Out, setAttendanceShift1Out],
+                    ['Shift 2', attendanceShift2In, setAttendanceShift2In, attendanceShift2Out, setAttendanceShift2Out],
+                    ['Shift 3', attendanceShift3In, setAttendanceShift3In, attendanceShift3Out, setAttendanceShift3Out],
+                  ].map(([label, inTime, setIn, outTime, setOut]: any) => (
+                    <div key={label} style={{ display: 'grid', gridTemplateColumns: '90px 1fr 1fr', gap: '8px', alignItems: 'center' }}>
+                      <strong style={{ fontSize: '11px', color: '#4b5563' }}>{label}</strong>
+                      <input type="time" value={inTime} onChange={(e) => setIn(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #d1d5db', fontSize: '12px' }} />
+                      <input type="time" value={outTime} onChange={(e) => setOut(e.target.value)} style={{ width: '100%', padding: '7px 9px', borderRadius: '7px', border: '1px solid #d1d5db', fontSize: '12px' }} />
+                    </div>
+                  ))}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '11px', color: '#4b5563', fontWeight: 600 }}>
+                      Sebelum jadwal (menit)
+                      <NumberInput min={0} value={attendanceShiftWindowBefore} onValueChange={setAttendanceShiftWindowBefore} placeholder="60" />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '11px', color: '#4b5563', fontWeight: 600 }}>
+                      Sesudah jadwal (menit)
+                      <NumberInput min={0} value={attendanceShiftWindowAfter} onValueChange={setAttendanceShiftWindowAfter} placeholder="60" />
+                    </label>
+                  </div>
+                  <small style={{ color: '#64746b', fontSize: '11px' }}>Jendela absen sebelum dan sesudah jadwal (menit). Shift 2/3 dapat melewati tengah malam.</small>
                 </div>
 
                 {/* Keamanan Anti-Fake GPS: Validasi WiFi Kafe */}

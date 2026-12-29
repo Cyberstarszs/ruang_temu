@@ -154,6 +154,10 @@ async function getAttendanceConfig() {
   const res = await pool.query(`
     SELECT store_name, attendance_lat, attendance_lng, attendance_radius_meters,
            attendance_clock_in_time, attendance_clock_out_time, attendance_late_tolerance_minutes,
+           attendance_shift1_clock_in_time, attendance_shift1_clock_out_time,
+           attendance_shift2_clock_in_time, attendance_shift2_clock_out_time,
+           attendance_shift3_clock_in_time, attendance_shift3_clock_out_time,
+           attendance_shift_window_before_minutes, attendance_shift_window_after_minutes,
            attendance_require_cafe_wifi, attendance_allowed_ips,
            attendance_min_face_match_pct, attendance_max_gps_accuracy_meters
     FROM store_settings
@@ -184,7 +188,30 @@ async function getAttendanceConfig() {
       s.attendance_max_gps_accuracy_meters !== null && s.attendance_max_gps_accuracy_meters !== undefined
         ? Math.min(1000, Math.max(10, Number(s.attendance_max_gps_accuracy_meters)))
         : DEFAULT_MAX_GPS_ACCURACY_METERS,
+    shifts: [1, 2, 3].map((n) => ({
+      number: n,
+      clockIn: s[`attendance_shift${n}_clock_in_time`] || (n === 1 ? '08:00' : n === 2 ? '17:00' : '19:00'),
+      clockOut: s[`attendance_shift${n}_clock_out_time`] || (n === 1 ? '16:00' : n === 2 ? '00:00' : '02:00'),
+    })),
+    shiftWindowBeforeMinutes:
+      s.attendance_shift_window_before_minutes !== null && s.attendance_shift_window_before_minutes !== undefined
+        ? Math.max(0, Math.min(720, Number(s.attendance_shift_window_before_minutes)))
+        : 60,
+    shiftWindowAfterMinutes:
+      s.attendance_shift_window_after_minutes !== null && s.attendance_shift_window_after_minutes !== undefined
+        ? Math.max(0, Math.min(720, Number(s.attendance_shift_window_after_minutes)))
+        : 60,
   };
+}
+
+function getShiftSchedule(config: Awaited<ReturnType<typeof getAttendanceConfig>>, shiftNumber: unknown) {
+  const n = Number(shiftNumber);
+  return config.shifts.find((shift) => shift.number === n) || null;
+}
+
+function inAttendanceWindow(nowMinutes: number, targetMinutes: number, before: number, after: number): boolean {
+  const delta = ((nowMinutes - targetMinutes + 720) % 1440) - 720;
+  return delta >= -before && delta <= after;
 }
 
 async function verifyUserFaceAndGps(
@@ -346,7 +373,7 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
       return;
     }
 
-    const { notes, photoBase64 } = req.body || {};
+    const { notes, photoBase64, shiftNumber } = req.body || {};
     const { workDate, hour, minute } = getJakartaNowParts();
 
     const existing = await pool.query(
@@ -369,6 +396,16 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
     }
 
     const config = await getAttendanceConfig();
+    const selectedShift = getShiftSchedule(config, shiftNumber);
+    if (!selectedShift) {
+      res.status(400).json({ success: false, message: 'Pilih Shift 1, Shift 2, atau Shift 3 sebelum absen masuk.' });
+      return;
+    }
+    const scheduleInMinutes = parseTimeToMinutes(selectedShift.clockIn, 8 * 60);
+    if (!inAttendanceWindow(hour * 60 + minute, scheduleInMinutes, config.shiftWindowBeforeMinutes, config.shiftWindowAfterMinutes)) {
+      res.status(400).json({ success: false, message: `Absen masuk Shift ${selectedShift.number} hanya dapat dilakukan ${config.shiftWindowBeforeMinutes} menit sebelum sampai ${config.shiftWindowAfterMinutes} menit sesudah jam ${selectedShift.clockIn}.` });
+      return;
+    }
     const verified = await verifyUserFaceAndGps(userId, req, config);
     const photoUrl = await saveAttendancePhoto(photoBase64, `in_${userId}`);
     if (!photoUrl) {
@@ -376,7 +413,6 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
       return;
     }
 
-    const scheduleInMinutes = parseTimeToMinutes(config.clockInTime, 9 * 60);
     const nowMinutes = hour * 60 + minute;
     const deadlineMinutes = scheduleInMinutes + config.lateToleranceMinutes;
 
@@ -386,12 +422,12 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
 
     const result = await pool.query(
       `INSERT INTO employee_attendances (
-        user_id, work_date, clock_in, status, late_minutes, notes,
+        user_id, work_date, clock_in, status, late_minutes, notes, shift_number, scheduled_clock_in_time, scheduled_clock_out_time,
         clock_in_photo, clock_in_lat, clock_in_lng,
         clock_in_distance_meters, clock_in_within_radius, face_match_score,
         clock_in_ip, clock_in_gps_accuracy, is_gps_suspicious, gps_anomaly_notes
       )
-      VALUES ($1, $2::date, CURRENT_TIMESTAMP, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      VALUES ($1, $2::date, CURRENT_TIMESTAMP, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
       RETURNING *`,
       [
         userId,
@@ -399,6 +435,9 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
         status,
         lateMinutes,
         notes?.trim() || null,
+        selectedShift.number,
+        selectedShift.clockIn,
+        selectedShift.clockOut,
         photoUrl,
         verified.lat,
         verified.lng,
@@ -475,6 +514,20 @@ export async function clockOut(req: Request, res: Response, next: NextFunction):
     }
 
     const config = await getAttendanceConfig();
+    const selectedShift = getShiftSchedule(config, existing.rows[0].shift_number);
+    if (!selectedShift) {
+      res.status(400).json({ success: false, message: 'Jadwal shift pada absensi masuk tidak ditemukan.' });
+      return;
+    }
+    const { hour, minute } = getJakartaNowParts();
+    const endMinutes = parseTimeToMinutes(selectedShift.clockOut, 17 * 60);
+    const startMinutes = parseTimeToMinutes(selectedShift.clockIn, 8 * 60);
+    const relativeNow = hour * 60 + minute < startMinutes ? hour * 60 + minute + 1440 : hour * 60 + minute;
+    const relativeEnd = endMinutes <= startMinutes ? endMinutes + 1440 : endMinutes;
+    if (relativeNow < relativeEnd - config.shiftWindowBeforeMinutes || relativeNow > relativeEnd + config.shiftWindowAfterMinutes) {
+      res.status(400).json({ success: false, message: `Absen pulang Shift ${selectedShift.number} hanya dapat dilakukan sekitar jam ${selectedShift.clockOut} (±${Math.max(config.shiftWindowBeforeMinutes, config.shiftWindowAfterMinutes)} menit).` });
+      return;
+    }
     const verified = await verifyUserFaceAndGps(userId, req, config);
     const photoUrl = await saveAttendancePhoto(photoBase64, `out_${userId}`);
     if (!photoUrl) {
@@ -595,6 +648,9 @@ export async function getTodayStatus(req: Request, res: Response, next: NextFunc
           clockInTime: config.clockInTime,
           clockOutTime: config.clockOutTime,
           lateToleranceMinutes: config.lateToleranceMinutes,
+          shifts: config.shifts,
+          shiftWindowBeforeMinutes: config.shiftWindowBeforeMinutes,
+          shiftWindowAfterMinutes: config.shiftWindowAfterMinutes,
           requireCafeWifi: config.requireCafeWifi,
           minFaceMatchPct: config.minFaceMatchPct,
           maxGpsAccuracyMeters: config.maxGpsAccuracyMeters,
@@ -618,7 +674,7 @@ export async function getTodayStatus(req: Request, res: Response, next: NextFunc
 // 4. GET ATTENDANCE REPORT (Owner / Manager with Employee, Date Range, Status, Role Filters)
 export async function getAttendanceList(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { startDate, endDate, userId, status, role } = req.query;
+    const { startDate, endDate, userId, status, role, shiftNumber } = req.query;
     const { workDate } = getJakartaNowParts();
 
     const conditions: string[] = [];
@@ -646,6 +702,10 @@ export async function getAttendanceList(req: Request, res: Response, next: NextF
     if (status && status !== 'ALL') {
       conditions.push(`ea.status = $${params.length + 1}`);
       params.push(String(status));
+    }
+    if (shiftNumber && shiftNumber !== 'ALL' && ['1', '2', '3'].includes(String(shiftNumber))) {
+      conditions.push(`ea.shift_number = $${params.length + 1}`);
+      params.push(Number(shiftNumber));
     }
 
     if (role && role !== 'ALL') {

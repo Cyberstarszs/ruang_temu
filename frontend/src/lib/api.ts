@@ -695,6 +695,7 @@ export const api = {
       photoBase64: string;
       faceDescriptor: number[];
       notes?: string;
+      shiftNumber: 1 | 2 | 3;
     }) =>
       request<{ success: boolean; data: any; message: string }>('/attendance/clock-in', {
         method: 'POST',
@@ -716,13 +717,14 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    getList: (params?: { startDate?: string; endDate?: string; userId?: string; status?: string; role?: string }) => {
+    getList: (params?: { startDate?: string; endDate?: string; userId?: string; status?: string; role?: string; shiftNumber?: string }) => {
       const q = new URLSearchParams();
       if (params?.startDate) q.append('startDate', params.startDate);
       if (params?.endDate) q.append('endDate', params.endDate);
       if (params?.userId && params.userId !== 'ALL') q.append('userId', params.userId);
       if (params?.status && params.status !== 'ALL') q.append('status', params.status);
       if (params?.role && params.role !== 'ALL') q.append('role', params.role);
+      if (params?.shiftNumber && params.shiftNumber !== 'ALL') q.append('shiftNumber', params.shiftNumber);
       const qs = q.toString();
       return request<{
         success: boolean;

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { getProductOptions, getSoldOutReason } from '@/lib/productOptions';
+import { getProductOptions, getSoldOutReason, hasLowStockIngredient } from '@/lib/productOptions';
 import { Product } from '@/types';
 import { rupiah } from '@/lib/utils';
 import { Plus, Check, Coffee, UtensilsCrossed, Star } from 'lucide-react';
@@ -12,6 +12,7 @@ interface ProductCardProps {
   onSelect: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
   onToggleFavorite?: (product: Product) => void;
+  ignoreStock?: boolean;
 }
 
 // Fallback high-res cafe images for products without image_url to match reference catalog look
@@ -57,6 +58,7 @@ export function ProductCard({
   onSelect,
   onQuickAdd,
   onToggleFavorite,
+  ignoreStock = false,
 }: ProductCardProps) {
   const resolvedImage = getProductImage(product);
   const [imageError, setImageError] = useState(!resolvedImage);
@@ -64,10 +66,11 @@ export function ProductCard({
   React.useEffect(() => {
     setImageError(!resolvedImage);
   }, [resolvedImage]);
-  const options = getProductOptions(product);
+  const options = getProductOptions(product, ignoreStock);
   const availableOptions = options.filter((option) => !option.soldOut);
   const isSoldOut = availableOptions.length === 0;
   const soldOutReason = isSoldOut ? getSoldOutReason(product) : '';
+  const hasLowStock = !isSoldOut && hasLowStockIngredient(product);
   const displayPrice = Math.min(...(isSoldOut ? options : availableOptions).map((option) => option.price));
   const isFavorite = Boolean(product.is_favorite);
 
@@ -92,8 +95,8 @@ export function ProductCard({
       }}
       className="group relative flex flex-col overflow-hidden transition-all duration-200 select-none"
       style={{
-        backgroundColor: quantityInCart > 0 ? '#f6f8f5' : '#ffffff',
-        border: quantityInCart > 0 ? '2px solid #57695b' : '1px solid #eeeee8',
+        backgroundColor: quantityInCart > 0 ? '#f6f8f5' : hasLowStock ? '#fffbeb' : '#ffffff',
+        border: quantityInCart > 0 ? '2px solid #57695b' : hasLowStock ? '1.5px solid #fbbf24' : '1px solid #eeeee8',
         borderRadius: '16px',
         cursor: isSoldOut ? 'not-allowed' : 'pointer',
         opacity: isSoldOut ? 0.6 : 1,
@@ -215,6 +218,26 @@ export function ProductCard({
             }}
           >
             Habis · lihat alasan
+          </span>
+        )}
+        {hasLowStock && (
+          <span
+            style={{
+              position: 'absolute',
+              top: '10px',
+              right: '10px',
+              backgroundColor: '#fef3c7',
+              color: '#92400e',
+              padding: '2.5px 8px',
+              borderRadius: '9999px',
+              fontSize: '10px',
+              fontWeight: 700,
+              boxShadow: '0 2px 6px rgba(245, 158, 11, 0.2)',
+              zIndex: 3,
+            }}
+            title="Ada bahan resep yang stoknya sudah menyentuh atau di bawah batas aman."
+          >
+            Stok Menipis
           </span>
         )}
 

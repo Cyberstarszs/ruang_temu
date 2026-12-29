@@ -12,6 +12,7 @@ export const directCheckoutSchema = z.object({
   clientOfflineId: z.string().max(100).optional(),
   suppressPrint: z.boolean().optional(),
   suppressCashierPrint: z.boolean().optional(),
+  ignoreStock: z.boolean().optional(),
   shiftId: z.string().uuid({ message: 'Shift ID wajib berupa UUID yang valid' }).optional(),
   tableId: z.string().uuid().nullable().optional(),
   tableNumberFallback: z.string().nullable().optional(),

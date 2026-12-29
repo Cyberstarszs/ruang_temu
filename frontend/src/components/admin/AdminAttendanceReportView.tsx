@@ -66,6 +66,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
   const [endDate, setEndDate] = useState<string>(todayYmd);
   const [selectedUserId, setSelectedUserId] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PRESENT' | 'LATE'>('ALL');
+  const [shiftFilter, setShiftFilter] = useState('ALL');
 
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [summary, setSummary] = useState({
@@ -86,6 +87,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
         endDate,
         userId: selectedUserId,
         status: statusFilter,
+        shiftNumber: shiftFilter,
       });
       if (res.success && Array.isArray(res.data)) {
         setRecords(res.data);
@@ -98,7 +100,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
     } finally {
       setIsLoading(false);
     }
-  }, [startDate, endDate, selectedUserId, statusFilter]);
+  }, [startDate, endDate, selectedUserId, statusFilter, shiftFilter]);
 
   useEffect(() => {
     loadReport();
@@ -124,6 +126,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
       'Nama Karyawan',
       'Username',
       'Peran',
+      'Shift',
       'Jam Masuk (WIB)',
       'Status Kehadiran',
       'Terlambat (Menit)',
@@ -139,6 +142,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
       r.employee_name || '-',
       r.employee_username || '-',
       formatRoleLabel(r.employee_role),
+      r.shift_number ? `Shift ${r.shift_number}` : '-',
       formatClockTime(r.clock_in),
       r.status === 'LATE' ? 'Terlambat' : 'Tepat Waktu',
       r.late_minutes || 0,
@@ -185,6 +189,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
           <td>${String(r.work_date).slice(0, 10)}</td>
           <td><strong>${r.employee_name || '-'}</strong></td>
           <td>${formatRoleLabel(r.employee_role)}</td>
+          <td>${r.shift_number ? `Shift ${r.shift_number}` : '-'}</td>
           <td>${formatClockTime(r.clock_in)}</td>
           <td>${r.clock_out ? formatClockTime(r.clock_out) : '-'}</td>
           <td>${r.total_hours !== null && r.total_hours !== undefined ? `${r.total_hours} jam` : '-'}</td>
@@ -218,6 +223,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
                 <th>Tanggal</th>
                 <th>Nama Karyawan</th>
                 <th>Peran</th>
+                <th>Shift</th>
                 <th>Masuk</th>
                 <th>Pulang</th>
                 <th>Durasi</th>
@@ -226,7 +232,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
               </tr>
             </thead>
             <tbody>
-              ${rowsHtml || '<tr><td colspan="9" style="text-align:center;">Tidak ada data.</td></tr>'}
+              ${rowsHtml || '<tr><td colspan="10" style="text-align:center;">Tidak ada data.</td></tr>'}
             </tbody>
           </table>
           <script>window.onload = function() { window.print(); };</script>
@@ -395,12 +401,28 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
             </Select>
           </div>
 
-          {(selectedUserId !== 'ALL' || statusFilter !== 'ALL') && (
+          {/* Filter Shift */}
+          <div style={{ width: '125px' }}>
+            <Select value={shiftFilter} onValueChange={setShiftFilter}>
+              <SelectTrigger style={{ height: '34px', background: '#ffffff', fontSize: '12px' }}>
+                <SelectValue placeholder="Shift" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">Semua Shift</SelectItem>
+                <SelectItem value="1">Shift 1</SelectItem>
+                <SelectItem value="2">Shift 2</SelectItem>
+                <SelectItem value="3">Shift 3</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          {(selectedUserId !== 'ALL' || statusFilter !== 'ALL' || shiftFilter !== 'ALL') && (
             <button
               type="button"
               onClick={() => {
                 setSelectedUserId('ALL');
                 setStatusFilter('ALL');
+                setShiftFilter('ALL');
               }}
               style={{
                 display: 'inline-flex',
@@ -487,6 +509,7 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
               <tr style={{ background: '#fbfbf9', borderBottom: '1px solid #e7e8e3', color: '#64746b', height: '42px' }}>
                 <th style={{ padding: '0 14px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>Karyawan</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>Peran</th>
+                <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>Shift</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>Tanggal</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>Masuk</th>
                 <th style={{ padding: '0 12px', fontWeight: 600, fontSize: '11px', textTransform: 'uppercase' }}>Pulang</th>
@@ -499,13 +522,13 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '32px', textAlign: 'center', color: '#64746b' }}>
+                  <td colSpan={10} style={{ padding: '32px', textAlign: 'center', color: '#64746b' }}>
                     Memuat laporan absensi...
                   </td>
                 </tr>
               ) : records.length === 0 ? (
                 <tr>
-                  <td colSpan={9} style={{ padding: '32px', textAlign: 'center', color: '#8b968f' }}>
+                  <td colSpan={10} style={{ padding: '32px', textAlign: 'center', color: '#8b968f' }}>
                     Belum ada data absensi pada filter yang dipilih.
                   </td>
                 </tr>
@@ -544,6 +567,9 @@ export function AdminAttendanceReportView({ users }: AdminAttendanceReportViewPr
                         >
                           {formatRoleLabel(r.employee_role)}
                         </span>
+                      </td>
+                      <td style={{ padding: '0 12px', fontSize: '12px', color: '#4b5563' }}>
+                        {r.shift_number ? `Shift ${r.shift_number}` : '-'}
                       </td>
                       <td style={{ padding: '0 12px', fontSize: '12px', color: '#4b5563' }}>
                         {new Date(String(r.work_date).slice(0, 10) + 'T00:00:00').toLocaleDateString('id-ID', {

@@ -30,6 +30,21 @@ export async function getEmployeeStock(req: Request, res: Response, next: NextFu
       pool.query(`
         SELECT p.id, p.sku, p.name, p.category, p.print_target, p.is_active,
                p.is_force_sold_out,
+               COALESCE((
+                 SELECT json_agg(json_build_object(
+                   'id', i.id,
+                   'name', i.name,
+                   'usageUnit', i.usage_unit,
+                   'stockActual', i.stock_actual,
+                   'requiredQuantity', pr.quantity
+                 ) ORDER BY i.name)
+                 FROM product_recipes pr
+                 JOIN ingredients i ON i.id = pr.ingredient_id
+                 WHERE pr.product_id = p.id
+                   AND pr.variant_id IS NULL
+                   AND pr.is_packaging_only = FALSE
+                   AND i.stock_actual < pr.quantity
+               ), '[]'::json) AS unavailable_ingredients,
                EXISTS (
                  SELECT 1 FROM product_recipes pr
                  JOIN ingredients i ON i.id = pr.ingredient_id

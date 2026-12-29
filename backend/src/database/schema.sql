@@ -409,6 +409,9 @@ CREATE TABLE IF NOT EXISTS employee_attendances (
     clock_out TIMESTAMP WITH TIME ZONE NULL,
     total_hours NUMERIC(5, 2) NULL,
     status VARCHAR(20) NOT NULL DEFAULT 'PRESENT' CHECK (status IN ('PRESENT', 'LATE', 'PERMIT', 'SICK')),
+    shift_number SMALLINT NULL,
+    scheduled_clock_in_time VARCHAR(5) NULL,
+    scheduled_clock_out_time VARCHAR(5) NULL,
     notes TEXT NULL,
     clock_in_photo TEXT NULL,
     clock_out_photo TEXT NULL,
@@ -453,6 +456,14 @@ CREATE TABLE IF NOT EXISTS store_settings (
     attendance_clock_in_time VARCHAR(5) NOT NULL DEFAULT '09:00',
     attendance_clock_out_time VARCHAR(5) NOT NULL DEFAULT '17:00',
     attendance_late_tolerance_minutes INT NOT NULL DEFAULT 15,
+    attendance_shift1_clock_in_time VARCHAR(5) NOT NULL DEFAULT '08:00',
+    attendance_shift1_clock_out_time VARCHAR(5) NOT NULL DEFAULT '16:00',
+    attendance_shift2_clock_in_time VARCHAR(5) NOT NULL DEFAULT '17:00',
+    attendance_shift2_clock_out_time VARCHAR(5) NOT NULL DEFAULT '00:00',
+    attendance_shift3_clock_in_time VARCHAR(5) NOT NULL DEFAULT '19:00',
+    attendance_shift3_clock_out_time VARCHAR(5) NOT NULL DEFAULT '02:00',
+    attendance_shift_window_before_minutes INT NOT NULL DEFAULT 60,
+    attendance_shift_window_after_minutes INT NOT NULL DEFAULT 60,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 

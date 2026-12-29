@@ -201,6 +201,14 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       attendance_clock_in_time,
       attendance_clock_out_time,
       attendance_late_tolerance_minutes,
+      attendance_shift1_clock_in_time,
+      attendance_shift1_clock_out_time,
+      attendance_shift2_clock_in_time,
+      attendance_shift2_clock_out_time,
+      attendance_shift3_clock_in_time,
+      attendance_shift3_clock_out_time,
+      attendance_shift_window_before_minutes,
+      attendance_shift_window_after_minutes,
       attendance_require_cafe_wifi,
       attendance_allowed_ips,
       attendance_min_face_match_pct,
@@ -295,6 +303,15 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       typeof attendance_clock_out_time === 'string' && /^\d{2}:\d{2}$/.test(attendance_clock_out_time.trim())
         ? attendance_clock_out_time.trim()
         : undefined;
+    const validShiftTimes = [
+      attendance_shift1_clock_in_time, attendance_shift1_clock_out_time,
+      attendance_shift2_clock_in_time, attendance_shift2_clock_out_time,
+      attendance_shift3_clock_in_time, attendance_shift3_clock_out_time,
+    ].map((value) => typeof value === 'string' && /^\d{2}:\d{2}$/.test(value.trim()) ? value.trim() : undefined);
+    const parsedShiftWindowBefore = attendance_shift_window_before_minutes !== undefined && Number.isFinite(Number(attendance_shift_window_before_minutes))
+      ? Math.max(0, Math.min(720, Math.round(Number(attendance_shift_window_before_minutes)))) : undefined;
+    const parsedShiftWindowAfter = attendance_shift_window_after_minutes !== undefined && Number.isFinite(Number(attendance_shift_window_after_minutes))
+      ? Math.max(0, Math.min(720, Math.round(Number(attendance_shift_window_after_minutes)))) : undefined;
     const parsedLat =
       attendance_lat !== undefined && attendance_lat !== null && attendance_lat !== '' && Number.isFinite(Number(attendance_lat))
         ? Number(attendance_lat)
@@ -679,6 +696,23 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
         [Boolean(qris_dynamic_enabled), result.rows[0].id]
       );
       result = qrisToggleResult;
+    }
+
+    if (validShiftTimes.some(Boolean) || parsedShiftWindowBefore !== undefined || parsedShiftWindowAfter !== undefined) {
+      const shiftResult = await pool.query(
+        `UPDATE store_settings SET
+          attendance_shift1_clock_in_time = COALESCE($1, attendance_shift1_clock_in_time),
+          attendance_shift1_clock_out_time = COALESCE($2, attendance_shift1_clock_out_time),
+          attendance_shift2_clock_in_time = COALESCE($3, attendance_shift2_clock_in_time),
+          attendance_shift2_clock_out_time = COALESCE($4, attendance_shift2_clock_out_time),
+          attendance_shift3_clock_in_time = COALESCE($5, attendance_shift3_clock_in_time),
+          attendance_shift3_clock_out_time = COALESCE($6, attendance_shift3_clock_out_time),
+          attendance_shift_window_before_minutes = COALESCE($7, attendance_shift_window_before_minutes),
+          attendance_shift_window_after_minutes = COALESCE($8, attendance_shift_window_after_minutes),
+          updated_at = CURRENT_TIMESTAMP WHERE id = $9 RETURNING *`,
+        [...validShiftTimes, parsedShiftWindowBefore, parsedShiftWindowAfter, result.rows[0].id]
+      );
+      result = shiftResult;
     }
 
     // Log audit (redact sensitive credentials such as wifi_password)
