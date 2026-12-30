@@ -73,6 +73,12 @@ export function AdminOrdersView() {
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'CANCELLED'>('ALL');
   const [paymentFilter, setPaymentFilter] = useState<string>('ALL');
   const [cashierFilter, setCashierFilter] = useState<string>('ALL');
+  const [cashJournalSummary, setCashJournalSummary] = useState<{
+    totalCashSales: number;
+    totalCashInMovements: number;
+    totalCashOutMovements: number;
+    netCashFlow: number;
+  } | null>(null);
 
   // Filter States: Default tanggal adalah hari ini (Asia/Jakarta)
   const [dateRange, setDateRange] = useState<DateRange>(() => {
@@ -123,6 +129,27 @@ export function AdminOrdersView() {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.shifts
+      .getCashJournal({
+        from: dateRange.from || undefined,
+        to: dateRange.to || undefined,
+        cashierId: cashierFilter,
+      })
+      .then((res) => {
+        if (isMounted && res.success) {
+          setCashJournalSummary(res.data?.summary || null);
+        }
+      })
+      .catch(() => {
+        if (isMounted) setCashJournalSummary(null);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [dateRange.from, dateRange.to, cashierFilter]);
 
   // Floating Popover for multi-item menu details
   const [popover, setPopover] = useState<{
@@ -874,7 +901,7 @@ export function AdminOrdersView() {
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '12px', fontWeight: 700 }}>
             <span style={{ color: '#57695b' }}>
-              Tunai: {paymentSummary.cash.count} trx (Rp {paymentSummary.cash.amount.toLocaleString('id-ID')})
+              Penjualan Tunai (bruto): {paymentSummary.cash.count} trx (Rp {paymentSummary.cash.amount.toLocaleString('id-ID')})
             </span>
             <span style={{ color: '#cbd5e1' }}>|</span>
             <span style={{ color: '#2563eb' }}>
@@ -901,7 +928,7 @@ export function AdminOrdersView() {
             },
             {
               key: 'CASH',
-              label: 'Tunai (CASH)',
+              label: 'Penjualan Tunai (Bruto)',
               count: paymentSummary.cash.count,
               amount: paymentSummary.cash.amount,
               accent: '#57695b',
@@ -962,6 +989,26 @@ export function AdminOrdersView() {
               </button>
             );
           })}
+          <div
+            style={{
+              textAlign: 'left',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1.5px solid #15803d',
+              background: '#f0fdf4',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '3px',
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#15803d' }}>Tunai Bersih</span>
+            <b style={{ fontSize: '14.5px', color: '#166534' }}>
+              Rp {Number(cashJournalSummary?.netCashFlow || 0).toLocaleString('id-ID')}
+            </b>
+            <span style={{ fontSize: '11px', color: '#4d7c5a', fontWeight: 600 }}>
+              Penjualan tunai + kas masuk − pengeluaran/setoran
+            </span>
+          </div>
         </div>
       </div>
 
