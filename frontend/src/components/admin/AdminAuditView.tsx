@@ -158,6 +158,21 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
       return 'Perubahan data profil outlet, printer, atau pembulatan kasir';
     },
   },
+  UPDATE_CUSTOMER_POINTS: {
+    title: 'Poin Member Diubah Manual',
+    category: 'Pelanggan & Loyalitas',
+    categoryKey: 'OTHER',
+    color: '#7c3aed',
+    bg: '#f5f3ff',
+    icon: Wallet,
+    formatSummary: (d) => {
+      const before = Number(d?.before?.loyaltyPoints || 0);
+      const after = Number(d?.after?.loyaltyPoints || 0);
+      const delta = after - before;
+      const sign = delta >= 0 ? '+' : '';
+      return `${d?.customerName || 'Member'}: ${before.toLocaleString('id-ID')} menjadi ${after.toLocaleString('id-ID')} poin (${sign}${delta.toLocaleString('id-ID')})`;
+    },
+  },
   CREATE_PRODUCT: {
     title: 'Penambahan Menu Baru',
     category: 'Katalog Menu & Resep',

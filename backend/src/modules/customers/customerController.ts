@@ -355,6 +355,7 @@ export async function createCustomer(req: Request, res: Response, next: NextFunc
 }
 
 export async function updateCustomer(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
   try {
     const { id } = req.params;
     const { name, phoneNumber, tier, loyaltyPoints, referralCode } = req.body;
@@ -398,7 +399,23 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
       }
     }
 
-    const result = await pool.query(
+    await client.query('BEGIN');
+
+    const existing = await client.query(
+      `SELECT id, name, phone_number, tier, loyalty_points, referral_code
+       FROM customers
+       WHERE id = $1
+       FOR UPDATE`,
+      [id]
+    );
+    if (existing.rows.length === 0) {
+      await client.query('ROLLBACK');
+      res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan.' });
+      return;
+    }
+
+    const previous = existing.rows[0];
+    const result = await client.query(
       `UPDATE customers
        SET name = $1,
            phone_number = $2,
@@ -410,10 +427,26 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
       [name.trim(), cleanPhone, validTier, points, nextReferralCode, id]
     );
 
-    if (result.rows.length === 0) {
-      res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan.' });
-      return;
+    if (Number(previous.loyalty_points || 0) !== points) {
+      await client.query(
+        `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+         VALUES ($1, 'UPDATE_CUSTOMER_POINTS', 'customers', $2, $3::jsonb)`,
+        [
+          req.user?.id || null,
+          id,
+          JSON.stringify({
+            source: 'MANUAL_CUSTOMER_EDIT',
+            customerName: result.rows[0].name,
+            customerPhone: result.rows[0].phone_number,
+            before: { loyaltyPoints: Number(previous.loyalty_points || 0) },
+            after: { loyaltyPoints: points },
+            delta: points - Number(previous.loyalty_points || 0),
+          }),
+        ]
+      );
     }
+
+    await client.query('COMMIT');
 
     res.json({
       success: true,
@@ -421,7 +454,10 @@ export async function updateCustomer(req: Request, res: Response, next: NextFunc
       data: result.rows[0],
     });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     next(err);
+  } finally {
+    client.release();
   }
 }
 
