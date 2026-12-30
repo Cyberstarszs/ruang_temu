@@ -2,7 +2,7 @@
 
 Tanggal pembaruan: 30 Desember 2026  
 Branch: `main`  
-Commit GitHub terakhir: `8e29651 feat: add cash house and daily deposit workflow`
+Commit GitHub terakhir: `519d42b feat: add payroll reporting audit and expense approval foundations`
 
 ## 1. Ringkasan proyek
 
@@ -44,6 +44,16 @@ File utama: `backend/src/modules/cashHouse/*`, `backend/src/database/ensureCashH
 - Setoran Owner terhubung ke ledger setelah approval.
 - Setoran Owner lama di-backfill idempotent saat bootstrap schema.
 
+### Approval pengeluaran (fondasi backend)
+
+- Tabel `cash_expense_requests` menyimpan pengajuan berstatus `PENDING`, `APPROVED`, atau `REJECTED`.
+- Kasir atau Owner dapat membuat pengajuan melalui `/cash-house/expense-requests`.
+- Owner dapat melihat, menyetujui, atau menolak pengajuan.
+- Persetujuan mengunci saldo akun, membuat `cash_ledger_entries` `OUT`, memperbarui status, dan mencatat audit dalam satu transaksi.
+- Penolakan membutuhkan alasan dan dicatat di audit.
+- Mutasi kas keluar langsung Owner yang lama tetap tersedia.
+- UI Rumah Kas dan helper API untuk daftar/persetujuan belum dibuat; alur backend belum diuji end-to-end.
+
 ### Pengadaan dan supplier
 
 - Supplier dan Purchase Order.
@@ -62,14 +72,15 @@ File utama: `backend/src/modules/cashHouse/*`, `backend/src/database/ensureCashH
 - Kasbon Owner langsung keluar dari akun Rumah Kas; potongan payroll dialokasikan ke kasbon tertua terlebih dahulu.
 - Payout draft payroll dibayar sekali dari akun HOUSE, memeriksa saldo dalam transaksi, mengurangi saldo kasbon, menulis cash ledger, dan membuat audit log.
 - Backend: `backend/src/modules/payroll/*`, `backend/src/database/ensurePayrollSchema.ts`; UI: `/penggajian`, `frontend/src/components/admin/AdminPayrollView.tsx`.
-- **Catatan:** laporan Laba/Rugi saat ini menghitung pengeluaran dari `cash_movements`, sedangkan payroll dan kasbon tercatat di `cash_ledger_entries`. Integrasi P&L menjadi pekerjaan prioritas berikutnya pada langkah 6.
+- Payroll yang dibayar dari akun HOUSE sekarang ikut dihitung sebagai biaya operasional pada Laporan Laba/Rugi melalui `cash_ledger_entries`; laporan belum menjadi akuntansi double-entry.
 
 ### Laporan dan audit
 
 - Dashboard dan transaksi berdasarkan rentang tanggal.
 - Laporan Laba/Rugi di `/laba-rugi`.
 - Penjualan bersih, HPP, laba kotor, biaya operasional, laba bersih, restok, dan pengeluaran Owner.
-- Ekspor CSV transaksi dan Laba/Rugi.
+- Ekspor XLSX transaksi dan Laba/Rugi menggunakan `@e965/xlsx` di frontend.
+- Transaksi dan Laba/Rugi dapat dicetak atau disimpan sebagai PDF melalui dialog print browser.
 - Audit memiliki filter Hari Ini, 7 Hari, 30 Hari, dan tanggal custom.
 - Shift menampilkan status serta ringkasan setoran per Owner.
 
@@ -97,7 +108,7 @@ File utama: `backend/src/modules/cashHouse/*`, `backend/src/database/ensureCashH
 - `tools/db/restore-postgres.ps1` — restore eksplisit dengan konfirmasi.
 - `docs/OPERATIONS_BACKUP.md` — prosedur backup dan restore.
 
-Tambahan file payroll: `backend/src/modules/payroll/payrollController.ts`, `backend/src/modules/payroll/payrollRoutes.ts`, `backend/src/database/ensurePayrollSchema.ts`, `frontend/src/components/admin/AdminPayrollView.tsx`, dan `frontend/src/app/(admin)/penggajian/page.tsx`.
+Tambahan file payroll: `backend/src/modules/payroll/payrollController.ts`, `backend/src/modules/payroll/payrollRoutes.ts`, `backend/src/database/ensurePayrollSchema.ts`, `frontend/src/components/admin/AdminPayrollView.tsx`, dan `frontend/src/app/(admin)/penggajian/page.tsx`. Ekspor memakai `@e965/xlsx` di `frontend/package.json`; paket `xlsx` npm biasa tidak digunakan karena advisori keamanan.
 
 ## 4. Validasi
 
@@ -115,7 +126,7 @@ Belum dijalankan penuh: `npm run test:full`, uji restore database, uji printer/p
 ## 5. Risiko dan pekerjaan terbuka
 
 - Payroll dan kasbon sudah diimplementasikan lokal dan payout Rumah Kas sekarang dihitung sebagai biaya operasional pada laporan Laba/Rugi; belum diuji end-to-end terhadap database/runtime.
-- Approval pengeluaran tertentu belum tersedia.
+- Approval pengeluaran tersedia sebagai fondasi backend, tetapi UI pengajuan/persetujuan dan uji runtime belum tersedia.
 - Stock opname masih langsung mengubah stok; approval Owner belum tersedia.
 - Rekonsiliasi bank/QRIS belum tersedia.
 - Ekspor XLSX tersedia pada transaksi dan Laba/Rugi; keduanya dapat dicetak/disimpan sebagai PDF lewat browser. Proses ekspor berjalan di frontend, bukan server-side.
@@ -125,18 +136,14 @@ Belum dijalankan penuh: `npm run test:full`, uji restore database, uji printer/p
 - Ledger kas lama selain setoran Owner belum seluruhnya dimirror sebagai mutasi akun kasir.
 - Backup production belum dijadwalkan dan restore staging belum diuji.
 
-File lokal yang perlu ditinjau sebelum commit berikutnya:
+Commit `519d42b` sudah dipush ke `origin/main`. Working tree bersih setelah push tersebut.
 
-- `backend/package-lock.json`
-- `frontend/.env.example` berstatus terhapus lokal
-- `frontend/next-env.d.ts`
-- `frontend/tsconfig.tsbuildinfo`
-- `SESSION_HANDOFF.md`
+Tidak ada perubahan lokal yang tertunda setelah commit `519d42b`; tinjau ulang daftar ini setelah pekerjaan berikutnya.
 
 ## 6. Langkah berikutnya
 
 1. Payroll dan kasbon. **Selesai secara lokal**; review UI dan validasi alur database/payout masih diperlukan.
-2. Approval pengeluaran berdasarkan kategori/batas nominal.
+2. Approval pengeluaran. **Sebagian:** backend request/approve/reject dan ledger transaksional sudah ada; tambahkan UI, batas nominal/kategori yang dapat dikonfigurasi, notifikasi, dan integration test.
 3. Draft → approval Owner → apply untuk stock opname.
 4. Rekonsiliasi settlement QRIS/bank.
 5. Export Excel/PDF. **Selesai secara lokal:** transaksi dan Laba/Rugi mendukung XLSX dan print-to-PDF browser; belum diuji langsung di browser.
@@ -148,6 +155,7 @@ File lokal yang perlu ditinjau sebelum commit berikutnya:
 
 - **DIPAHAMI:** arsitektur utama POS, transaksi, shift, stok, printer, pengadaan, Rumah Kas, dan laporan.
 - **DIPAHAMI SEBAGIAN:** akuntansi formal, settlement QRIS/bank, payroll pada runtime, hutang lintas periode, dan backup production.
-- **BELUM SELESAI:** approval pengeluaran, stock opname approval, rekonsiliasi bank/QRIS, export XLSX/PDF server-side, dan audit perubahan lengkap.
+- **DIPAHAMI SEBAGIAN:** approval pengeluaran—kontrak backend dan transaksi ledger sudah ditelusuri, tetapi UI dan runtime belum diverifikasi.
+- **BELUM SELESAI:** stock opname approval, rekonsiliasi bank/QRIS, export XLSX/PDF server-side, dan audit perubahan lengkap.
 
 Kesimpulan: aplikasi sudah layak untuk operasional kafe kecil-menengah dengan kontrol manual Owner, tetapi belum menjadi sistem akuntansi enterprise sampai prioritas di atas selesai dan recovery production diuji.
