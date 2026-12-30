@@ -1918,8 +1918,37 @@ export function DepositRequestModal({ onClose }: { onClose: () => void }) {
   const cameraStreamRef = useRef<MediaStream | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [pendingRequests, setPendingRequests] = useState<any[]>([]);
+  const [checkingPending, setCheckingPending] = useState(true);
+  const [pendingStatusError, setPendingStatusError] = useState('');
   useEffect(() => { api.shifts.getDepositOwners().then((r) => { if (r.success) { setOwners(r.data); setRecipientOwnerId(r.data[0]?.id || ''); } }).catch((e) => setError(e.message)); }, []);
-  const maxAmount = Math.max(0, Number(summary?.expectedCash || 0) - 200_000);
+  const loadPendingRequests = async () => {
+    if (!shift?.id) {
+      setPendingRequests([]);
+      setCheckingPending(false);
+      return [];
+    }
+    setCheckingPending(true);
+    setPendingStatusError('');
+    try {
+      const response = await api.shifts.getDepositRequests();
+      if (!response.success) throw new Error('Gagal memeriksa status pengajuan setoran.');
+      const requests = (response.data || []).filter((request: any) => request.shift_id === shift.id && request.status === 'PENDING');
+      setPendingRequests(requests);
+      return requests;
+    } catch (e: any) {
+      setPendingStatusError(e.message || 'Status pengajuan setoran belum dapat diperiksa.');
+      throw e;
+    } finally {
+      setCheckingPending(false);
+    }
+  };
+  useEffect(() => { void loadPendingRequests().catch(() => {}); }, [shift?.id]);
+  const pendingAmount = pendingRequests.reduce((total, request) => total + Number(request.amount || 0), 0);
+  const maxAmount = Math.max(0, Number(summary?.expectedCash || 0) - pendingAmount - 200_000);
+  const pendingMessage = pendingRequests.length > 0
+    ? `Sudah ada ${pendingRequests.length} pengajuan setoran yang masih menunggu persetujuan dengan total ${rupiah(pendingAmount)}. Selesaikan pengajuan tersebut di menu Owner sebelum membuat pengajuan baru.`
+    : '';
   useEffect(() => { setAmount(maxAmount); }, [maxAmount]);
   const stopCamera = () => {
     cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
@@ -1976,14 +2005,28 @@ export function DepositRequestModal({ onClose }: { onClose: () => void }) {
     stopCamera();
   };
   const submit = async () => {
-    if (!shift || !recipientOwnerId || amount <= 0 || amount !== maxAmount || !receiptImage) { setError(`Pilih owner dan lampirkan bukti. Nominal setoran harus ${rupiah(maxAmount)} agar Rp 200.000 tetap di laci.`); return; }
+    if (!shift) { setError('Shift kasir tidak ditemukan.'); return; }
+    if (checkingPending) { setError('Tunggu sampai status pengajuan setoran selesai diperiksa.'); return; }
+    if (pendingStatusError) { setError('Status pengajuan belum dapat diverifikasi. Muat ulang status lalu coba lagi.'); return; }
     setLoading(true); setError('');
-    try { const uploaded = await api.shifts.uploadReceipt({ image: receiptImage, filename: receiptFileName }); if (!uploaded.success || !uploaded.data?.url) throw new Error('Gagal mengunggah bukti setoran.'); const r = await api.shifts.createDepositRequest({ shiftId: shift.id, amount, depositType, recipientOwnerId, note: note.trim() || undefined, receipt_url: uploaded.data.url }); if (!r.success) throw new Error(r.message); onClose(); } catch (e: any) { setError(e.message || 'Gagal membuat pengajuan setoran.'); } finally { setLoading(false); }
+    try {
+      const latestPendingRequests = await loadPendingRequests();
+      if (latestPendingRequests.length > 0) throw new Error(`Sudah ada pengajuan setoran pending sebesar ${rupiah(latestPendingRequests.reduce((total, request) => total + Number(request.amount || 0), 0))} untuk shift ini.`);
+      if (!recipientOwnerId || amount <= 0 || amount !== maxAmount || !receiptImage) throw new Error(`Pilih owner dan lampirkan bukti. Nominal setoran harus ${rupiah(maxAmount)} agar Rp 200.000 tetap di laci.`);
+      const uploaded = await api.shifts.uploadReceipt({ image: receiptImage, filename: receiptFileName });
+      if (!uploaded.success || !uploaded.data?.url) throw new Error('Gagal mengunggah bukti setoran.');
+      const r = await api.shifts.createDepositRequest({ shiftId: shift.id, amount, depositType, recipientOwnerId, note: note.trim() || undefined, receipt_url: uploaded.data.url });
+      if (!r.success) throw new Error(r.message);
+      onClose();
+    } catch (e: any) { setError(e.message || 'Gagal membuat pengajuan setoran.'); } finally { setLoading(false); }
   };
   return <div className="bo-modal-layer" onClick={(e) => e.target === e.currentTarget && !loading && onClose()}><div className="bo-modal deposit-request-modal" style={{ maxWidth: 480, width: '92%', maxHeight: 'calc(100dvh - 24px)', overscrollBehavior: 'contain' }} onClick={(e) => e.stopPropagation()}>
     <header className="bo-modal-head"><h2>Ajukan Setoran Harian</h2><button type="button" onClick={onClose} disabled={loading}><Icon name="close" size={18} /></button></header>
     <div style={{ padding: 18, display: 'grid', gap: 12 }}>
       {error && <div style={{ padding: 10, borderRadius: 8, color: '#b91c1c', background: '#fef2f2', fontSize: 12 }}>{error}</div>}
+      {checkingPending && <div style={{ padding: 10, borderRadius: 8, color: '#475569', background: '#f8fafc', fontSize: 12 }}>Memeriksa pengajuan setoran yang masih pending...</div>}
+      {pendingStatusError && <div style={{ padding: 10, borderRadius: 8, color: '#b45309', background: '#fffbeb', fontSize: 12, display: 'grid', gap: 8 }}><span>{pendingStatusError}</span><button type="button" onClick={() => void loadPendingRequests().catch(() => {})} disabled={loading || checkingPending} style={{ justifySelf: 'start', border: '1px solid #f59e0b', borderRadius: 7, background: '#fff', color: '#92400e', padding: '6px 10px', fontWeight: 700 }}>Coba lagi</button></div>}
+      {pendingRequests.length > 0 && <div style={{ padding: 10, borderRadius: 8, color: '#92400e', background: '#fffbeb', border: '1px solid #fcd34d', fontSize: 12, display: 'grid', gap: 4 }}><b>Pengajuan setoran pending</b><span>{pendingMessage}</span><span>Nominal baru dinonaktifkan sampai Owner menyetujui atau menolak pengajuan ini.</span></div>}
       <div style={{ padding: 10, borderRadius: 8, background: '#f3f6f3', fontSize: 12 }}>Saldo laci tersedia: <b>{rupiah(summary?.expectedCash || 0)}</b> · Petty cash Rp 200.000 tetap di laci</div>
       <div style={{ padding: 10, borderRadius: 8, background: '#f8faf9', border: '1px solid #dce4dd', fontSize: 12, color: '#334437' }}>Jenis transaksi: <b>Setoran Harian</b></div>
       <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 5 }}>Owner penerima<Select value={recipientOwnerId} onValueChange={setRecipientOwnerId}><SelectTrigger style={{ width: '100%', height: '42px', background: '#ffffff', borderRadius: '10px', border: '1.5px solid #cbd5e1', fontSize: '14px' }}><SelectValue placeholder="Pilih owner penerima" /></SelectTrigger><SelectContent>{owners.map((o) => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}</SelectContent></Select></label>
@@ -1994,7 +2037,7 @@ export function DepositRequestModal({ onClose }: { onClose: () => void }) {
         {receiptImage && !cameraOpen && <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, color: '#1b4332', fontWeight: 600 }}><img src={receiptImage} alt="Pratinjau bukti setoran" style={{ width: 72, height: 54, objectFit: 'cover', borderRadius: 7 }} /> Bukti siap diunggah</div>}
       </div>
       <label style={{ fontSize: 12, fontWeight: 700 }}>Catatan (opsional)<textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8, resize: 'vertical' }} /></label>
-    </div><footer className="modal-actions"><button type="button" onClick={onClose} disabled={loading}>Batal</button><button type="button" className="bo-primary" onClick={submit} disabled={loading}>{loading ? 'Mengirim...' : 'Ajukan Setoran'}</button></footer>
+    </div><footer className="modal-actions"><button type="button" onClick={onClose} disabled={loading}>Batal</button><button type="button" className="bo-primary" onClick={submit} disabled={loading || checkingPending || Boolean(pendingStatusError) || pendingRequests.length > 0}>{loading ? 'Mengirim...' : checkingPending ? 'Memeriksa...' : pendingRequests.length > 0 ? 'Menunggu persetujuan' : 'Ajukan Setoran'}</button></footer>
   </div></div>;
 }
 

@@ -761,7 +761,9 @@ export async function createDepositRequest(req: Request, res: Response, next: Ne
     if (!ownerRes.rows[0]) throw { statusCode: 400, message: 'Owner penerima tidak valid atau tidak aktif.' };
     const fin = await computeShiftFinancials(client, shiftId, shiftRes.rows[0].opening_cash);
     const pendingRes = await client.query(`SELECT COALESCE(SUM(amount), 0) AS total FROM cash_deposit_requests WHERE shift_id = $1 AND status = 'PENDING'`, [shiftId]);
-    const availableAfterReserve = Number(fin.expectedCash) - Number(pendingRes.rows[0].total || 0);
+    const pendingTotal = Number(pendingRes.rows[0].total || 0);
+    if (pendingTotal > 0) throw { statusCode: 409, message: `Sudah ada pengajuan setoran yang masih menunggu persetujuan sebesar Rp ${pendingTotal.toLocaleString('id-ID')}. Selesaikan pengajuan tersebut sebelum membuat pengajuan baru.` };
+    const availableAfterReserve = Number(fin.expectedCash);
     const automaticAmount = Math.max(0, availableAfterReserve - REQUIRED_CASH_FLOAT);
     if (Math.abs(numericAmount - automaticAmount) > 0.01) throw { statusCode: 400, message: `Nominal setoran otomatis harus Rp ${automaticAmount.toLocaleString('id-ID')} agar petty cash Rp ${REQUIRED_CASH_FLOAT.toLocaleString('id-ID')} tetap di laci.` };
     const inserted = await client.query(`INSERT INTO cash_deposit_requests (shift_id, amount, deposit_type, recipient_owner_id, requested_by, note, receipt_url) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`, [shiftId, numericAmount, depositType, recipientOwnerId, req.user?.id, note || null, receipt_url]);
