@@ -32,6 +32,7 @@ interface PosHeaderProps {
   cartItemCount?: number;
   cartGrandTotal?: number;
   ignoreStockEnabled?: boolean;
+  ignoreStockReady?: boolean;
   onIgnoreStockChange?: (enabled: boolean, stockOverrideToken?: string) => void;
 }
 
@@ -49,6 +50,7 @@ export function PosHeader({
   cartItemCount = 0,
   cartGrandTotal = 0,
   ignoreStockEnabled = false,
+  ignoreStockReady = true,
   onIgnoreStockChange,
 }: PosHeaderProps) {
   const { user, logout } = useAuth();
@@ -623,6 +625,7 @@ export function PosHeader({
                 <div style={{ padding: '6px 0 2px 0', borderTop: '1px solid #f1f5f9', marginTop: '6px' }}>
                   <button
                     type="button"
+                    disabled={!ignoreStockReady}
                     onClick={() => void handleIgnoreStockToggle()}
                     style={{
                       padding: '9px 10px',
@@ -637,7 +640,8 @@ export function PosHeader({
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      cursor: 'pointer',
+                      cursor: ignoreStockReady ? 'pointer' : 'wait',
+                      opacity: ignoreStockReady ? 1 : 0.65,
                       marginBottom: '6px',
                     }}
                   >

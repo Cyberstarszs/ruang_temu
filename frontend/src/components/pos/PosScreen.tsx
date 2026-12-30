@@ -158,10 +158,25 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [tableWarningIntent, setTableWarningIntent] = useState<'payment' | 'split'>('payment');
   const [ignoreStockEnabled, setIgnoreStockEnabled] = useState(false);
   const [stockOverrideToken, setStockOverrideToken] = useState<string | null>(null);
+  const [ignoreStockStateReady, setIgnoreStockStateReady] = useState(false);
 
   useEffect(() => {
-    setIgnoreStockEnabled(localStorage.getItem('ruang_temu_ignore_stock_mode') === 'true');
-    setStockOverrideToken(localStorage.getItem('ruang_temu_stock_override_token'));
+    try {
+      const savedToken = localStorage.getItem('ruang_temu_stock_override_token');
+      const isEnabled =
+        localStorage.getItem('ruang_temu_ignore_stock_mode') === 'true' && Boolean(savedToken);
+      setStockOverrideToken(isEnabled ? savedToken : null);
+      setIgnoreStockEnabled(isEnabled);
+      if (!isEnabled) {
+        localStorage.setItem('ruang_temu_ignore_stock_mode', 'false');
+        localStorage.removeItem('ruang_temu_stock_override_token');
+      }
+    } catch {
+      setStockOverrideToken(null);
+      setIgnoreStockEnabled(false);
+    } finally {
+      setIgnoreStockStateReady(true);
+    }
   }, []);
 
   const toPosProduct = useCallback((product: Product) => {
@@ -957,13 +972,21 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       {/* Top Navbar */}
       <PosHeader
         ignoreStockEnabled={ignoreStockEnabled}
+        ignoreStockReady={ignoreStockStateReady}
         onIgnoreStockChange={(enabled, authorizationToken) => {
-          setIgnoreStockEnabled(enabled);
-          localStorage.setItem('ruang_temu_ignore_stock_mode', String(enabled));
           if (enabled && authorizationToken) {
             setStockOverrideToken(authorizationToken);
             localStorage.setItem('ruang_temu_stock_override_token', authorizationToken);
+            setIgnoreStockEnabled(true);
+            localStorage.setItem('ruang_temu_ignore_stock_mode', 'true');
           } else if (!enabled) {
+            setIgnoreStockEnabled(false);
+            localStorage.setItem('ruang_temu_ignore_stock_mode', 'false');
+            setStockOverrideToken(null);
+            localStorage.removeItem('ruang_temu_stock_override_token');
+          } else {
+            setIgnoreStockEnabled(false);
+            localStorage.setItem('ruang_temu_ignore_stock_mode', 'false');
             setStockOverrideToken(null);
             localStorage.removeItem('ruang_temu_stock_override_token');
           }
