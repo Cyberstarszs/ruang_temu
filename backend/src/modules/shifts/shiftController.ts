@@ -920,7 +920,7 @@ export async function getCashMovements(req: Request, res: Response, next: NextFu
 
 export async function getCashJournalSummary(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const { from, to, cashierId, type, recipientOwnerId } = req.query;
+    const { from, to, cashierId, type, category, recipientOwnerId } = req.query;
     const shiftParams: any[] = [];
     const shiftConditions: string[] = [];
 
@@ -997,6 +997,10 @@ export async function getCashJournalSummary(req: Request, res: Response, next: N
     if (type && ['CASH_IN', 'CASH_OUT'].includes(String(type))) {
       movParams.push(String(type));
       movConditions.push(`cm.type = $${movParams.length}`);
+    }
+    if (category && String(category) !== 'ALL') {
+      movParams.push(String(category));
+      movConditions.push(`cm.category = $${movParams.length}`);
     }
     if (recipientOwnerId && String(recipientOwnerId) !== 'ALL') {
       movParams.push(String(recipientOwnerId));

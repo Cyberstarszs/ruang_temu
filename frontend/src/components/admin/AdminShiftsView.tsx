@@ -25,6 +25,22 @@ import {
   BookOpen,
 } from 'lucide-react';
 
+const JOURNAL_CATEGORY_LABELS: Record<string, string> = {
+  SETORAN_OWNER: 'Setoran Owner',
+  OPERASIONAL: 'Operasional',
+  'OPERASIONAL TOKO': 'Operasional Toko',
+  RESTOK_DAPUR: 'Restok Dapur',
+  RESTOK_BAR: 'Restok Bar',
+  PEMBELIAN_PO: 'Pembelian PO',
+  PAYROLL: 'Payroll',
+  KASBON: 'Kasbon',
+  DIVIDEN: 'Dividen',
+  PENGELUARAN_OWNER: 'Pengeluaran Owner',
+  VOID_REFUND: 'Pengembalian Void',
+  LIVE_MUSIC_SHARE: 'Bagi Hasil Live Music',
+  LAIN_LAIN: 'Lain-lain',
+};
+
 export function AdminShiftsView() {
   const [shifts, setShifts] = useState<ShiftAuditItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -38,6 +54,7 @@ export function AdminShiftsView() {
   const [depositOwners, setDepositOwners] = useState<Array<{ id: string; name: string }>>([]);
   const [recipientOwnerFilter, setRecipientOwnerFilter] = useState('ALL');
   const [journalTypeFilter, setJournalTypeFilter] = useState<'ALL' | 'CASH_IN' | 'CASH_OUT'>('ALL');
+  const [journalCategoryFilter, setJournalCategoryFilter] = useState('ALL');
 
   // Shift Movements Modal
   const [selectedShift, setSelectedShift] = useState<ShiftAuditItem | null>(null);
@@ -128,6 +145,7 @@ export function AdminShiftsView() {
           to: dateRange.to,
           type: journalTypeFilter,
           recipientOwnerId: recipientOwnerFilter,
+          category: journalCategoryFilter,
         }),
         api.shifts.getDepositRequests(),
         api.shifts.getDepositOwners(),
@@ -151,7 +169,7 @@ export function AdminShiftsView() {
 
   useEffect(() => {
     loadShifts();
-  }, [dateRange.from, dateRange.to, journalTypeFilter, recipientOwnerFilter]);
+  }, [dateRange.from, dateRange.to, journalTypeFilter, recipientOwnerFilter, journalCategoryFilter]);
 
   const handleOpenForceClose = (shift: ShiftAuditItem) => {
     setForceCloseTarget(shift);
@@ -293,6 +311,7 @@ export function AdminShiftsView() {
     const rows = journalData?.movements || [];
     return rows.filter((m) => {
       if (cashierFilter !== 'ALL' && m.cashier_name !== cashierFilter) return false;
+      if (journalCategoryFilter !== 'ALL' && m.category !== journalCategoryFilter) return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
         const matchCat = m.category?.toLowerCase().includes(q);
@@ -302,7 +321,15 @@ export function AdminShiftsView() {
       }
       return true;
     });
-  }, [journalData, cashierFilter, searchQuery]);
+  }, [journalData, cashierFilter, journalCategoryFilter, searchQuery]);
+  const journalCategoryOptions = useMemo(() => {
+    const categories = new Set<string>(Object.keys(JOURNAL_CATEGORY_LABELS));
+    (journalData?.movements || []).forEach((movement) => {
+      if (movement.category) categories.add(String(movement.category));
+    });
+    return Array.from(categories).sort((a, b) => a.localeCompare(b));
+  }, [journalData]);
+  const journalCategoryLabel = (category: string) => JOURNAL_CATEGORY_LABELS[category] || category.replace(/_/g, ' ');
   const pendingDepositCount = depositRequests.filter((r) => r.status === 'PENDING').length;
   const depositRequestsInPeriod = useMemo(() => depositRequests.filter((request) => {
     const requestDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(request.created_at));
@@ -713,6 +740,20 @@ export function AdminShiftsView() {
                     <SelectItem value="ALL">Semua penerima owner</SelectItem>
                     {depositOwners.map((owner) => (
                       <SelectItem key={owner.id} value={owner.id}>{owner.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div style={{ width: '190px' }}>
+                <Select value={journalCategoryFilter} onValueChange={setJournalCategoryFilter}>
+                  <SelectTrigger style={{ height: '34px', background: '#f7f7f5' }}>
+                    <SelectValue placeholder="Kategori mutasi" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">Semua kategori</SelectItem>
+                    {journalCategoryOptions.map((category) => (
+                      <SelectItem key={category} value={category}>{journalCategoryLabel(category)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

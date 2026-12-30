@@ -566,12 +566,13 @@ export const api = {
       const q = new URLSearchParams(); if (params?.from) q.append('from', params.from); if (params?.to) q.append('to', params.to);
       return request<{ success: boolean; data: any[] }>(`/shifts/deposit-summary${q.toString() ? `?${q}` : ''}`);
     },
-    getCashJournal: (params?: { from?: string; to?: string; cashierId?: string; type?: string; recipientOwnerId?: string }) => {
+    getCashJournal: (params?: { from?: string; to?: string; cashierId?: string; type?: string; category?: string; recipientOwnerId?: string }) => {
       const q = new URLSearchParams();
       if (params?.from) q.append('from', params.from);
       if (params?.to) q.append('to', params.to);
       if (params?.cashierId && params.cashierId !== 'ALL') q.append('cashierId', params.cashierId);
       if (params?.type && params.type !== 'ALL') q.append('type', params.type);
+      if (params?.category && params.category !== 'ALL') q.append('category', params.category);
       if (params?.recipientOwnerId && params.recipientOwnerId !== 'ALL') q.append('recipientOwnerId', params.recipientOwnerId);
       const queryStr = q.toString() ? `?${q.toString()}` : '';
       return request<{ success: boolean; data: any }>(`/shifts/cash-journal${queryStr}`);
