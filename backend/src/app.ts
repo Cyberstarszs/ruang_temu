@@ -28,6 +28,7 @@ import heldOrderRoutes from './modules/heldOrders/heldOrderRoutes';
 import referralRoutes from './modules/referrals/referralRoutes';
 import liveMusicRoutes from './modules/liveMusic/liveMusicRoutes';
 import whatsappRoutes from './modules/whatsapp/whatsappRoutes';
+import payrollRoutes from './modules/payroll/payrollRoutes';
 
 export function createApp(): Application {
   const app = express();
@@ -121,6 +122,7 @@ export function createApp(): Application {
   app.use('/api/v1/referrals', referralRoutes);
   app.use('/api/v1/live-music', liveMusicRoutes);
   app.use('/api/v1/whatsapp', whatsappRoutes);
+  app.use('/api/v1/payroll', payrollRoutes);
 
   // Global Error Handler
   app.use(errorHandler);

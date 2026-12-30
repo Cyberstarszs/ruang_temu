@@ -42,6 +42,7 @@ export function AdminPurchasingView() {
   // Pay PO Modal
   const [payPoTarget, setPayPoTarget] = useState<PurchaseOrder | null>(null);
   const [payMethod, setPayMethod] = useState<'BANK_TRANSFER' | 'CASH' | 'QRIS' | 'DEBIT_CARD'>('BANK_TRANSFER');
+  const [payAmount, setPayAmount] = useState('');
   const [payDeductDrawer, setPayDeductDrawer] = useState(false);
   const [payNotes, setPayNotes] = useState('');
   const [payError, setPayError] = useState('');
@@ -183,6 +184,7 @@ export function AdminPurchasingView() {
   const openPayPoModal = (po: PurchaseOrder) => {
     setPayPoTarget(po);
     setPayMethod('BANK_TRANSFER');
+    setPayAmount(String(Math.max(0, Number(po.total_amount || 0) - Number(po.paid_amount || 0))));
     setPayDeductDrawer(false);
     setPaySourceAccountId('');
     setPayNotes('');
@@ -197,6 +199,7 @@ export function AdminPurchasingView() {
     try {
       const res = await api.purchasing.payOrder(payPoTarget.id, {
         paymentMethod: payMethod,
+        paymentAmount: Number(payAmount),
         deductFromActiveShift: payMethod === 'CASH' ? payDeductDrawer : false,
         sourceAccountId: paySourceAccountId || undefined,
         notes: payNotes.trim() || undefined,
@@ -367,9 +370,9 @@ export function AdminPurchasingView() {
         pendingPoCount++;
       }
 
-      if (po.status !== 'CANCELLED' && po.payment_status !== 'PAID') {
+      if (po.status !== 'CANCELLED' && po.payment_state !== 'PAID' && po.payment_status !== 'PAID') {
         unpaidCount++;
-        unpaidAmount += Number(po.total_amount) || 0;
+        unpaidAmount += Math.max(0, Number(po.total_amount || 0) - Number(po.paid_amount || 0));
       }
     });
 
@@ -2038,6 +2041,14 @@ export function AdminPurchasingView() {
                   {payError}
                 </div>
               )}
+
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                  Nominal Pembayaran
+                </label>
+                <NumberInput required min={1} allowDecimal value={payAmount} onChange={(e) => setPayAmount(e.target.value)} placeholder="Nominal pembayaran" style={{ height: 36, width: '100%', boxSizing: 'border-box', border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
+                <small style={{ display: 'block', marginTop: 4, color: '#64746b', fontSize: 10.5 }}>Pembayaran sebagian diperbolehkan. Sisa hutang akan tetap tercatat.</small>
+              </div>
 
               <div>
                 <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>

@@ -44,6 +44,8 @@ import { AdminAuditView } from './AdminAuditView';
 import { AdminSettingsView } from './AdminSettingsView';
 import { AdminWhatsAppView } from './AdminWhatsAppView';
 import { AdminCashHouseView } from './AdminCashHouseView';
+import { AdminProfitLossView } from './AdminProfitLossView';
+import { AdminPayrollView } from './AdminPayrollView';
 
 interface AdminLayoutProps {
   onSwitchToPos?: () => void;
@@ -60,6 +62,8 @@ export type AdminTab =
   | 'inventory'
   | 'purchasing'
   | 'cashHouse'
+  | 'payroll'
+  | 'profitLoss'
   | 'liveMusic'
   | 'promos'
   | 'users'
@@ -83,6 +87,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'inventory', label: 'Stok', icon: Boxes },
   { id: 'purchasing', label: 'Pengadaan', icon: Truck },
   { id: 'cashHouse', label: 'Rumah Kas', icon: WalletCards },
+  { id: 'payroll', label: 'Payroll & Kasbon', icon: Wallet },
+  { id: 'profitLoss', label: 'Laba/Rugi', icon: TrendingUp },
   { id: 'liveMusic', label: 'Live Music', icon: Music2 },
   { id: 'promos', label: 'Promo', icon: BadgePercent },
   { id: 'users', label: 'Karyawan', icon: Users },
@@ -101,6 +107,8 @@ const TAB_SLUG_MAP: Record<AdminTab, string> = {
   inventory: 'stok',
   purchasing: 'pengadaan',
   cashHouse: 'rumah-kas',
+  payroll: 'penggajian',
+  profitLoss: 'laba-rugi',
   liveMusic: 'live-music',
   promos: 'promo',
   users: 'karyawan',
@@ -131,6 +139,10 @@ const SLUG_TAB_MAP: Record<string, AdminTab> = {
   purchasing: 'purchasing',
   'rumah-kas': 'cashHouse',
   'cash-house': 'cashHouse',
+  penggajian: 'payroll',
+  payroll: 'payroll',
+  'laba-rugi': 'profitLoss',
+  'profit-loss': 'profitLoss',
   'live-music': 'liveMusic',
   promo: 'promos',
   promos: 'promos',
@@ -224,6 +236,10 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         return <AdminPurchasingView />;
       case 'cashHouse':
         return <AdminCashHouseView />;
+      case 'payroll':
+        return <AdminPayrollView />;
+      case 'profitLoss':
+        return <AdminProfitLossView />;
       case 'shifts':
         return <AdminShiftsView />;
       case 'orders':

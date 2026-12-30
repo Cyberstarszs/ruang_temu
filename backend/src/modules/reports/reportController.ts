@@ -5,6 +5,80 @@ function getTodayJakartaDate(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 }
 
+export async function getProfitLoss(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const { date, from, to } = req.query;
+    const fromDate = from ? String(from) : (date ? String(date) : getTodayJakartaDate());
+    const toDate = to ? String(to) : fromDate;
+    const [salesRes, ledgerExpenseRes, expenseRes] = await Promise.all([
+      pool.query(
+        `SELECT COUNT(*)::int AS total_transactions,
+                COALESCE(SUM(GREATEST(0, subtotal - discount_amount)), 0) AS net_sales,
+                COALESCE(SUM(total_hpp), 0) AS total_cogs,
+                COALESCE(SUM(total_amount), 0) AS total_collected
+         FROM orders
+         WHERE status = 'PAID'
+           AND DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'Asia/Jakarta') BETWEEN $1 AND $2`,
+        [fromDate, toDate]
+      ),
+      pool.query(
+        `SELECT
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) IN ('OPERASIONAL', 'OPERASIONAL TOKO', 'KEMBALIAN KASIR', 'LAIN-LAIN', 'LAIN_LAIN')), 0) AS operational_expenses,
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) IN ('RESTOK DAPUR', 'RESTOK BAR', 'RESTOK_DAPUR', 'RESTOK_BAR', 'PEMBELIAN PO', 'PEMBELIAN_PO', 'BAHAN BAKU DARURAT')), 0) AS inventory_purchases,
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) = 'PAYROLL'), 0) AS payroll_expenses,
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) IN ('DIVIDEN', 'PENGELUARAN_OWNER', 'SETORAN_OWNER')), 0) AS owner_withdrawals,
+           COALESCE(SUM(amount), 0) AS total_cash_out
+         FROM cash_ledger_entries cle
+         JOIN cash_accounts ca ON ca.id = cle.account_id
+         WHERE cle.direction = 'OUT'
+           AND ca.account_type = 'HOUSE'
+           AND DATE(cle.created_at AT TIME ZONE 'Asia/Jakarta') BETWEEN $1 AND $2`,
+        [fromDate, toDate]
+      ),
+      pool.query(
+        `SELECT
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) IN ('OPERASIONAL', 'OPERASIONAL TOKO', 'KEMBALIAN KASIR', 'LAIN-LAIN', 'LAIN_LAIN')), 0) AS operational_expenses,
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) IN ('RESTOK DAPUR', 'RESTOK BAR', 'RESTOK_DAPUR', 'RESTOK_BAR', 'PEMBELIAN PO', 'PEMBELIAN_PO', 'BAHAN BAKU DARURAT')), 0) AS inventory_purchases,
+           COALESCE(SUM(amount) FILTER (WHERE UPPER(category) IN ('SETORAN_OWNER', 'DIVIDEN', 'PENGELUARAN_OWNER')), 0) AS owner_withdrawals,
+           COALESCE(SUM(amount), 0) AS total_cash_out
+         FROM cash_movements
+         WHERE type = 'CASH_OUT'
+           AND DATE(created_at AT TIME ZONE 'Asia/Jakarta') BETWEEN $1 AND $2`,
+        [fromDate, toDate]
+      ),
+    ]);
+    const sales = salesRes.rows[0] || {};
+    const expenses = expenseRes.rows[0] || {};
+    const ledgerExpenses = ledgerExpenseRes.rows[0] || {};
+    const netSales = Number(sales.net_sales || 0);
+    const totalCogs = Number(sales.total_cogs || 0);
+    const grossProfit = netSales - totalCogs;
+    const payrollExpenses = Number(ledgerExpenses.payroll_expenses || 0);
+    const operationalExpenses = Number(expenses.operational_expenses || 0) + Number(ledgerExpenses.operational_expenses || 0) + payrollExpenses;
+    res.json({
+      success: true,
+      data: {
+        fromDate,
+        toDate,
+        totalTransactions: Number(sales.total_transactions || 0),
+        netSales,
+        totalCollected: Number(sales.total_collected || 0),
+        totalCogs,
+        grossProfit,
+        grossMarginPercentage: netSales > 0 ? Number(((grossProfit / netSales) * 100).toFixed(1)) : 0,
+        operationalExpenses,
+        netProfit: grossProfit - operationalExpenses,
+        inventoryPurchases: Number(expenses.inventory_purchases || 0) + Number(ledgerExpenses.inventory_purchases || 0),
+        payrollExpenses,
+        ownerWithdrawals: Number(expenses.owner_withdrawals || 0) + Number(ledgerExpenses.owner_withdrawals || 0),
+        totalCashOut: Number(expenses.total_cash_out || 0) + Number(ledgerExpenses.total_cash_out || 0),
+      },
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function getDailySummary(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { date, from, to } = req.query; // Supports single 'date' or range 'from' & 'to' (defaults to today in Asia/Jakarta)

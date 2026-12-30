@@ -8,6 +8,7 @@ import { NO_SAVE_PASSWORD_ATTRS } from '@/lib/noPasswordPopup';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { Order, StoreSettings } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
+import * as XLSX from '@e965/xlsx';
 import {
   Select,
   SelectContent,
@@ -242,6 +243,27 @@ export function AdminOrdersView() {
         : [];
 
       if (res.success && res.data) {
+        let dateRangeOrders = res.data;
+        // Muat seluruh transaksi pada rentang tanggal aktif agar daftar dan CSV
+        // tidak berhenti pada halaman pertama saja.
+        if (!append && res.meta && res.data.length < Number(res.meta.total || 0)) {
+          const allOrders = [...res.data];
+          let nextOffset = allOrders.length;
+          const totalForRange = Number(res.meta.total || 0);
+          while (nextOffset < totalForRange) {
+            const nextRes = await api.orders.getOrders({
+              limit: PAGE_SIZE,
+              offset: nextOffset,
+              from: dateRange.from || undefined,
+              to: dateRange.to || undefined,
+            });
+            if (!nextRes.success || !nextRes.data?.length) break;
+            allOrders.push(...nextRes.data);
+            nextOffset += nextRes.data.length;
+          }
+          dateRangeOrders = allOrders;
+        }
+
         if (append) {
           setOrders((prev) => {
             const seen = new Set(prev.map((o) => o.id));
@@ -249,7 +271,7 @@ export function AdminOrdersView() {
             return [...prev, ...uniqueNext];
           });
         } else {
-          setOrders([...localPendingOrders, ...res.data]);
+          setOrders([...localPendingOrders, ...dateRangeOrders]);
         }
         if (res.meta) {
           setTotalOrders(Number(res.meta.total || res.data.length));
@@ -497,71 +519,62 @@ export function AdminOrdersView() {
     };
   }, [cashierFilter, orders, paidOrders.length, totalRevenue]);
 
-  // Export to CSV
-  const handleExportCsv = () => {
+  const getExportRows = () => filteredOrders.map((o) => {
+    const d = new Date(o.paid_at || o.created_at);
+    const itemsSummary = o.items
+      ? o.items.map((i) => {
+          const mods = formatModifiers(i.modifiers);
+          return `${i.quantity}x ${i.productName}${mods ? ` (${mods})` : ''}${i.notes ? ` [${i.notes}]` : ''}`;
+        }).join('; ')
+      : '-';
+    const methods = o.payments && o.payments.length > 0
+      ? Array.from(new Set(o.payments.map((p) => p.method))).join(' + ')
+      : '-';
+    return {
+      'No Order': o.order_number,
+      Tanggal: d.toLocaleDateString('id-ID'),
+      Jam: d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      'Tipe Layanan': o.order_type,
+      Meja: o.table_number || '-',
+      Pelanggan: o.customer_name || 'Umum',
+      Kasir: o.cashier_name || '-',
+      'Total Belanja (Rp)': Number(o.total_amount),
+      Status: o.status,
+      'Metode Bayar': methods,
+      'Daftar Menu': itemsSummary,
+    };
+  });
+
+  const handleExportExcel = () => {
     if (filteredOrders.length === 0) {
       alert('Tidak ada data transaksi untuk diekspor.');
       return;
     }
-
-    const headers = [
-      'No Order',
-      'Tanggal',
-      'Jam',
-      'Tipe Layanan',
-      'Meja',
-      'Pelanggan',
-      'Kasir',
-      'Total Belanja (Rp)',
-      'Status',
-      'Metode Bayar',
-      'Daftar Menu',
-    ];
-
-    const rows = filteredOrders.map((o) => {
-      const d = new Date(o.paid_at || o.created_at);
-      const dateStr = d.toLocaleDateString('id-ID');
-      const timeStr = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-      const itemsSummary = o.items
-        ? o.items
-            .map((i) => {
-              const mods = formatModifiers(i.modifiers);
-              return `${i.quantity}x ${i.productName}${mods ? ` (${mods})` : ''}${i.notes ? ` [${i.notes}]` : ''}`;
-            })
-            .join('; ')
-        : '-';
-      const methods =
-        o.payments && o.payments.length > 0
-          ? Array.from(new Set(o.payments.map((p) => p.method))).join(' + ')
-          : '-';
-
-      return [
-        `"${o.order_number}"`,
-        `"${dateStr}"`,
-        `"${timeStr}"`,
-        `"${o.order_type}"`,
-        `"${o.table_number || '-'}"`,
-        `"${o.customer_name || 'Umum'}"`,
-        `"${o.cashier_name || '-'}"`,
-        Number(o.total_amount),
-        `"${o.status}"`,
-        `"${methods}"`,
-        `"${itemsSummary.replace(/"/g, '""')}"`,
-      ].join(',');
-    });
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.setAttribute('href', url);
     const dateSuffix = dateRange.from
       ? `${dateRange.from}${dateRange.to && dateRange.to !== dateRange.from ? `_sd_${dateRange.to}` : ''}`
       : 'Semua';
-    link.setAttribute('download', `Ruang_Temu_Transaksi_${dateSuffix}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const worksheet = XLSX.utils.json_to_sheet(getExportRows());
+    worksheet['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 10 }, { wch: 16 }, { wch: 10 }, { wch: 22 }, { wch: 22 }, { wch: 20 }, { wch: 14 }, { wch: 20 }, { wch: 60 }];
+    for (let row = 2; row <= filteredOrders.length + 1; row++) {
+      const cell = worksheet[`H${row}`];
+      if (cell) cell.z = '"Rp" #,##0';
+    }
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Transaksi');
+    XLSX.writeFile(workbook, `Ruang_Temu_Transaksi_${dateSuffix}.xlsx`);
+  };
+
+  const handlePrintReport = () => {
+    if (filteredOrders.length === 0) {
+      alert('Tidak ada data transaksi untuk dicetak.');
+      return;
+    }
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] || char));
+    const rows = getExportRows();
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) return;
+    printWindow.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan Transaksi</title><style>body{font:12px Arial,sans-serif;margin:24px;color:#17211b}h1{font-size:20px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #dce3dd;padding:6px;text-align:left}th{background:#eef2ee}@media print{@page{size:landscape;margin:12mm}}</style></head><body><h1>Laporan Transaksi Ruang Temu</h1><p>${escapeHtml(dateRange.from || 'Semua')} s.d. ${escapeHtml(dateRange.to || dateRange.from || 'Semua')} · ${rows.length} transaksi</p><table><thead><tr><th>No Order</th><th>Tanggal</th><th>Kasir</th><th>Total (Rp)</th><th>Status</th><th>Pembayaran</th></tr></thead><tbody>${rows.map((row) => `<tr><td>${escapeHtml(row['No Order'])}</td><td>${escapeHtml(row.Tanggal)} ${escapeHtml(row.Jam)}</td><td>${escapeHtml(row.Kasir)}</td><td>${escapeHtml(row['Total Belanja (Rp)'].toLocaleString('id-ID'))}</td><td>${escapeHtml(row.Status)}</td><td>${escapeHtml(row['Metode Bayar'])}</td></tr>`).join('')}</tbody></table><script>window.onload=()=>window.print();window.onafterprint=()=>window.close();</script></body></html>`);
+    printWindow.document.close();
   };
 
   const handlePrintReceipt = () => {
@@ -681,7 +694,7 @@ export function AdminOrdersView() {
           />
 
           <button
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -698,10 +711,14 @@ export function AdminOrdersView() {
               transition: 'all 0.12s ease',
               whiteSpace: 'nowrap',
             }}
-            title="Ekspor laporan transaksi ke CSV"
+            title="Ekspor laporan transaksi ke Excel"
           >
             <Download size={13} />
-            Ekspor CSV
+            Ekspor Excel
+          </button>
+
+          <button onClick={handlePrintReport} style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '0 12px', background: '#f7f7f5', color: '#374151', border: '1px solid #dcdfd5', borderRadius: '8px', fontWeight: 600, fontSize: '12px', cursor: 'pointer', height: '36px', whiteSpace: 'nowrap' }} title="Cetak atau simpan laporan transaksi sebagai PDF">
+            <Printer size={13} /> PDF / Cetak
           </button>
 
           <button

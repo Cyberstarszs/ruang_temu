@@ -303,12 +303,32 @@ export function AdminShiftsView() {
       return true;
     });
   }, [journalData, cashierFilter, searchQuery]);
+  const pendingDepositCount = depositRequests.filter((r) => r.status === 'PENDING').length;
+  const depositRequestsInPeriod = useMemo(() => depositRequests.filter((request) => {
+    const requestDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(request.created_at));
+    return (!dateRange.from || requestDate >= dateRange.from) && (!dateRange.to || requestDate <= dateRange.to);
+  }), [depositRequests, dateRange.from, dateRange.to]);
+  const depositOwnerSummary = useMemo(() => {
+    const summary = new Map<string, { name: string; amount: number; count: number }>();
+    depositRequestsInPeriod.forEach((request) => {
+      if (request.status !== 'APPROVED') return;
+      const key = request.recipient_owner_id || request.recipient_owner_name || 'unknown';
+      const current = summary.get(key) || { name: request.recipient_owner_name || 'Owner', amount: 0, count: 0 };
+      current.amount += Number(request.amount || 0);
+      current.count += 1;
+      summary.set(key, current);
+    });
+    return Array.from(summary.values()).sort((a, b) => b.amount - a.amount);
+  }, [depositRequestsInPeriod]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      {depositRequests.some((r) => r.status === 'PENDING') && (
+      {pendingDepositCount > 0 && (
         <div style={{ background: '#fffdf5', border: '1px solid #f3d58a', borderRadius: '12px', padding: '14px 18px' }}>
-          <div style={{ fontWeight: 800, color: '#92400e', marginBottom: 10 }}>Pengajuan Setoran Owner</div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', color: '#92400e', marginBottom: 10 }}>
+            <div style={{ fontWeight: 800 }}>Pengajuan Setoran Owner <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 22, height: 22, padding: '0 6px', marginLeft: 5, borderRadius: 999, background: '#f59e0b', color: '#fff', fontSize: 11 }}>{pendingDepositCount}</span></div>
+            <a href="/rumah-kas" style={{ color: '#1b4332', fontSize: 11.5, fontWeight: 700, textDecoration: 'none' }}>Lihat Rumah Kas →</a>
+          </div>
           {depositRequests.filter((r) => r.status === 'PENDING').map((r) => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '9px 0', borderTop: '1px solid #f5e7b5', fontSize: 12 }}>
               <span><b>Setoran Harian</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')} {r.receipt_url && <button type="button" onClick={() => setViewingReceipt(r.receipt_url)} style={{ marginLeft: 8, border: 0, background: 'transparent', color: '#1b4332', textDecoration: 'underline', cursor: 'pointer' }}>Lihat bukti</button>}</span>
@@ -354,7 +374,7 @@ export function AdminShiftsView() {
                 cursor: 'pointer',
               }}
             >
-              Riwayat & Audit Shift ({filteredShifts.length})
+              Ringkasan Shift ({filteredShifts.length})
             </button>
             <button
               onClick={() => setActiveTab('JOURNAL')}
@@ -879,6 +899,19 @@ export function AdminShiftsView() {
         </>
       ) : (
         <>
+          <div style={{ background: '#ffffff', border: '1px solid #e7e8e3', borderRadius: 12, padding: '14px 16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}>
+              <div><h2 style={{ margin: 0, fontSize: 15, color: '#1c2826' }}>Setoran Owner</h2><p style={{ margin: '4px 0 0', color: '#64746b', fontSize: 11.5 }}>Status pengajuan dan total setoran pada periode terpilih.</p></div>
+              <a href="/rumah-kas" style={{ color: '#1b4332', fontSize: 11.5, fontWeight: 700, textDecoration: 'none' }}>Buka Rumah Kas →</a>
+            </div>
+            {depositRequestsInPeriod.length === 0 ? <div style={{ padding: '10px 0', color: '#94a3b8', fontSize: 12 }}>Belum ada pengajuan setoran pada periode ini.</div> : <div style={{ display: 'grid', gap: 8 }}>
+              {depositRequestsInPeriod.slice(0, 5).map((request) => {
+                const status = request.status === 'APPROVED' ? { label: 'Disetujui · Masuk Rumah Kas', color: '#15803d', bg: '#f0fdf4' } : request.status === 'REJECTED' ? { label: 'Ditolak', color: '#b91c1c', bg: '#fef2f2' } : { label: 'Menunggu persetujuan', color: '#92400e', bg: '#fffbeb' };
+                return <div key={request.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '9px 10px', border: '1px solid #eef0eb', borderRadius: 9, fontSize: 12 }}><div><b>{request.requested_by_name || 'Kasir'}</b> → {request.recipient_owner_name || 'Owner'}<div style={{ marginTop: 3, color: '#64746b', fontSize: 11 }}>{new Date(request.created_at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })} · Rp {Number(request.amount || 0).toLocaleString('id-ID')}</div></div><span style={{ padding: '5px 8px', borderRadius: 999, color: status.color, background: status.bg, fontSize: 10.5, fontWeight: 800 }}>{status.label}</span></div>;
+              })}
+            </div>}
+            {depositOwnerSummary.length > 0 && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10, paddingTop: 10, borderTop: '1px solid #f0f0eb' }}>{depositOwnerSummary.map((owner) => <div key={owner.name} style={{ padding: '7px 9px', borderRadius: 8, background: '#f7f7f5', color: '#57695b', fontSize: 11.5 }}><b>{owner.name}</b> · Rp {owner.amount.toLocaleString('id-ID')} ({owner.count} setoran)</div>)}</div>}
+          </div>
           {/* 2. 4 KARTU METRIK UTAMA (Simpel & Minimalis) */}
       <div
         style={{

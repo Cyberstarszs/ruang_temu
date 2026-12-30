@@ -30,6 +30,12 @@ export async function createSupplier(req: Request, res: Response, next: NextFunc
       RETURNING *
     `, [name.trim(), phone.trim(), email?.trim() || null, address?.trim() || null, payment_terms || 'CASH']);
 
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'CREATE_SUPPLIER', 'suppliers', $2, $3::jsonb)`,
+      [req.user?.id || null, result.rows[0].id, JSON.stringify({ after: { name: result.rows[0].name, phone: result.rows[0].phone, email: result.rows[0].email, address: result.rows[0].address, paymentTerms: result.rows[0].payment_terms } })]
+    );
+
     res.status(201).json({
       success: true,
       message: 'Supplier berhasil ditambahkan.',
@@ -50,6 +56,11 @@ export async function updateSupplier(req: Request, res: Response, next: NextFunc
       return;
     }
 
+    const previous = await pool.query(
+      `SELECT name, phone, email, address, payment_terms FROM suppliers WHERE id = $1`,
+      [id]
+    );
+
     const result = await pool.query(`
       UPDATE suppliers
       SET name = $1, phone = $2, email = $3, address = $4, payment_terms = $5
@@ -61,6 +72,15 @@ export async function updateSupplier(req: Request, res: Response, next: NextFunc
       res.status(404).json({ success: false, message: 'Supplier tidak ditemukan.' });
       return;
     }
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'UPDATE_SUPPLIER', 'suppliers', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({
+        before: { name: previous.rows[0]?.name, phone: previous.rows[0]?.phone, email: previous.rows[0]?.email, address: previous.rows[0]?.address, paymentTerms: previous.rows[0]?.payment_terms },
+        after: { name: result.rows[0].name, phone: result.rows[0].phone, email: result.rows[0].email, address: result.rows[0].address, paymentTerms: result.rows[0].payment_terms },
+      })]
+    );
 
     res.json({
       success: true,
@@ -77,7 +97,7 @@ export async function deleteSupplier(req: Request, res: Response, next: NextFunc
   try {
     const { id } = req.params;
 
-    const supCheck = await pool.query(`SELECT name FROM suppliers WHERE id = $1`, [id]);
+    const supCheck = await pool.query(`SELECT name, phone, email, address, payment_terms, is_active FROM suppliers WHERE id = $1`, [id]);
     if (supCheck.rows.length === 0) {
       res.status(404).json({ success: false, message: 'Supplier tidak ditemukan.' });
       return;
@@ -95,6 +115,11 @@ export async function deleteSupplier(req: Request, res: Response, next: NextFunc
     }
 
     await pool.query(`DELETE FROM suppliers WHERE id = $1`, [id]);
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'DELETE_SUPPLIER', 'suppliers', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before: { name: supCheck.rows[0].name, phone: supCheck.rows[0].phone, email: supCheck.rows[0].email, address: supCheck.rows[0].address, paymentTerms: supCheck.rows[0].payment_terms, isActive: supCheck.rows[0].is_active } })]
+    );
 
     res.json({
       success: true,
@@ -431,7 +456,7 @@ export async function receivePurchaseOrder(req: Request, res: Response, next: Ne
 export async function payPurchaseOrder(req: Request, res: Response, next: NextFunction): Promise<void> {
   const { id } = req.params;
   const userId = req.user?.id;
-  const { paymentMethod = 'BANK_TRANSFER', notes, deductFromActiveShift = false, shiftId: requestedShiftId, receipt_url, sourceAccountId } = req.body || {};
+  const { paymentMethod = 'BANK_TRANSFER', notes, deductFromActiveShift = false, shiftId: requestedShiftId, receipt_url, sourceAccountId, paymentAmount } = req.body || {};
 
   const allowedMethods = ['CASH', 'BANK_TRANSFER', 'QRIS', 'DEBIT_CARD'];
   const cleanMethod = String(paymentMethod).toUpperCase();
@@ -469,12 +494,20 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
 
     let linkedShiftId: string | null = null;
     const totalAmount = Number(po.total_amount || 0);
+    const alreadyPaid = Math.min(totalAmount, Number(po.paid_amount || (po.payment_status === 'PAID' ? totalAmount : 0)));
+    const outstandingAmount = Math.max(0, totalAmount - alreadyPaid);
+    const amountToPay = paymentAmount === undefined || paymentAmount === null || paymentAmount === '' ? outstandingAmount : Number(paymentAmount);
+    if (!Number.isFinite(amountToPay) || amountToPay <= 0 || amountToPay > outstandingAmount + 0.01) {
+      await client.query('ROLLBACK');
+      res.status(400).json({ success: false, message: `Nominal pembayaran harus lebih dari 0 dan tidak boleh melebihi sisa hutang Rp ${outstandingAmount.toLocaleString('id-ID')}.` });
+      return;
+    }
 
     if (sourceAccountId) {
       await recordCashLedgerEntry(client, {
         accountId: String(sourceAccountId),
         direction: 'OUT',
-        amount: totalAmount,
+        amount: amountToPay,
         category: 'PEMBELIAN_PO',
         description: `Pelunasan ${po.po_number}${notes ? `: ${notes}` : ''}`,
         performedBy: userId,
@@ -482,7 +515,7 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
       });
     }
 
-    if (Boolean(deductFromActiveShift) && cleanMethod === 'CASH' && totalAmount > 0) {
+    if (Boolean(deductFromActiveShift) && cleanMethod === 'CASH' && amountToPay > 0) {
       const shiftRes = requestedShiftId
         ? await client.query(
             `SELECT id, opening_cash FROM cashier_shifts WHERE id = $1 AND status = 'OPEN' FOR UPDATE`,
@@ -516,11 +549,11 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
         Number(pettyRes.rows[0].cash_in || 0) -
         Number(pettyRes.rows[0].cash_out || 0);
 
-      if (totalAmount > available) {
+      if (amountToPay > available) {
         await client.query('ROLLBACK');
         res.status(400).json({
           success: false,
-          message: `Saldo laci kasir aktif (Rp ${Math.max(0, available).toLocaleString('id-ID')}) tidak mencukupi untuk pelunasan PO Rp ${totalAmount.toLocaleString('id-ID')}. Gunakan Kas Besar/Transfer.`,
+          message: `Saldo laci kasir aktif (Rp ${Math.max(0, available).toLocaleString('id-ID')}) tidak mencukupi untuk pembayaran PO Rp ${amountToPay.toLocaleString('id-ID')}. Gunakan Kas Besar/Transfer.`,
         });
         return;
       }
@@ -528,21 +561,29 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
       await client.query(
         `INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount, receipt_url)
          VALUES ($1, 'CASH_OUT', 'CASH', 'PEMBELIAN_PO', $2, $3, $4)`,
-        [activeShift.id, `Pelunasan ${po.po_number}${notes ? `: ${notes}` : ''}`, totalAmount, receipt_url || null]
+        [activeShift.id, `Pembayaran ${po.po_number}${notes ? `: ${notes}` : ''}`, amountToPay, receipt_url || null]
       );
       linkedShiftId = activeShift.id;
     }
 
+    const newPaidAmount = Math.min(totalAmount, alreadyPaid + amountToPay);
+    const newPaymentState = newPaidAmount >= totalAmount - 0.01 ? 'PAID' : 'PARTIAL';
+    await client.query(`
+      INSERT INTO purchase_order_payments (purchase_order_id, amount, payment_method, paid_by_user_id, notes, receipt_url)
+      VALUES ($1, $2, $3, $4, $5, $6)
+    `, [id, amountToPay, cleanMethod, userId, notes?.trim() || null, receipt_url || null]);
     const updated = await client.query(`
       UPDATE purchase_orders
-      SET payment_status = 'PAID',
-          paid_at = CURRENT_TIMESTAMP,
-          payment_method = $1,
-          paid_by_user_id = $2,
-          payment_notes = $3
-      WHERE id = $4
+      SET payment_status = CASE WHEN $1 = 'PAID' THEN 'PAID' ELSE 'UNPAID' END,
+          payment_state = $1,
+          paid_amount = $2,
+          paid_at = CASE WHEN $1 = 'PAID' THEN CURRENT_TIMESTAMP ELSE paid_at END,
+          payment_method = $3,
+          paid_by_user_id = $4,
+          payment_notes = $5
+      WHERE id = $6
       RETURNING *
-    `, [cleanMethod, userId, notes?.trim() || null, id]);
+    `, [newPaymentState, newPaidAmount, cleanMethod, userId, notes?.trim() || null, id]);
 
     await client.query(`
       INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
@@ -553,6 +594,9 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
       JSON.stringify({
         po_number: po.po_number,
         total_amount: totalAmount,
+        payment_amount: amountToPay,
+        paid_amount: newPaidAmount,
+        outstanding_amount: Math.max(0, totalAmount - newPaidAmount),
         payment_method: cleanMethod,
         deductedFromShiftId: linkedShiftId,
         notes: notes?.trim() || null,
@@ -563,7 +607,9 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
 
     res.json({
       success: true,
-      message: `Pelunasan Purchase Order ${po.po_number} (${cleanMethod}) berhasil dicatat.`,
+      message: newPaymentState === 'PAID'
+        ? `Pelunasan Purchase Order ${po.po_number} (${cleanMethod}) berhasil dicatat.`
+        : `Pembayaran sebagian Purchase Order ${po.po_number} berhasil dicatat.`,
       data: updated.rows[0],
     });
   } catch (err) {

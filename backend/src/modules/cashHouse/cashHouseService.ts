@@ -37,6 +37,7 @@ export async function getAccountBalance(client: PoolClient, accountId: string): 
 
 export async function recordCashLedgerEntry(client: PoolClient, input: { accountId: string; direction: 'IN' | 'OUT'; amount: number; category: string; description: string; performedBy?: string | null; receiptUrl?: string | null }) {
   if (input.direction === 'OUT') {
+    await client.query(`SELECT id FROM cash_accounts WHERE id = $1 FOR UPDATE`, [input.accountId]);
     const balance = await getAccountBalance(client, input.accountId);
     if (balance < input.amount) throw { statusCode: 400, message: `Saldo akun sumber tidak mencukupi. Saldo tersedia Rp ${balance.toLocaleString('id-ID')}.` };
   }
@@ -48,10 +49,15 @@ export async function recordCashTransfer(client: PoolClient, input: {
   description: string; performedBy?: string | null; receiptUrl?: string | null;
   referenceType?: string | null; referenceId?: string | null; checkBalance?: boolean;
 }) {
+  await client.query(
+    `SELECT id FROM cash_accounts WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+    [[input.sourceAccountId, input.destinationAccountId]]
+  );
+  const sourceBalanceBefore = await getAccountBalance(client, input.sourceAccountId);
   if (input.checkBalance !== false) {
-    const balance = await getAccountBalance(client, input.sourceAccountId);
-    if (balance < input.amount) throw { statusCode: 400, message: `Saldo akun sumber tidak mencukupi. Saldo tersedia Rp ${balance.toLocaleString('id-ID')}.` };
+    if (sourceBalanceBefore < input.amount) throw { statusCode: 400, message: `Saldo akun sumber tidak mencukupi. Saldo tersedia Rp ${sourceBalanceBefore.toLocaleString('id-ID')}.` };
   }
+  const destinationBalanceBefore = await getAccountBalance(client, input.destinationAccountId);
   const transfer = await client.query(
     `INSERT INTO cash_transfers (source_account_id, destination_account_id, amount, category, description, performed_by, receipt_url, reference_type, reference_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
@@ -59,5 +65,19 @@ export async function recordCashTransfer(client: PoolClient, input: {
   );
   const id = transfer.rows[0].id;
   await client.query(`INSERT INTO cash_ledger_entries (account_id, direction, amount, category, description, transfer_id, performed_by, receipt_url) VALUES ($1,'OUT',$2,$3,$4,$5,$6,$7),($8,'IN',$2,$3,$4,$5,$6,$7)`, [input.sourceAccountId, input.amount, input.category, input.description, id, input.performedBy || null, input.receiptUrl || null, input.destinationAccountId]);
+  await client.query(
+    `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+     VALUES ($1, 'CASH_TRANSFER', 'cash_transfers', $2, $3::jsonb)`,
+    [input.performedBy || null, id, JSON.stringify({
+      amount: input.amount,
+      category: input.category,
+      sourceAccountId: input.sourceAccountId,
+      destinationAccountId: input.destinationAccountId,
+      sourceBalance: { before: sourceBalanceBefore, after: sourceBalanceBefore - input.amount },
+      destinationBalance: { before: destinationBalanceBefore, after: destinationBalanceBefore + input.amount },
+      referenceType: input.referenceType || null,
+      referenceId: input.referenceId || null,
+    })]
+  );
   return transfer.rows[0];
 }

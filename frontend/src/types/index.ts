@@ -684,6 +684,9 @@ export interface PurchaseOrder {
   status: 'DRAFT' | 'ORDERED' | 'RECEIVED' | 'CANCELLED';
   total_amount: number;
   payment_status: 'UNPAID' | 'PAID';
+  payment_state?: 'UNPAID' | 'PARTIAL' | 'PAID';
+  paid_amount?: number;
+  due_date?: string | null;
   paid_at?: string | null;
   payment_method?: string | null;
   payment_notes?: string | null;

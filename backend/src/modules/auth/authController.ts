@@ -120,6 +120,7 @@ export async function verifyPin(req: Request, res: Response, next: NextFunction)
         managerId: authorizedUser.id,
         managerName: authorizedUser.name,
         role: authorizedUser.role,
+        stockOverrideToken: jwt.sign({ sub: authorizedUser.id, purpose: 'STOCK_OVERRIDE' }, getJwtSecret(), { expiresIn: '12h' }),
       },
     });
   } catch (err) {
@@ -212,6 +213,12 @@ export async function createUser(req: Request, res: Response, next: NextFunction
       stockEnabled,
       stockPinHash,
     ]);
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'CREATE_USER', 'users', $2, $3::jsonb)`,
+      [req.user?.id || null, result.rows[0].id, JSON.stringify({ after: { name: result.rows[0].name, username: result.rows[0].username, role: result.rows[0].role, isActive: result.rows[0].is_active, stockAccessEnabled: result.rows[0].stock_access_enabled } })]
+    );
 
     res.status(201).json({
       success: true,
@@ -392,6 +399,16 @@ export async function updateUser(req: Request, res: Response, next: NextFunction
 
     const result = await pool.query(query, values);
 
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'UPDATE_USER', 'users', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({
+        before: { name: targetUser.name, username: targetUser.username, role: targetUser.role, isActive: targetUser.is_active, stockAccessEnabled: targetUser.stock_access_enabled },
+        after: { name: result.rows[0].name, username: result.rows[0].username, role: result.rows[0].role, isActive: result.rows[0].is_active, stockAccessEnabled: result.rows[0].stock_access_enabled },
+        credentialsChanged: { password: Boolean(password), pin: pin_code !== undefined, stockPin: stock_access_pin_mode === 'change', face: Boolean(face_descriptor || face_photo || clear_face) },
+      })]
+    );
+
     res.json({
       success: true,
       message: `Data staf ${result.rows[0].name} berhasil diperbarui.`,
@@ -449,6 +466,12 @@ export async function toggleUserActive(req: Request, res: Response, next: NextFu
       UPDATE users SET is_active = $1, updated_at = NOW() WHERE id = $2
       RETURNING id, name, username, role, pin_code IS NOT NULL as has_pin, is_active
     `, [Boolean(is_active), id]);
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'TOGGLE_USER_ACTIVE', 'users', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before: { isActive: targetUser.rows[0].is_active }, after: { isActive: result.rows[0].is_active, name: result.rows[0].name, role: result.rows[0].role } })]
+    );
 
     res.json({
       success: true,

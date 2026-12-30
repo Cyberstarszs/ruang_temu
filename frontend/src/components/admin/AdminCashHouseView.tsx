@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { NumberInput } from '@/components/ui/number-input';
-import { ArrowDownToLine, ArrowLeftRight, RefreshCw, WalletCards } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, LoaderCircle, RefreshCw, WalletCards } from 'lucide-react';
 
 const money = (value: unknown) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
 const categories = [
@@ -48,6 +48,8 @@ export function AdminCashHouseView() {
 
   useEffect(() => { void load(); }, []);
   const accounts = data.accounts || [];
+  const canSubmitEntry = Boolean(entryAccount && Number(entryAmount) > 0 && entryDescription.trim());
+  const canSubmitTransfer = Boolean(sourceAccount && destinationAccountId && Number(transferAmount) > 0 && transferDescription.trim());
 
   const submitEntry = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -90,7 +92,10 @@ export function AdminCashHouseView() {
           {entryType === 'CASH_OUT' && <Select value={entryCategory} onValueChange={setEntryCategory}><SelectTrigger><SelectValue placeholder="Kategori" /></SelectTrigger><SelectContent>{categories.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select>}
           <NumberInput required allowDecimal value={entryAmount} onChange={(e) => setEntryAmount(e.target.value)} placeholder="Nominal" style={{ height: 40, width: '100%', boxSizing: 'border-box', border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
           <input required value={entryDescription} onChange={(e) => setEntryDescription(e.target.value)} placeholder="Keterangan transaksi" style={{ height: 40, border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
-          <button disabled={saving || loading} style={{ minHeight: 42, border: 0, borderRadius: 8, background: entryType === 'CASH_OUT' ? '#b45309' : '#15803d', color: '#fff', fontWeight: 800 }}><ArrowDownToLine size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} /> Simpan Mutasi</button>
+          <button type="submit" disabled={saving || loading || !canSubmitEntry} aria-busy={saving} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, padding: '0 16px', border: 0, borderRadius: 10, background: entryType === 'CASH_OUT' ? '#b45309' : '#15803d', color: '#fff', fontWeight: 800, cursor: saving || loading || !canSubmitEntry ? 'not-allowed' : 'pointer', opacity: saving || loading || !canSubmitEntry ? 0.6 : 1, boxShadow: saving || loading || !canSubmitEntry ? 'none' : '0 4px 10px rgba(180, 83, 9, 0.18)', transition: 'opacity 160ms ease, transform 160ms ease, box-shadow 160ms ease' }}>
+            {saving ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowDownToLine size={16} />}
+            {saving ? 'Menyimpan...' : entryType === 'CASH_OUT' ? 'Simpan Kas Keluar' : 'Simpan Kas Masuk'}
+          </button>
         </form>
         <form onSubmit={submitTransfer} style={{ background: '#fff', border: '1px solid #e7e8e3', borderRadius: 12, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h2 style={{ margin: 0, fontSize: 15 }}>Transfer Antar Akun</h2>
@@ -98,7 +103,10 @@ export function AdminCashHouseView() {
           <Select value={destinationAccountId} onValueChange={setDestinationAccountId}><SelectTrigger><SelectValue placeholder="Ke akun" /></SelectTrigger><SelectContent>{accounts.filter((a: any) => ['HOUSE', 'OWNER', 'BANK', 'QRIS'].includes(a.account_type) && a.id !== sourceAccount).map((a: any) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}</SelectContent></Select>
           <NumberInput required allowDecimal value={transferAmount} onChange={(e) => setTransferAmount(e.target.value)} placeholder="Nominal" style={{ height: 40, width: '100%', boxSizing: 'border-box', border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
           <input required value={transferDescription} onChange={(e) => setTransferDescription(e.target.value)} placeholder="Contoh: Setor Owner B ke Owner A" style={{ height: 40, border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
-          <button disabled={saving || loading} style={{ minHeight: 42, border: 0, borderRadius: 8, background: '#57695b', color: '#fff', fontWeight: 800 }}><ArrowLeftRight size={15} style={{ verticalAlign: 'middle', marginRight: 5 }} /> Transfer Saldo</button>
+          <button type="submit" disabled={saving || loading || !canSubmitTransfer} aria-busy={saving} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, padding: '0 16px', border: 0, borderRadius: 10, background: '#57695b', color: '#fff', fontWeight: 800, cursor: saving || loading || !canSubmitTransfer ? 'not-allowed' : 'pointer', opacity: saving || loading || !canSubmitTransfer ? 0.6 : 1, boxShadow: saving || loading || !canSubmitTransfer ? 'none' : '0 4px 10px rgba(87, 105, 91, 0.2)', transition: 'opacity 160ms ease, transform 160ms ease, box-shadow 160ms ease' }}>
+            {saving ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowLeftRight size={16} />}
+            {saving ? 'Memindahkan...' : 'Transfer Saldo'}
+          </button>
         </form>
       </div>
       <div style={{ background: '#fff', border: '1px solid #e7e8e3', borderRadius: 12, overflow: 'hidden' }}><div style={{ padding: '14px 16px', borderBottom: '1px solid #f0f0eb', fontWeight: 800, fontSize: 15 }}>Riwayat Mutasi Rumah Kas</div>{loading ? <div style={{ padding: 24, color: '#64746b' }}>Memuat data...</div> : <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}><thead><tr style={{ background: '#fbfbf9', textAlign: 'left' }}><th style={{ padding: 10 }}>Waktu</th><th style={{ padding: 10 }}>Akun</th><th style={{ padding: 10 }}>Jenis</th><th style={{ padding: 10 }}>Kategori</th><th style={{ padding: 10 }}>Keterangan</th><th style={{ padding: 10, textAlign: 'right' }}>Nominal</th></tr></thead><tbody>{(data.ledger || []).map((row: any) => <tr key={row.id} style={{ borderTop: '1px solid #f0f0eb' }}><td style={{ padding: 10 }}>{new Date(row.created_at).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}</td><td style={{ padding: 10, fontWeight: 700 }}>{row.account_name}</td><td style={{ padding: 10, color: row.direction === 'IN' ? '#15803d' : '#b91c1c', fontWeight: 700 }}>{row.direction === 'IN' ? 'Masuk' : 'Keluar'}</td><td style={{ padding: 10 }}>{row.category}</td><td style={{ padding: 10 }}>{row.description}</td><td style={{ padding: 10, textAlign: 'right', fontWeight: 700 }}>{row.direction === 'IN' ? '+' : '-'}{money(row.amount)}</td></tr>)}</tbody></table></div>}</div>

@@ -84,6 +84,12 @@ export async function createCategory(req: Request, res: Response, next: NextFunc
       [rawName, printTarget, nextOrder]
     );
 
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'CREATE_PRODUCT_CATEGORY', 'product_categories', $2, $3::jsonb)`,
+      [req.user?.id || null, inserted.rows[0].id, JSON.stringify({ after: inserted.rows[0] })]
+    );
+
     res.status(201).json({
       success: true,
       message: `Kategori "${rawName}" berhasil ditambahkan.`,
@@ -126,6 +132,11 @@ export async function deleteCategory(req: Request, res: Response, next: NextFunc
     }
 
     await pool.query(`DELETE FROM product_categories WHERE id = $1`, [id]);
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'DELETE_PRODUCT_CATEGORY', 'product_categories', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before: category })]
+    );
     res.json({ success: true, message: `Kategori "${category.name}" berhasil dihapus.` });
     emitToClients('catalog:products_changed', null);
   } catch (err) {
@@ -303,6 +314,7 @@ export async function toggleSoldOut(req: Request, res: Response, next: NextFunct
   try {
     const { id } = req.params;
     const { isForceSoldOut } = req.body;
+    const previous = await pool.query(`SELECT name, is_force_sold_out FROM products WHERE id = $1`, [id]);
 
     const updated = await pool.query(
       `UPDATE products 
@@ -316,6 +328,12 @@ export async function toggleSoldOut(req: Request, res: Response, next: NextFunct
       res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
       return;
     }
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'TOGGLE_PRODUCT_SOLD_OUT', 'products', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before: { name: previous.rows[0]?.name, isForceSoldOut: previous.rows[0]?.is_force_sold_out }, after: { name: updated.rows[0].name, isForceSoldOut: updated.rows[0].is_force_sold_out } })]
+    );
 
     res.json({
       success: true,
@@ -370,6 +388,12 @@ export async function createProduct(req: Request, res: Response, next: NextFunct
       image_url || null,
     ]);
 
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'CREATE_PRODUCT', 'products', $2, $3::jsonb)`,
+      [req.user?.id || null, result.rows[0].id, JSON.stringify({ after: { sku: result.rows[0].sku, name: result.rows[0].name, category: result.rows[0].category, price: result.rows[0].price, printTarget: result.rows[0].print_target } })]
+    );
+
     res.status(201).json({
       success: true,
       message: `Produk ${name} berhasil ditambahkan.`,
@@ -392,7 +416,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
     const cleanCategory = typeof category === 'string' ? category.trim().slice(0, 50) : category;
 
     const existingProduct = await pool.query(
-      `SELECT category, print_target FROM products WHERE id = $1 LIMIT 1`,
+      `SELECT id, sku, name, category, price, print_target, is_favorite, is_force_sold_out, image_url FROM products WHERE id = $1 LIMIT 1`,
       [id]
     );
     if (existingProduct.rows.length === 0) {
@@ -459,6 +483,15 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
       return;
     }
 
+    const auditFields = ['sku', 'name', 'category', 'price', 'print_target', 'is_favorite', 'is_force_sold_out', 'image_url'];
+    const before = Object.fromEntries(auditFields.map((field) => [field, existingProduct.rows[0][field]]));
+    const after = Object.fromEntries(auditFields.map((field) => [field, result.rows[0][field]]));
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'UPDATE_PRODUCT', 'products', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before, after })]
+    );
+
     emitToClients('catalog:products_changed', null);
     res.json({
       success: true,
@@ -477,6 +510,7 @@ export async function updateProduct(req: Request, res: Response, next: NextFunct
 export async function deleteProduct(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id } = req.params;
+    const previous = await pool.query(`SELECT name, sku, is_active FROM products WHERE id = $1`, [id]);
     const result = await pool.query(`
       UPDATE products SET is_active = FALSE, updated_at = NOW()
       WHERE id = $1 RETURNING *
@@ -486,6 +520,12 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
       res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
       return;
     }
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'DEACTIVATE_PRODUCT', 'products', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before: { name: previous.rows[0]?.name, sku: previous.rows[0]?.sku, isActive: previous.rows[0]?.is_active }, after: { name: result.rows[0].name, sku: result.rows[0].sku, isActive: result.rows[0].is_active } })]
+    );
 
     res.json({
       success: true,
@@ -501,6 +541,7 @@ export async function deleteProduct(req: Request, res: Response, next: NextFunct
 export async function reactivateProduct(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id } = req.params;
+    const previous = await pool.query(`SELECT name, sku, is_active FROM products WHERE id = $1`, [id]);
     const result = await pool.query(`
       UPDATE products SET is_active = TRUE, updated_at = NOW()
       WHERE id = $1 RETURNING *
@@ -510,6 +551,12 @@ export async function reactivateProduct(req: Request, res: Response, next: NextF
       res.status(404).json({ success: false, message: 'Produk tidak ditemukan.' });
       return;
     }
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'REACTIVATE_PRODUCT', 'products', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ before: { name: previous.rows[0]?.name, sku: previous.rows[0]?.sku, isActive: previous.rows[0]?.is_active }, after: { name: result.rows[0].name, sku: result.rows[0].sku, isActive: result.rows[0].is_active } })]
+    );
 
     res.json({
       success: true,
@@ -611,6 +658,13 @@ export async function updateProductRecipes(req: Request, res: Response, next: Ne
 
     await client.query('BEGIN');
 
+    const previousRecipes = await client.query(
+      `SELECT ingredient_id, quantity, is_packaging_only
+       FROM product_recipes WHERE product_id = $1 AND variant_id IS NOT DISTINCT FROM $2
+       ORDER BY ingredient_id`,
+      [id, resolvedVariantId]
+    );
+
     if (resolvedVariantId) {
       const varCheck = await client.query(
         `SELECT id FROM product_variants WHERE id = $1 AND product_id = $2 AND is_active = TRUE`,
@@ -635,6 +689,12 @@ export async function updateProductRecipes(req: Request, res: Response, next: Ne
         `, [id, resolvedVariantId, r.ingredient_id, Number(r.quantity), Boolean(r.is_packaging_only)]);
       }
     }
+
+    await client.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'UPDATE_RECIPE', 'product_recipes', $2, $3::jsonb)`,
+      [req.user?.id || null, id, JSON.stringify({ variantId: resolvedVariantId, before: previousRecipes.rows, after: recipes.filter((r: any) => r.ingredient_id && Number(r.quantity) > 0).map((r: any) => ({ ingredient_id: r.ingredient_id, quantity: Number(r.quantity), is_packaging_only: Boolean(r.is_packaging_only) })) })]
+    );
 
     await client.query('COMMIT');
     emitToClients('catalog:products_changed', null);
@@ -701,6 +761,11 @@ export async function createProductVariant(req: Request, res: Response, next: Ne
     );
 
     const row = inserted.rows[0];
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'CREATE_PRODUCT_VARIANT', 'product_variants', $2, $3::jsonb)`,
+      [req.user?.id || null, row.id, JSON.stringify({ productId: id, after: { name: row.name, price: row.price, sortOrder: row.sort_order } })]
+    );
     emitToClients('catalog:products_changed', null);
     res.status(201).json({
       success: true,
@@ -749,6 +814,11 @@ export async function updateProductVariant(req: Request, res: Response, next: Ne
       return;
     }
 
+    const previous = await pool.query(
+      `SELECT name, price, sort_order FROM product_variants WHERE id = $1 AND product_id = $2 AND is_active = TRUE`,
+      [variantId, id]
+    );
+
     const updated = await pool.query(
       `UPDATE product_variants
        SET name = $1, price = $2, updated_at = NOW()
@@ -761,6 +831,12 @@ export async function updateProductVariant(req: Request, res: Response, next: Ne
       res.status(404).json({ success: false, message: 'Varian produk tidak ditemukan.' });
       return;
     }
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'UPDATE_PRODUCT_VARIANT', 'product_variants', $2, $3::jsonb)`,
+      [req.user?.id || null, variantId, JSON.stringify({ productId: id, before: previous.rows[0], after: { name: updated.rows[0].name, price: updated.rows[0].price, sortOrder: updated.rows[0].sort_order } })]
+    );
 
     const row = updated.rows[0];
     emitToClients('catalog:products_changed', null);
@@ -780,6 +856,10 @@ export async function updateProductVariant(req: Request, res: Response, next: Ne
 export async function deleteProductVariant(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const { id, variantId } = req.params;
+    const previous = await pool.query(
+      `SELECT name, price, sort_order FROM product_variants WHERE id = $1 AND product_id = $2`,
+      [variantId, id]
+    );
     const deleted = await pool.query(
       `DELETE FROM product_variants WHERE id = $1 AND product_id = $2 RETURNING *`,
       [variantId, id]
@@ -789,6 +869,12 @@ export async function deleteProductVariant(req: Request, res: Response, next: Ne
       res.status(404).json({ success: false, message: 'Varian produk tidak ditemukan.' });
       return;
     }
+
+    await pool.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'DELETE_PRODUCT_VARIANT', 'product_variants', $2, $3::jsonb)`,
+      [req.user?.id || null, variantId, JSON.stringify({ productId: id, before: previous.rows[0] })]
+    );
 
     emitToClients('catalog:products_changed', null);
     res.json({

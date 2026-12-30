@@ -157,9 +157,11 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
   const [tableWarningNonce, setTableWarningNonce] = useState(0);
   const [tableWarningIntent, setTableWarningIntent] = useState<'payment' | 'split'>('payment');
   const [ignoreStockEnabled, setIgnoreStockEnabled] = useState(false);
+  const [stockOverrideToken, setStockOverrideToken] = useState<string | null>(null);
 
   useEffect(() => {
     setIgnoreStockEnabled(localStorage.getItem('ruang_temu_ignore_stock_mode') === 'true');
+    setStockOverrideToken(localStorage.getItem('ruang_temu_stock_override_token'));
   }, []);
 
   const toPosProduct = useCallback((product: Product) => {
@@ -649,6 +651,7 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
         unitPriceAdjustment: item.customization?.unitPriceAdjustment || 0,
       })),
       ignoreStock: ignoreStockEnabled,
+      stockOverrideToken: ignoreStockEnabled ? stockOverrideToken || undefined : undefined,
       payments: paymentData.payments,
       paymentMethod: paymentData.paymentMethod,
       cashReceived: paymentData.cashReceived,
@@ -954,9 +957,16 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
       {/* Top Navbar */}
       <PosHeader
         ignoreStockEnabled={ignoreStockEnabled}
-        onIgnoreStockChange={(enabled) => {
+        onIgnoreStockChange={(enabled, authorizationToken) => {
           setIgnoreStockEnabled(enabled);
           localStorage.setItem('ruang_temu_ignore_stock_mode', String(enabled));
+          if (enabled && authorizationToken) {
+            setStockOverrideToken(authorizationToken);
+            localStorage.setItem('ruang_temu_stock_override_token', authorizationToken);
+          } else if (!enabled) {
+            setStockOverrideToken(null);
+            localStorage.removeItem('ruang_temu_stock_override_token');
+          }
         }}
         onOpenHistory={() => setOrderHistoryOpen(true)}
         onOpenPrinter={() => setPrinterStatusOpen(true)}

@@ -40,3 +40,4 @@ android-gateway/app/src/main/assets/web/
 *.apk
 *.jks
 *.keystore
+tools/db/backups/

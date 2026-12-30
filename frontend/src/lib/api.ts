@@ -253,7 +253,7 @@ export const api = {
         }
       ),
     verifyPin: (pin: string) =>
-      request<{ success: boolean; data: { authorizedId: string; authorizedName: string }; message: string }>(
+      request<{ success: boolean; data: { authorizedId: string; authorizedName: string; stockOverrideToken?: string }; message: string }>(
         '/auth/verify-pin',
         {
           method: 'POST',
@@ -425,7 +425,7 @@ export const api = {
       request<{ success: boolean; data: any; message: string }>(`/purchasing/orders/${id}/receive`, {
         method: 'POST',
       }),
-    payOrder: (id: string, payload?: { paymentMethod?: string; notes?: string; deductFromActiveShift?: boolean; sourceAccountId?: string }) =>
+    payOrder: (id: string, payload?: { paymentMethod?: string; notes?: string; deductFromActiveShift?: boolean; sourceAccountId?: string; paymentAmount?: number }) =>
       request<{ success: boolean; data: any; message: string }>(`/purchasing/orders/${id}/pay`, {
         method: 'POST',
         body: JSON.stringify(payload || {}),
@@ -442,6 +442,28 @@ export const api = {
       request<{ success: boolean; message: string }>('/cash-house/entries', { method: 'POST', body: JSON.stringify(payload) }),
     transfer: (payload: { sourceAccountId: string; destinationAccountId: string; amount: number; description: string; receiptUrl?: string }) =>
       request<{ success: boolean; message: string }>('/cash-house/transfers', { method: 'POST', body: JSON.stringify(payload) }),
+  },
+
+  payroll: {
+    getOverview: (month: string) => request<{ success: boolean; data: any }>(`/payroll/overview?month=${encodeURIComponent(month)}`),
+    setHourlyRate: (userId: string, hourlyRate: number) =>
+      request<{ success: boolean; message: string }>(`/payroll/employees/${userId}/rate`, {
+        method: 'PUT', body: JSON.stringify({ hourlyRate }),
+      }),
+    createPeriod: (month: string) =>
+      request<{ success: boolean; data: any; message: string }>('/payroll/periods', {
+        method: 'POST', body: JSON.stringify({ month }),
+      }),
+    updateItem: (periodId: string, itemId: string, payload: { commissionAmount: number; advanceDeduction: number }) =>
+      request<{ success: boolean; message: string }>(`/payroll/periods/${periodId}/items/${itemId}`, {
+        method: 'PATCH', body: JSON.stringify(payload),
+      }),
+    payPeriod: (periodId: string) =>
+      request<{ success: boolean; message: string }>(`/payroll/periods/${periodId}/pay`, { method: 'POST' }),
+    createAdvance: (payload: { employeeId: string; amount: number; description: string }) =>
+      request<{ success: boolean; message: string }>('/payroll/advances', {
+        method: 'POST', body: JSON.stringify(payload),
+      }),
   },
 
   // Shifts
@@ -622,10 +644,12 @@ export const api = {
 
   // Audit Logs
   audit: {
-    getLogs: (params?: { action?: string; limit?: number }) => {
+    getLogs: (params?: { action?: string; limit?: number; from?: string; to?: string }) => {
       const q = new URLSearchParams();
       if (params?.action) q.append('action', params.action);
       if (params?.limit) q.append('limit', params.limit.toString());
+      if (params?.from) q.append('from', params.from);
+      if (params?.to) q.append('to', params.to);
       const queryStr = q.toString() ? `?${q.toString()}` : '';
       return request<{ success: boolean; data: any[] }>(`/audit-logs${queryStr}`);
     },
@@ -884,6 +908,14 @@ export const api = {
         q = params.toString() ? `?${params.toString()}` : '';
       }
       return request<{ success: boolean; data: any }>(`/reports/daily-summary${q}`);
+    },
+    getProfitLoss: (params?: { date?: string; from?: string; to?: string }) => {
+      const query = new URLSearchParams();
+      if (params?.date) query.append('date', params.date);
+      if (params?.from) query.append('from', params.from);
+      if (params?.to) query.append('to', params.to);
+      const suffix = query.toString() ? `?${query.toString()}` : '';
+      return request<{ success: boolean; data: any }>(`/reports/profit-loss${suffix}`);
     },
     getHourlyHeatmap: (dateOrParams?: string | { date?: string; from?: string; to?: string }) => {
       let q = '';

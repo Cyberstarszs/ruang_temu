@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { AuditLog } from '@/types';
+import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
 import {
   Search,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
   Coffee,
   CheckCircle2,
   Info,
+  Wallet,
 } from 'lucide-react';
 
 // Kamus Penerjemah Aksi Sistem -> Bahasa Bisnis Ramah Pemilik/Manajer
@@ -163,7 +165,7 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
     color: '#4338ca',
     bg: '#e0e7ff',
     icon: Coffee,
-    formatSummary: (d) => `Menu "${d?.name || 'Baru'}" ditambahkan ke daftar katalog kasir`,
+    formatSummary: (d) => `Menu "${d?.after?.name || d?.name || 'Baru'}" ditambahkan ke daftar katalog kasir`,
   },
   UPDATE_PRODUCT: {
     title: 'Perubahan Data Menu',
@@ -172,7 +174,71 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
     color: '#4338ca',
     bg: '#e0e7ff',
     icon: Coffee,
-    formatSummary: (d) => `Perubahan informasi atau harga jual pada menu "${d?.name || ''}"`,
+    formatSummary: (d) => `Perubahan informasi atau harga jual pada menu "${d?.after?.name || d?.name || ''}"`,
+  },
+  TOGGLE_PRODUCT_SOLD_OUT: {
+    title: 'Status Ketersediaan Menu Berubah', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#b45309', bg: '#fef3c7', icon: Coffee,
+    formatSummary: (d) => `Menu "${d?.after?.name || 'Menu'}" ${d?.after?.isForceSoldOut ? 'ditandai habis' : 'kembali tersedia'}`,
+  },
+  DEACTIVATE_PRODUCT: {
+    title: 'Menu Dinonaktifkan', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#b91c1c', bg: '#fee2e2', icon: Coffee,
+    formatSummary: (d) => `Menu "${d?.after?.name || 'Menu'}" dinonaktifkan`,
+  },
+  REACTIVATE_PRODUCT: {
+    title: 'Menu Diaktifkan Kembali', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#15803d', bg: '#dcfce7', icon: Coffee,
+    formatSummary: (d) => `Menu "${d?.after?.name || 'Menu'}" diaktifkan kembali`,
+  },
+  CREATE_USER: {
+    title: 'Pengguna Baru', category: 'Pengguna & Akses', categoryKey: 'SETTINGS', color: '#4338ca', bg: '#e0e7ff', icon: Info,
+    formatSummary: (d) => `${d?.after?.name || 'Pengguna'} dibuat dengan peran ${d?.after?.role || 'staf'}`,
+  },
+  UPDATE_USER: {
+    title: 'Perubahan Akun Pengguna', category: 'Pengguna & Akses', categoryKey: 'SETTINGS', color: '#4338ca', bg: '#e0e7ff', icon: Info,
+    formatSummary: (d) => `Data atau akses ${d?.after?.name || d?.before?.name || 'pengguna'} diperbarui`,
+  },
+  TOGGLE_USER_ACTIVE: {
+    title: 'Status Akun Berubah', category: 'Pengguna & Akses', categoryKey: 'SETTINGS', color: '#b45309', bg: '#fef3c7', icon: Info,
+    formatSummary: (d) => `Akun ${d?.after?.name || 'pengguna'} ${d?.after?.isActive ? 'diaktifkan' : 'dinonaktifkan'}`,
+  },
+  CREATE_PRODUCT_CATEGORY: {
+    title: 'Kategori Menu Ditambahkan', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#15803d', bg: '#dcfce7', icon: Coffee,
+    formatSummary: (d) => `Kategori "${d?.after?.name || 'Menu'}" ditambahkan`,
+  },
+  DELETE_PRODUCT_CATEGORY: {
+    title: 'Kategori Menu Dihapus', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#b91c1c', bg: '#fee2e2', icon: Coffee,
+    formatSummary: (d) => `Kategori "${d?.before?.name || 'Menu'}" dihapus`,
+  },
+  CREATE_PRODUCT_VARIANT: {
+    title: 'Varian Menu Ditambahkan', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#15803d', bg: '#dcfce7', icon: Coffee,
+    formatSummary: (d) => `Varian "${d?.after?.name || 'Menu'}" ditambahkan`,
+  },
+  UPDATE_PRODUCT_VARIANT: {
+    title: 'Varian Menu Diubah', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#4338ca', bg: '#e0e7ff', icon: Coffee,
+    formatSummary: (d) => `Varian "${d?.after?.name || d?.before?.name || 'Menu'}" diperbarui`,
+  },
+  DELETE_PRODUCT_VARIANT: {
+    title: 'Varian Menu Dihapus', category: 'Katalog Menu & Resep', categoryKey: 'SETTINGS', color: '#b91c1c', bg: '#fee2e2', icon: Coffee,
+    formatSummary: (d) => `Varian "${d?.before?.name || 'Menu'}" dihapus`,
+  },
+  CREATE_SUPPLIER: {
+    title: 'Supplier Ditambahkan', category: 'Pengadaan & Pemasok', categoryKey: 'PURCHASING', color: '#15803d', bg: '#dcfce7', icon: ShoppingCart,
+    formatSummary: (d) => `Supplier "${d?.after?.name || 'Supplier'}" ditambahkan`,
+  },
+  UPDATE_SUPPLIER: {
+    title: 'Supplier Diperbarui', category: 'Pengadaan & Pemasok', categoryKey: 'PURCHASING', color: '#0369a1', bg: '#e0f2fe', icon: ShoppingCart,
+    formatSummary: (d) => `Data supplier "${d?.after?.name || d?.before?.name || 'Supplier'}" diperbarui`,
+  },
+  DELETE_SUPPLIER: {
+    title: 'Supplier Dihapus', category: 'Pengadaan & Pemasok', categoryKey: 'PURCHASING', color: '#b91c1c', bg: '#fee2e2', icon: ShoppingCart,
+    formatSummary: (d) => `Supplier "${d?.before?.name || 'Supplier'}" dihapus`,
+  },
+  PAY_RATE_UPDATED: {
+    title: 'Tarif Payroll Diubah', category: 'Pengguna & Akses', categoryKey: 'SETTINGS', color: '#b45309', bg: '#fef3c7', icon: Wallet,
+    formatSummary: (d) => `Tarif per jam ${d?.employeeName || 'karyawan'} berubah dari ${d?.before?.hourlyRate == null ? 'belum diatur' : `Rp ${Number(d.before.hourlyRate).toLocaleString('id-ID')}`} menjadi Rp ${Number(d?.after?.hourlyRate || 0).toLocaleString('id-ID')}`,
+  },
+  PAYROLL_ITEM_UPDATED: {
+    title: 'Komponen Payroll Diubah', category: 'Pengguna & Akses', categoryKey: 'SETTINGS', color: '#b45309', bg: '#fef3c7', icon: Wallet,
+    formatSummary: (d) => `Komisi/potongan payroll berubah; gaji bersih kini Rp ${Number(d?.after?.netAmount || 0).toLocaleString('id-ID')}`,
   },
   UPDATE_RECIPE: {
     title: 'Formulasi Resep & HPP',
@@ -226,6 +292,14 @@ const ACTION_DICTIONARY: { [key: string]: ActionMeta } = {
       }
       return `Sif kasir${cashier} ditutup seimbang (Rp 0 selisih)`;
     },
+  },
+  CASH_HOUSE_ENTRY: {
+    title: 'Mutasi Rumah Kas', category: 'Keuangan', categoryKey: 'OTHER', color: '#0369a1', bg: '#e0f2fe', icon: Wallet,
+    formatSummary: (d) => `${d?.direction === 'IN' ? 'Kas masuk' : 'Kas keluar'} Rp ${Number(d?.amount || 0).toLocaleString('id-ID')} · ${d?.category || 'Mutasi'}`,
+  },
+  CASH_TRANSFER: {
+    title: 'Transfer Antar Akun Kas', category: 'Keuangan', categoryKey: 'OTHER', color: '#0369a1', bg: '#e0f2fe', icon: Wallet,
+    formatSummary: (d) => `Transfer Rp ${Number(d?.amount || 0).toLocaleString('id-ID')} dari akun ${d?.sourceAccountId || '-'} ke ${d?.destinationAccountId || '-'}`,
   },
   SHIFT_OPEN: {
     title: 'Buka Sif Kasir Baru',
@@ -316,11 +390,33 @@ export function AdminAuditView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'SALES' | 'INVENTORY' | 'PURCHASING' | 'SETTINGS'>('ALL');
   const [viewJsonMode, setViewJsonMode] = useState(false);
+  const [dateRange, setDateRange] = useState<DateRange>(() => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+    return { from: today, to: today };
+  });
+
+  const formatJakartaDate = (date: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(date);
+  const setQuickRange = (type: 'today' | '7days' | '30days') => {
+    const today = new Date();
+    const to = formatJakartaDate(today);
+    if (type === 'today') return setDateRange({ from: to, to });
+    const fromDate = new Date(today);
+    fromDate.setDate(fromDate.getDate() - (type === '7days' ? 6 : 29));
+    setDateRange({ from: formatJakartaDate(fromDate), to });
+  };
+  const isCurrentPreset = (type: 'today' | '7days' | '30days') => {
+    if (!dateRange.from || !dateRange.to) return false;
+    const today = formatJakartaDate(new Date());
+    if (type === 'today') return dateRange.from === today && dateRange.to === today;
+    const past = new Date();
+    past.setDate(past.getDate() - (type === '7days' ? 6 : 29));
+    return dateRange.from === formatJakartaDate(past) && dateRange.to === today;
+  };
 
   const loadLogs = async () => {
     setIsLoading(true);
     try {
-      const res = await api.audit.getLogs({ limit: 150 });
+      const res = await api.audit.getLogs({ limit: 200, from: dateRange.from || undefined, to: dateRange.to || undefined });
       if (res.success && res.data) {
         setLogs(res.data);
       }
@@ -333,7 +429,7 @@ export function AdminAuditView() {
 
   useEffect(() => {
     loadLogs();
-  }, []);
+  }, [dateRange.from, dateRange.to]);
 
   useEffect(() => {
     if (!selectedLog) return;
@@ -484,6 +580,17 @@ export function AdminAuditView() {
           border: '1px solid #e7e8e3',
         }}
       >
+        {/* Rentang tanggal, mengikuti pola halaman Transaksi */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', width: '100%', paddingBottom: '10px', borderBottom: '1px solid #f0f0eb' }}>
+          {(['today', '7days', '30days'] as const).map((preset) => {
+            const labels = { today: 'Hari Ini', '7days': '7 Hari', '30days': '30 Hari' };
+            const active = isCurrentPreset(preset);
+            return <button key={preset} type="button" onClick={() => setQuickRange(preset)} style={{ padding: '6px 12px', borderRadius: '8px', border: active ? '1px solid #57695b' : '1px solid #e2e4dc', background: active ? '#57695b' : '#f7f7f5', color: active ? '#fff' : '#4b5563', fontSize: '12px', fontWeight: 600, cursor: 'pointer', transition: 'all 0.12s ease' }}>{labels[preset]}</button>;
+          })}
+          <div style={{ width: '1px', height: '20px', background: '#e5e7eb', margin: '0 2px' }} />
+          <DateRangePicker value={dateRange} onChange={setDateRange} placeholder="Tanggal" align="left" showApplyButton={false} />
+          <span style={{ marginLeft: '4px', color: '#64746b', fontSize: '11px' }}>Waktu mengikuti Asia/Jakarta</span>
+        </div>
         {/* Left: Search Box & Category Tabs */}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px' }}>
           {/* Kotak Pencarian */}

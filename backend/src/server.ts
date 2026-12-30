@@ -20,6 +20,9 @@ import { initializeOrderSocketListener } from './modules/orders/orderSocketListe
 import { ensureWhatsappSchema } from './database/ensureWhatsappSchema';
 import { ensureDepositSchema } from './database/ensureDepositSchema';
 import { ensureCashHouseSchema } from './database/ensureCashHouseSchema';
+import { ensurePurchasingSchema } from './database/ensurePurchasingSchema';
+import { ensurePayrollSchema } from './database/ensurePayrollSchema';
+import { ensureExpenseApprovalSchema } from './database/ensureExpenseApprovalSchema';
 import { resumeWaAccounts, stopWaService } from './modules/whatsapp/whatsappService';
 
 dotenv.config();
@@ -59,6 +62,9 @@ async function bootstrap() {
   await ensureWhatsappSchema();
   await ensureDepositSchema();
   await ensureCashHouseSchema();
+  await ensurePurchasingSchema();
+  await ensurePayrollSchema();
+  await ensureExpenseApprovalSchema();
 
   server.listen(PORT, () => {
     console.log(`====================================================`);

@@ -1,8 +1,9 @@
 import { pool, getClient } from '../../config/database';
+import jwt from 'jsonwebtoken';
 import { eventBus } from '../../core/eventBus';
 import { emitToClients } from '../../services/websocketService';
 import { ORDER_EVENTS, PreparedOrderItem } from './orderEvents';
-import { AuthUser } from '../../middlewares/auth';
+import { AuthUser, getJwtSecret } from '../../middlewares/auth';
 import {
   calculateReferralPoints,
   ReferralConfig,
@@ -35,6 +36,7 @@ export interface DirectCheckoutInput {
   suppressPrint?: boolean;
   suppressCashierPrint?: boolean;
   ignoreStock?: boolean;
+  stockOverrideToken?: string;
   shiftId: string;
   tableId?: string | null;
   tableNumberFallback?: string | null;
@@ -78,6 +80,7 @@ export class OrderService {
     const client = await getClient();
     try {
       await client.query('BEGIN');
+
       const orderResult = await client.query(
         `SELECT id, order_number, status, total_amount, shift_id FROM orders WHERE id = $1 FOR UPDATE`,
         [id],
@@ -161,6 +164,20 @@ export class OrderService {
       }
 
       await client.query('BEGIN');
+
+      if (input.ignoreStock) {
+        let authorized = false;
+        try {
+          const decoded = jwt.verify(String(input.stockOverrideToken || ''), getJwtSecret()) as { sub?: string; purpose?: string };
+          if (decoded.purpose === 'STOCK_OVERRIDE' && decoded.sub) {
+            const ownerCheck = await client.query(`SELECT id FROM users WHERE id = $1 AND role = 'OWNER' AND is_active = TRUE`, [decoded.sub]);
+            authorized = ownerCheck.rows.length > 0;
+          }
+        } catch {}
+        if (!authorized) {
+          throw { statusCode: 403, message: 'Pengabaian stok memerlukan otorisasi Owner yang masih berlaku.' };
+        }
+      }
 
       const cleanClientOfflineId = clientOfflineId ? String(clientOfflineId).trim() : null;
       if (cleanClientOfflineId) {

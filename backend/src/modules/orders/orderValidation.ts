@@ -13,6 +13,7 @@ export const directCheckoutSchema = z.object({
   suppressPrint: z.boolean().optional(),
   suppressCashierPrint: z.boolean().optional(),
   ignoreStock: z.boolean().optional(),
+  stockOverrideToken: z.string().max(2000).optional(),
   shiftId: z.string().uuid({ message: 'Shift ID wajib berupa UUID yang valid' }).optional(),
   tableId: z.string().uuid().nullable().optional(),
   tableNumberFallback: z.string().nullable().optional(),

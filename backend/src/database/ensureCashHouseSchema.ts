@@ -55,6 +55,39 @@ export async function ensureCashHouseSchema(): Promise<void> {
       FROM users u
       WHERE u.role = 'OWNER' AND u.is_active = TRUE
       ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, owner_id = EXCLUDED.owner_id, is_active = TRUE, updated_at = CURRENT_TIMESTAMP;
+
+      -- Backfill setoran Owner lama secara idempotent ke ledger Rumah Kas.
+      -- Laci kasir sengaja tidak dihitung dalam total Rumah Kas karena histori
+      -- penjualan lama belum seluruhnya dimirror ke ledger kasir.
+      INSERT INTO cash_accounts (code, name, account_type, shift_id)
+      SELECT 'SHIFT_' || s.id::text, 'Laci ' || u.name, 'CASHIER', s.id
+      FROM cashier_shifts s
+      JOIN users u ON u.id = s.cashier_id
+      WHERE EXISTS (
+        SELECT 1 FROM cash_movements cm
+        WHERE cm.shift_id = s.id AND cm.type = 'CASH_OUT' AND cm.category = 'SETORAN_OWNER' AND cm.recipient_owner_id IS NOT NULL
+      )
+      ON CONFLICT (code) DO NOTHING;
+
+      INSERT INTO cash_transfers (source_account_id, destination_account_id, amount, category, description, performed_by, receipt_url, reference_type, reference_id, created_at)
+      SELECT source.id, destination.id, cm.amount, 'SETORAN_OWNER', COALESCE(cm.description, 'Setoran Owner lama'), NULL, cm.receipt_url, 'CASH_MOVEMENT', cm.id::text, cm.created_at
+      FROM cash_movements cm
+      JOIN cash_accounts source ON source.code = 'SHIFT_' || cm.shift_id::text
+      JOIN cash_accounts destination ON destination.code = 'OWNER_' || cm.recipient_owner_id::text
+      WHERE cm.type = 'CASH_OUT' AND cm.category = 'SETORAN_OWNER' AND cm.recipient_owner_id IS NOT NULL
+      ON CONFLICT (reference_type, reference_id) DO NOTHING;
+
+      INSERT INTO cash_ledger_entries (account_id, direction, amount, category, description, transfer_id, performed_by, receipt_url, created_at)
+      SELECT t.source_account_id, 'OUT', t.amount, t.category, t.description, t.id, t.performed_by, t.receipt_url, t.created_at
+      FROM cash_transfers t
+      WHERE t.reference_type = 'CASH_MOVEMENT'
+        AND NOT EXISTS (SELECT 1 FROM cash_ledger_entries l WHERE l.transfer_id = t.id AND l.account_id = t.source_account_id AND l.direction = 'OUT');
+
+      INSERT INTO cash_ledger_entries (account_id, direction, amount, category, description, transfer_id, performed_by, receipt_url, created_at)
+      SELECT t.destination_account_id, 'IN', t.amount, t.category, t.description, t.id, t.performed_by, t.receipt_url, t.created_at
+      FROM cash_transfers t
+      WHERE t.reference_type = 'CASH_MOVEMENT'
+        AND NOT EXISTS (SELECT 1 FROM cash_ledger_entries l WHERE l.transfer_id = t.id AND l.account_id = t.destination_account_id AND l.direction = 'IN');
     `);
     await client.query('COMMIT');
   } catch (err) {

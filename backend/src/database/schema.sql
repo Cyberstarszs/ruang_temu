@@ -388,6 +388,76 @@ CREATE TABLE IF NOT EXISTS cash_ledger_entries (
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS cash_expense_requests (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    requested_by UUID NOT NULL REFERENCES users(id),
+    source_account_id UUID NOT NULL REFERENCES cash_accounts(id),
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    category VARCHAR(50) NOT NULL,
+    description TEXT NOT NULL,
+    receipt_url TEXT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    approved_by UUID NULL REFERENCES users(id),
+    approved_at TIMESTAMPTZ NULL,
+    rejection_reason TEXT NULL,
+    cash_ledger_entry_id UUID NULL REFERENCES cash_ledger_entries(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_cash_expense_requests_status_created
+    ON cash_expense_requests(status, created_at DESC);
+
+-- 14C. PAYROLL DAN KASBON KARYAWAN
+CREATE TABLE IF NOT EXISTS employee_pay_rates (
+    user_id UUID PRIMARY KEY REFERENCES users(id),
+    hourly_rate NUMERIC(12,2) NOT NULL CHECK (hourly_rate > 0),
+    updated_by UUID NULL REFERENCES users(id),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS payroll_periods (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    period_month DATE NOT NULL UNIQUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT', 'PAID')),
+    created_by UUID NULL REFERENCES users(id),
+    paid_by UUID NULL REFERENCES users(id),
+    paid_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS payroll_items (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    payroll_period_id UUID NOT NULL REFERENCES payroll_periods(id),
+    user_id UUID NOT NULL REFERENCES users(id),
+    total_hours NUMERIC(8,2) NOT NULL DEFAULT 0 CHECK (total_hours >= 0),
+    hourly_rate_snapshot NUMERIC(12,2) NOT NULL CHECK (hourly_rate_snapshot > 0),
+    base_amount NUMERIC(14,2) NOT NULL CHECK (base_amount >= 0),
+    commission_amount NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (commission_amount >= 0),
+    advance_deduction NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (advance_deduction >= 0),
+    net_amount NUMERIC(14,2) NOT NULL CHECK (net_amount >= 0),
+    cash_ledger_entry_id UUID NULL REFERENCES cash_ledger_entries(id),
+    UNIQUE (payroll_period_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS employee_cash_advances (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    user_id UUID NOT NULL REFERENCES users(id),
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    outstanding_amount NUMERIC(14,2) NOT NULL CHECK (outstanding_amount >= 0 AND outstanding_amount <= amount),
+    description TEXT NOT NULL,
+    cash_ledger_entry_id UUID NULL REFERENCES cash_ledger_entries(id),
+    created_by UUID NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS payroll_advance_deductions (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    payroll_item_id UUID NOT NULL REFERENCES payroll_items(id),
+    cash_advance_id UUID NOT NULL REFERENCES employee_cash_advances(id),
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (payroll_item_id, cash_advance_id)
+);
+CREATE INDEX IF NOT EXISTS idx_payroll_items_period ON payroll_items(payroll_period_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_employee_advances_user_date ON employee_cash_advances(user_id, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_payroll_deductions_advance ON payroll_advance_deductions(cash_advance_id);
+
 -- 15. AUDIT LOG LENGKAP
 CREATE TABLE IF NOT EXISTS audit_logs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -530,6 +600,22 @@ ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS paid_at TIMESTAMP WITH TIME
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) NULL;
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS paid_by_user_id UUID NULL REFERENCES users(id);
 ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS payment_notes TEXT NULL;
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS due_date DATE NULL;
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS payment_state VARCHAR(20) NOT NULL DEFAULT 'UNPAID';
+
+CREATE TABLE IF NOT EXISTS purchase_order_payments (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    purchase_order_id UUID NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+    amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+    payment_method VARCHAR(30) NOT NULL,
+    paid_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    paid_by_user_id UUID NULL REFERENCES users(id),
+    notes TEXT NULL,
+    receipt_url TEXT NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_purchase_order_payments_po ON purchase_order_payments(purchase_order_id, paid_at DESC);
 ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS unit_type VARCHAR(20) NOT NULL DEFAULT 'PURCHASE_UNIT';
 ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS conversion_rate NUMERIC(10, 4) NOT NULL DEFAULT 1;
 ALTER TABLE purchase_order_items ADD COLUMN IF NOT EXISTS conversion_rate_snapshot NUMERIC(10, 4) NOT NULL DEFAULT 1;

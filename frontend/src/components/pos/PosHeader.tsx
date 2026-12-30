@@ -32,7 +32,7 @@ interface PosHeaderProps {
   cartItemCount?: number;
   cartGrandTotal?: number;
   ignoreStockEnabled?: boolean;
-  onIgnoreStockChange?: (enabled: boolean) => void;
+  onIgnoreStockChange?: (enabled: boolean, stockOverrideToken?: string) => void;
 }
 
 export function PosHeader({
@@ -84,7 +84,7 @@ export function PosHeader({
     try {
       const res = await api.auth.verifyPin(ignoreStockPin.trim());
       if (res.success) {
-        onIgnoreStockChange?.(true);
+      onIgnoreStockChange?.(true, res.data?.stockOverrideToken);
         setIgnoreStockPinOpen(false);
       } else {
         setIgnoreStockPinError(res.message || 'PIN Owner tidak valid.');
