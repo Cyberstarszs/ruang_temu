@@ -19,6 +19,7 @@ import { initializePrintListener } from './modules/printing/printListener';
 import { initializeOrderSocketListener } from './modules/orders/orderSocketListener';
 import { ensureWhatsappSchema } from './database/ensureWhatsappSchema';
 import { ensureDepositSchema } from './database/ensureDepositSchema';
+import { ensureCashHouseSchema } from './database/ensureCashHouseSchema';
 import { resumeWaAccounts, stopWaService } from './modules/whatsapp/whatsappService';
 
 dotenv.config();
@@ -57,6 +58,7 @@ async function bootstrap() {
   await ensureLiveMusicSchema();
   await ensureWhatsappSchema();
   await ensureDepositSchema();
+  await ensureCashHouseSchema();
 
   server.listen(PORT, () => {
     console.log(`====================================================`);

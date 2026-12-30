@@ -425,7 +425,7 @@ export const api = {
       request<{ success: boolean; data: any; message: string }>(`/purchasing/orders/${id}/receive`, {
         method: 'POST',
       }),
-    payOrder: (id: string, payload?: { paymentMethod?: string; notes?: string; deductFromActiveShift?: boolean }) =>
+    payOrder: (id: string, payload?: { paymentMethod?: string; notes?: string; deductFromActiveShift?: boolean; sourceAccountId?: string }) =>
       request<{ success: boolean; data: any; message: string }>(`/purchasing/orders/${id}/pay`, {
         method: 'POST',
         body: JSON.stringify(payload || {}),
@@ -434,6 +434,14 @@ export const api = {
       request<{ success: boolean; data?: any; message: string }>(`/purchasing/orders/${id}/cancel`, {
         method: 'POST',
       }),
+  },
+
+  cashHouse: {
+    getOverview: () => request<{ success: boolean; data: any }>('/cash-house/overview'),
+    createEntry: (payload: { accountId: string; type: 'CASH_IN' | 'CASH_OUT'; amount: number; category: string; description: string; receiptUrl?: string }) =>
+      request<{ success: boolean; message: string }>('/cash-house/entries', { method: 'POST', body: JSON.stringify(payload) }),
+    transfer: (payload: { sourceAccountId: string; destinationAccountId: string; amount: number; description: string; receiptUrl?: string }) =>
+      request<{ success: boolean; message: string }>('/cash-house/transfers', { method: 'POST', body: JSON.stringify(payload) }),
   },
 
   // Shifts

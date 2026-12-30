@@ -21363,6 +21363,14 @@ body,
   animation: rt-modal-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) both !important;
 }
 
+/* Form setoran berisi preview kamera sehingga harus dapat digeser di mobile. */
+.bo-modal.deposit-request-modal {
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  touch-action: pan-y !important;
+  -webkit-overflow-scrolling: touch !important;
+}
+
 /* Modal Header */
 .bo-modal-head,
 .bo-modal > header {

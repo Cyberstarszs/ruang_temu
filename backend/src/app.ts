@@ -19,6 +19,7 @@ import reservationRoutes from './modules/reservations/reservationRoutes';
 import printRoutes from './modules/printing/printRoutes';
 import auditRoutes from './modules/audit/auditRoutes';
 import purchasingRoutes from './modules/purchasing/purchasingRoutes';
+import cashHouseRoutes from './modules/cashHouse/cashHouseRoutes';
 import attendanceRoutes from './modules/attendance/attendanceRoutes';
 import settingsRoutes from './modules/settings/settingsRoutes';
 import notificationRoutes from './modules/notifications/notificationRoutes';
@@ -111,6 +112,7 @@ export function createApp(): Application {
   app.use('/api/v1/print', printRoutes);
   app.use('/api/v1/audit-logs', auditRoutes);
   app.use('/api/v1/purchasing', purchasingRoutes);
+  app.use('/api/v1/cash-house', cashHouseRoutes);
   app.use('/api/v1/attendance', attendanceRoutes);
   app.use('/api/v1/settings', settingsRoutes);
   app.use('/api/v1/notifications', notificationRoutes);

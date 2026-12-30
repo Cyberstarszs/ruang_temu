@@ -1101,7 +1101,7 @@ export function CashMovementModal({ onClose }: { onClose: () => void }) {
 
   const categories =
     type === 'CASH_OUT'
-      ? ['Bahan Baku Darurat', 'Kembalian Kasir', 'Operasional Toko', 'SETORAN_OWNER', 'Lain-lain']
+      ? ['Bahan Baku Darurat', 'Kembalian Kasir', 'Operasional Toko', 'Lain-lain']
       : ['Setoran Tambahan Modal', 'Pengembalian Uang', 'Lain-lain'];
 
   const quickExpenseTemplates = [
@@ -1911,25 +1911,88 @@ export function DepositRequestModal({ onClose }: { onClose: () => void }) {
   const [note, setNote] = useState('');
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [receiptFileName, setReceiptFileName] = useState('');
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStarting, setCameraStarting] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   useEffect(() => { api.shifts.getDepositOwners().then((r) => { if (r.success) { setOwners(r.data); setRecipientOwnerId(r.data[0]?.id || ''); } }).catch((e) => setError(e.message)); }, []);
   const maxAmount = Math.max(0, Number(summary?.expectedCash || 0) - 200_000);
   useEffect(() => { setAmount(maxAmount); }, [maxAmount]);
+  const stopCamera = () => {
+    cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+    cameraStreamRef.current = null;
+    if (cameraVideoRef.current) cameraVideoRef.current.srcObject = null;
+    setCameraOpen(false);
+    setCameraStarting(false);
+  };
+  useEffect(() => () => stopCamera(), []);
+  const startCamera = async (facing: 'environment' | 'user') => {
+    setError('');
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError('Kamera hanya dapat digunakan melalui HTTPS atau localhost.');
+      return;
+    }
+    setCameraStarting(true);
+    setCameraOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      if (cameraVideoRef.current) {
+        cameraVideoRef.current.srcObject = stream;
+        await cameraVideoRef.current.play().catch(() => {});
+      }
+    } catch {
+      stopCamera();
+      setError('Kamera tidak dapat dibuka. Izinkan akses kamera pada browser lalu coba lagi.');
+    } finally {
+      setCameraStarting(false);
+    }
+  };
+  const openCamera = async () => startCamera(cameraFacing);
+  const switchCamera = async () => {
+    const nextFacing = cameraFacing === 'environment' ? 'user' : 'environment';
+    stopCamera();
+    setCameraFacing(nextFacing);
+    await startCamera(nextFacing);
+  };
+  const captureCamera = () => {
+    const video = cameraVideoRef.current;
+    if (!video || video.readyState < 2) return;
+    const canvas = document.createElement('canvas');
+    const width = video.videoWidth || 640;
+    const height = video.videoHeight || 480;
+    const scale = width > 1024 ? 1024 / width : 1;
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(height * scale);
+    canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setReceiptImage(canvas.toDataURL('image/jpeg', 0.85));
+    setReceiptFileName(`bukti_setoran_${Date.now()}.jpg`);
+    stopCamera();
+  };
   const submit = async () => {
     if (!shift || !recipientOwnerId || amount <= 0 || amount !== maxAmount || !receiptImage) { setError(`Pilih owner dan lampirkan bukti. Nominal setoran harus ${rupiah(maxAmount)} agar Rp 200.000 tetap di laci.`); return; }
     setLoading(true); setError('');
     try { const uploaded = await api.shifts.uploadReceipt({ image: receiptImage, filename: receiptFileName }); if (!uploaded.success || !uploaded.data?.url) throw new Error('Gagal mengunggah bukti setoran.'); const r = await api.shifts.createDepositRequest({ shiftId: shift.id, amount, depositType, recipientOwnerId, note: note.trim() || undefined, receipt_url: uploaded.data.url }); if (!r.success) throw new Error(r.message); onClose(); } catch (e: any) { setError(e.message || 'Gagal membuat pengajuan setoran.'); } finally { setLoading(false); }
   };
-  return <div className="bo-modal-layer" onClick={(e) => e.target === e.currentTarget && !loading && onClose()}><div className="bo-modal" style={{ maxWidth: 480, width: '92%' }} onClick={(e) => e.stopPropagation()}>
-    <header className="bo-modal-head"><h2>Setoran ke Owner</h2><button type="button" onClick={onClose} disabled={loading}><Icon name="close" size={18} /></button></header>
+  return <div className="bo-modal-layer" onClick={(e) => e.target === e.currentTarget && !loading && onClose()}><div className="bo-modal deposit-request-modal" style={{ maxWidth: 480, width: '92%', maxHeight: 'calc(100dvh - 24px)', overscrollBehavior: 'contain' }} onClick={(e) => e.stopPropagation()}>
+    <header className="bo-modal-head"><h2>Ajukan Setoran Harian</h2><button type="button" onClick={onClose} disabled={loading}><Icon name="close" size={18} /></button></header>
     <div style={{ padding: 18, display: 'grid', gap: 12 }}>
       {error && <div style={{ padding: 10, borderRadius: 8, color: '#b91c1c', background: '#fef2f2', fontSize: 12 }}>{error}</div>}
       <div style={{ padding: 10, borderRadius: 8, background: '#f3f6f3', fontSize: 12 }}>Saldo laci tersedia: <b>{rupiah(summary?.expectedCash || 0)}</b> · Petty cash Rp 200.000 tetap di laci</div>
       <div style={{ padding: 10, borderRadius: 8, background: '#f8faf9', border: '1px solid #dce4dd', fontSize: 12, color: '#334437' }}>Jenis transaksi: <b>Setoran Harian</b></div>
-      <label style={{ fontSize: 12, fontWeight: 700 }}>Owner penerima<select value={recipientOwnerId} onChange={(e) => setRecipientOwnerId(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8 }}>{owners.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+      <label style={{ fontSize: 12, fontWeight: 700, display: 'grid', gap: 5 }}>Owner penerima<Select value={recipientOwnerId} onValueChange={setRecipientOwnerId}><SelectTrigger style={{ width: '100%', height: '42px', background: '#ffffff', borderRadius: '10px', border: '1.5px solid #cbd5e1', fontSize: '14px' }}><SelectValue placeholder="Pilih owner penerima" /></SelectTrigger><SelectContent>{owners.map((o) => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}</SelectContent></Select></label>
       <label style={{ fontSize: 12, fontWeight: 700 }}>Nominal setoran (otomatis)<input inputMode="numeric" value={formatThousands(amount)} readOnly style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8, fontWeight: 700, background: '#f3f6f3', color: '#1b4332' }} /><span style={{ display: 'block', marginTop: 4, fontSize: 11, color: '#64746b', fontWeight: 500 }}>Nominal = saldo laci dikurangi petty cash Rp 200.000.</span></label>
-      <label style={{ fontSize: 12, fontWeight: 700 }}>Foto bukti setoran<input type="file" accept="image/*" capture="environment" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) { setError('Pilih foto maksimal 5MB.'); return; } setReceiptFileName(file.name); const reader = new FileReader(); reader.onload = () => setReceiptImage(String(reader.result)); reader.readAsDataURL(file); }} style={{ display: 'block', width: '100%', marginTop: 5 }} />{receiptImage && <span style={{ display: 'block', marginTop: 4, color: '#1b4332' }}>Bukti siap diunggah</span>}</label>
+      <div style={{ fontSize: 12, fontWeight: 700 }}>Foto bukti setoran
+        {!cameraOpen && <button type="button" onClick={() => void openCamera()} disabled={cameraStarting || loading} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, width: '100%', minHeight: 42, marginTop: 5, border: '1px solid #cbd5e1', borderRadius: 10, background: '#f8faf9', color: '#334437', fontWeight: 700 }}>{cameraStarting ? 'Membuka kamera...' : <><Camera size={16} /> Buka Kamera</>}</button>}
+        {cameraOpen && <div style={{ marginTop: 8, display: 'grid', gap: 8 }}><video ref={cameraVideoRef} playsInline muted style={{ width: '100%', maxHeight: 240, objectFit: 'cover', borderRadius: 10, background: '#111827' }} /><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button type="button" onClick={captureCamera} disabled={cameraStarting} style={{ flex: '1 1 140px', minHeight: 40, border: 0, borderRadius: 9, background: '#1b4332', color: '#fff', fontWeight: 800 }}>Ambil Foto</button><button type="button" onClick={() => void switchCamera()} disabled={cameraStarting} style={{ minHeight: 40, padding: '0 12px', border: '1px solid #cbd5e1', borderRadius: 9, background: '#fff', color: '#475569', fontWeight: 700 }}>Ganti Kamera</button><button type="button" onClick={stopCamera} style={{ minHeight: 40, padding: '0 14px', border: '1px solid #cbd5e1', borderRadius: 9, background: '#fff', color: '#475569', fontWeight: 700 }}>Batal</button></div></div>}
+        {receiptImage && !cameraOpen && <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, color: '#1b4332', fontWeight: 600 }}><img src={receiptImage} alt="Pratinjau bukti setoran" style={{ width: 72, height: 54, objectFit: 'cover', borderRadius: 7 }} /> Bukti siap diunggah</div>}
+      </div>
       <label style={{ fontSize: 12, fontWeight: 700 }}>Catatan (opsional)<textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} style={{ display: 'block', width: '100%', marginTop: 5, padding: 10, border: '1px solid #d1d5db', borderRadius: 8, resize: 'vertical' }} /></label>
     </div><footer className="modal-actions"><button type="button" onClick={onClose} disabled={loading}>Batal</button><button type="button" className="bo-primary" onClick={submit} disabled={loading}>{loading ? 'Mengirim...' : 'Ajukan Setoran'}</button></footer>
   </div></div>;

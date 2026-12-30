@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
+import { recordCashLedgerEntry } from '../cashHouse/cashHouseService';
 
 // 1. GET ALL SUPPLIERS
 export async function getSuppliers(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -430,12 +431,16 @@ export async function receivePurchaseOrder(req: Request, res: Response, next: Ne
 export async function payPurchaseOrder(req: Request, res: Response, next: NextFunction): Promise<void> {
   const { id } = req.params;
   const userId = req.user?.id;
-  const { paymentMethod = 'BANK_TRANSFER', notes, deductFromActiveShift = false, shiftId: requestedShiftId, receipt_url } = req.body || {};
+  const { paymentMethod = 'BANK_TRANSFER', notes, deductFromActiveShift = false, shiftId: requestedShiftId, receipt_url, sourceAccountId } = req.body || {};
 
   const allowedMethods = ['CASH', 'BANK_TRANSFER', 'QRIS', 'DEBIT_CARD'];
   const cleanMethod = String(paymentMethod).toUpperCase();
   if (!allowedMethods.includes(cleanMethod)) {
     res.status(400).json({ success: false, message: 'Metode pelunasan PO tidak valid.' });
+    return;
+  }
+  if (sourceAccountId && Boolean(deductFromActiveShift)) {
+    res.status(400).json({ success: false, message: 'Pilih salah satu sumber dana: Rumah Kas atau Laci Kasir Aktif.' });
     return;
   }
 
@@ -464,6 +469,18 @@ export async function payPurchaseOrder(req: Request, res: Response, next: NextFu
 
     let linkedShiftId: string | null = null;
     const totalAmount = Number(po.total_amount || 0);
+
+    if (sourceAccountId) {
+      await recordCashLedgerEntry(client, {
+        accountId: String(sourceAccountId),
+        direction: 'OUT',
+        amount: totalAmount,
+        category: 'PEMBELIAN_PO',
+        description: `Pelunasan ${po.po_number}${notes ? `: ${notes}` : ''}`,
+        performedBy: userId,
+        receiptUrl: receipt_url || null,
+      });
+    }
 
     if (Boolean(deductFromActiveShift) && cleanMethod === 'CASH' && totalAmount > 0) {
       const shiftRes = requestedShiftId

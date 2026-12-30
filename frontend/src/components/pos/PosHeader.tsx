@@ -565,6 +565,34 @@ export function PosHeader({
                       className="shift-action-btn"
                       onClick={() => {
                         setShiftDropdownOpen(false);
+                        onOpenShiftModal('deposit');
+                      }}
+                      style={{
+                        padding: '8px 10px',
+                        border: 'none',
+                        background: 'transparent',
+                        borderRadius: '8px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        color: '#334155',
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        cursor: 'pointer',
+                        width: '100%',
+                        textAlign: 'left',
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = '#f1f5f9')}
+                      onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
+                    >
+                      <Icon name="send" size={17} className="text-slate-500" />
+                      Ajukan Setoran Harian
+                    </button>
+                    <button
+                      type="button"
+                      className="shift-action-btn"
+                      onClick={() => {
+                        setShiftDropdownOpen(false);
                         onOpenShiftModal('close');
                       }}
                       style={{

@@ -27,6 +27,7 @@ import {
   UserCheck,
   Music2,
   MessageCircle,
+  WalletCards,
 } from 'lucide-react';
 
 import { AdminDashboardView } from './AdminDashboardView';
@@ -42,6 +43,7 @@ import { AdminUsersView } from './AdminUsersView';
 import { AdminAuditView } from './AdminAuditView';
 import { AdminSettingsView } from './AdminSettingsView';
 import { AdminWhatsAppView } from './AdminWhatsAppView';
+import { AdminCashHouseView } from './AdminCashHouseView';
 
 interface AdminLayoutProps {
   onSwitchToPos?: () => void;
@@ -57,6 +59,7 @@ export type AdminTab =
   | 'matrix'
   | 'inventory'
   | 'purchasing'
+  | 'cashHouse'
   | 'liveMusic'
   | 'promos'
   | 'users'
@@ -79,6 +82,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'matrix', label: 'Matriks Menu', icon: TrendingUp },
   { id: 'inventory', label: 'Stok', icon: Boxes },
   { id: 'purchasing', label: 'Pengadaan', icon: Truck },
+  { id: 'cashHouse', label: 'Rumah Kas', icon: WalletCards },
   { id: 'liveMusic', label: 'Live Music', icon: Music2 },
   { id: 'promos', label: 'Promo', icon: BadgePercent },
   { id: 'users', label: 'Karyawan', icon: Users },
@@ -96,6 +100,7 @@ const TAB_SLUG_MAP: Record<AdminTab, string> = {
   matrix: 'matriks',
   inventory: 'stok',
   purchasing: 'pengadaan',
+  cashHouse: 'rumah-kas',
   liveMusic: 'live-music',
   promos: 'promo',
   users: 'karyawan',
@@ -124,6 +129,8 @@ const SLUG_TAB_MAP: Record<string, AdminTab> = {
   inventory: 'inventory',
   pengadaan: 'purchasing',
   purchasing: 'purchasing',
+  'rumah-kas': 'cashHouse',
+  'cash-house': 'cashHouse',
   'live-music': 'liveMusic',
   promo: 'promos',
   promos: 'promos',
@@ -215,6 +222,8 @@ export function AdminLayout({ children }: AdminLayoutProps) {
         return <AdminInventoryView />;
       case 'purchasing':
         return <AdminPurchasingView />;
+      case 'cashHouse':
+        return <AdminCashHouseView />;
       case 'shifts':
         return <AdminShiftsView />;
       case 'orders':

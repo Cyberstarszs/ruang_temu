@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
 import { saveValidatedBase64Image } from '../../utils/imageUpload';
+import { ensureOwnerAccount, ensureShiftAccount, recordCashTransfer } from '../cashHouse/cashHouseService';
 
 interface Queryable {
   query: (text: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -594,6 +595,11 @@ export async function recordCashMovement(req: Request, res: Response, next: Next
       return;
     }
 
+    if (category === 'SETORAN_OWNER') {
+      res.status(400).json({ success: false, message: 'Gunakan menu Ajukan Setoran Harian untuk menyetor hasil penjualan ke Owner.' });
+      return;
+    }
+
     if (type === 'CASH_OUT' && category === 'SETORAN_OWNER' && !recipientOwnerId) {
       res.status(400).json({ success: false, message: 'Owner penerima wajib dipilih untuk setoran owner.' });
       return;
@@ -779,6 +785,20 @@ export async function approveDepositRequest(req: Request, res: Response, next: N
     const expectedDeposit = Math.max(0, Number(fin.expectedCash) - REQUIRED_CASH_FLOAT);
     if (Math.abs(expectedDeposit - Number(request.amount)) > 0.01) throw { statusCode: 409, message: `Saldo berubah setelah pengajuan. Ajukan ulang setoran Rp ${expectedDeposit.toLocaleString('id-ID')} agar petty cash tetap tersedia.` };
     const movement = await client.query(`INSERT INTO cash_movements (shift_id, type, payment_channel, category, description, amount, receipt_url, recipient_owner_id) VALUES ($1, 'CASH_OUT', 'CASH', 'SETORAN_OWNER', $2, $3, $4, $5) RETURNING id`, [request.shift_id, `Setoran harian ke owner`, request.amount, request.receipt_url, request.recipient_owner_id]);
+    const sourceAccountId = await ensureShiftAccount(client, request.shift_id);
+    const destinationAccountId = await ensureOwnerAccount(client, request.recipient_owner_id);
+    await recordCashTransfer(client, {
+      sourceAccountId,
+      destinationAccountId,
+      amount: Number(request.amount),
+      category: 'SETORAN_OWNER',
+      description: `Setoran harian ke owner dari shift ${request.shift_id}`,
+      performedBy: req.user?.id,
+      receiptUrl: request.receipt_url,
+      referenceType: 'CASH_MOVEMENT',
+      referenceId: movement.rows[0].id,
+      checkBalance: false,
+    });
     await client.query(`UPDATE cash_deposit_requests SET status='APPROVED', approved_by=$1, cash_movement_id=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3`, [req.user?.id, movement.rows[0].id, request.id]);
     await client.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_APPROVED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, request.id, JSON.stringify({ amount: request.amount, depositType: request.deposit_type, cashMovementId: movement.rows[0].id })]);
     await client.query('COMMIT');

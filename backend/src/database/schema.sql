@@ -347,6 +347,47 @@ CREATE TABLE IF NOT EXISTS cash_movements (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 14B. RUMAH KAS / LEDGER AKUN KAS
+CREATE TABLE IF NOT EXISTS cash_accounts (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    code VARCHAR(100) UNIQUE NOT NULL,
+    name VARCHAR(150) NOT NULL,
+    account_type VARCHAR(20) NOT NULL CHECK (account_type IN ('HOUSE', 'OWNER', 'CASHIER', 'BANK', 'QRIS')),
+    owner_id UUID NULL REFERENCES users(id),
+    shift_id UUID NULL REFERENCES cashier_shifts(id),
+    opening_balance NUMERIC(14,2) NOT NULL DEFAULT 0,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS cash_transfers (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    source_account_id UUID NOT NULL REFERENCES cash_accounts(id),
+    destination_account_id UUID NOT NULL REFERENCES cash_accounts(id),
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    category VARCHAR(50) NOT NULL DEFAULT 'TRANSFER_INTERNAL',
+    description TEXT NOT NULL,
+    performed_by UUID NULL REFERENCES users(id),
+    receipt_url TEXT NULL,
+    reference_type VARCHAR(50) NULL,
+    reference_id VARCHAR(150) NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK (source_account_id <> destination_account_id),
+    UNIQUE (reference_type, reference_id)
+);
+CREATE TABLE IF NOT EXISTS cash_ledger_entries (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    account_id UUID NOT NULL REFERENCES cash_accounts(id),
+    direction VARCHAR(10) NOT NULL CHECK (direction IN ('IN', 'OUT')),
+    amount NUMERIC(14,2) NOT NULL CHECK (amount > 0),
+    category VARCHAR(50) NOT NULL,
+    description TEXT NOT NULL,
+    transfer_id UUID NULL REFERENCES cash_transfers(id) ON DELETE SET NULL,
+    performed_by UUID NULL REFERENCES users(id),
+    receipt_url TEXT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 15. AUDIT LOG LENGKAP
 CREATE TABLE IF NOT EXISTS audit_logs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

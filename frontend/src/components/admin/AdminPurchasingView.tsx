@@ -46,6 +46,8 @@ export function AdminPurchasingView() {
   const [payNotes, setPayNotes] = useState('');
   const [payError, setPayError] = useState('');
   const [isSubmittingPay, setIsSubmittingPay] = useState(false);
+  const [cashAccounts, setCashAccounts] = useState<any[]>([]);
+  const [paySourceAccountId, setPaySourceAccountId] = useState('');
 
   // Create PO Modal
   const [isCreatePoOpen, setIsCreatePoOpen] = useState(false);
@@ -106,15 +108,17 @@ export function AdminPurchasingView() {
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [poRes, supRes, ingRes] = await Promise.all([
+      const [poRes, supRes, ingRes, cashRes] = await Promise.all([
         api.purchasing.getOrders(),
         api.purchasing.getSuppliers(),
         api.inventory.getAll(),
+        api.cashHouse.getOverview(),
       ]);
 
       if (poRes.success && poRes.data) setPurchaseOrders(poRes.data);
       if (supRes.success && supRes.data) setSuppliers(supRes.data);
       if (ingRes.success && ingRes.data) setIngredients(ingRes.data);
+      if (cashRes.success && cashRes.data) setCashAccounts((cashRes.data.accounts || []).filter((account: any) => ['HOUSE', 'OWNER', 'BANK', 'QRIS'].includes(account.account_type)));
     } catch (err) {
       console.error('Failed to load purchasing data:', err);
       showToast('Gagal memuat data pengadaan & supplier.', 'error');
@@ -180,6 +184,7 @@ export function AdminPurchasingView() {
     setPayPoTarget(po);
     setPayMethod('BANK_TRANSFER');
     setPayDeductDrawer(false);
+    setPaySourceAccountId('');
     setPayNotes('');
     setPayError('');
   };
@@ -193,6 +198,7 @@ export function AdminPurchasingView() {
       const res = await api.purchasing.payOrder(payPoTarget.id, {
         paymentMethod: payMethod,
         deductFromActiveShift: payMethod === 'CASH' ? payDeductDrawer : false,
+        sourceAccountId: paySourceAccountId || undefined,
         notes: payNotes.trim() || undefined,
       });
       if (res.success) {
@@ -2050,6 +2056,21 @@ export function AdminPurchasingView() {
                 </Select>
               </div>
 
+              <div>
+                <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                  Sumber Dana Rumah Kas (opsional)
+                </label>
+                <Select value={paySourceAccountId} onValueChange={setPaySourceAccountId} disabled={payDeductDrawer}>
+                  <SelectTrigger style={{ width: '100%', height: '36px', background: '#ffffff', borderRadius: '8px', border: '1px solid #d1d5db' }}>
+                    <SelectValue placeholder="Tidak dicatat dari Rumah Kas" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cashAccounts.map((account) => <SelectItem key={account.id} value={account.id}>{account.name} · Rp {Number(account.balance || 0).toLocaleString('id-ID')}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <small style={{ display: 'block', marginTop: 4, color: '#64746b', fontSize: 10.5 }}>Jika dipilih, saldo akun berkurang dan tercatat sebagai PEMBELIAN_PO.</small>
+              </div>
+
               {payMethod === 'CASH' && (
                 <label
                   style={{
@@ -2068,7 +2089,8 @@ export function AdminPurchasingView() {
                   <input
                     type="checkbox"
                     checked={payDeductDrawer}
-                    onChange={(e) => setPayDeductDrawer(e.target.checked)}
+                    disabled={Boolean(paySourceAccountId)}
+                    onChange={(e) => { setPayDeductDrawer(e.target.checked); if (e.target.checked) setPaySourceAccountId(''); }}
                     style={{ marginTop: '2px' }}
                   />
                   <span>
