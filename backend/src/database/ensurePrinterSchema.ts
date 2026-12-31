@@ -72,6 +72,38 @@ export async function ensurePrinterSchema(): Promise<void> {
         ADD COLUMN IF NOT EXISTS claimed_by VARCHAR(64) NULL;
     `);
 
+    // Daily queue number (nomor urut nota), resets every Asia/Jakarta calendar day.
+    await client.query(`
+      ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS queue_date DATE NULL,
+        ADD COLUMN IF NOT EXISTS daily_queue_number INT NULL;
+    `);
+    await client.query(`
+      UPDATE orders
+      SET queue_date = (created_at AT TIME ZONE 'Asia/Jakarta')::date
+      WHERE queue_date IS NULL;
+    `);
+    await client.query(`
+      WITH numbered AS (
+        SELECT id,
+               ROW_NUMBER() OVER (
+                 PARTITION BY queue_date
+                 ORDER BY created_at ASC, id ASC
+               )::int AS rn
+        FROM orders
+        WHERE daily_queue_number IS NULL
+      )
+      UPDATE orders o
+      SET daily_queue_number = numbered.rn
+      FROM numbered
+      WHERE o.id = numbered.id;
+    `);
+    await client.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_daily_queue_number
+      ON orders (queue_date, daily_queue_number)
+      WHERE queue_date IS NOT NULL AND daily_queue_number IS NOT NULL;
+    `);
+
     await client.query(`
       CREATE INDEX IF NOT EXISTS idx_print_queue_pending_claim
       ON print_queue (status, claimed_at, created_at)

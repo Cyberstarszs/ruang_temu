@@ -895,14 +895,28 @@ export class OrderService {
 
       // 6. Create Order
       const orderNumber = generateOrderNumber();
+      // Daily queue number (nomor urut nota): Asia/Jakarta calendar day,
+      // resets to 1 each new day. Advisory lock keeps concurrent cashiers
+      // from receiving the same number.
+      await client.query(
+        `SELECT pg_advisory_xact_lock(hashtext('ruang-temu-daily-queue-' || (NOW() AT TIME ZONE 'Asia/Jakarta')::date::text))`
+      );
+      const queueRes = await client.query(
+        `SELECT (NOW() AT TIME ZONE 'Asia/Jakarta')::date AS queue_date,
+                COALESCE(MAX(daily_queue_number), 0) + 1 AS daily_queue_number
+         FROM orders
+         WHERE queue_date = (NOW() AT TIME ZONE 'Asia/Jakarta')::date`
+      );
+      const queueDate = queueRes.rows[0].queue_date;
+      const dailyQueueNumber = Number(queueRes.rows[0].daily_queue_number);
       const orderRes = await client.query(
         `INSERT INTO orders (
           order_number, client_offline_id, shift_id, cashier_id, table_id, customer_id, reservation_id, promo_id,
           referrer_customer_id, referral_code_used, referral_discount_amount, referral_points_awarded, loyalty_points_earned,
           order_type, subtotal, discount_amount, redeemed_points, points_discount_amount, claimed_down_payment,
           tax_rate, tax_amount, service_charge_rate, service_charge_amount, rounding_amount,
-          total_amount, total_hpp, status, notes, paid_at, table_number_snapshot
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'PAID', $27, NOW(), $28)
+          total_amount, total_hpp, status, notes, paid_at, table_number_snapshot, queue_date, daily_queue_number
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, 'PAID', $27, NOW(), $28, $29, $30)
         RETURNING *`,
         [
           orderNumber,
@@ -933,6 +947,8 @@ export class OrderService {
           totalHpp,
           notes || null,
           tableNumberSnapshot,
+          queueDate,
+          dailyQueueNumber,
         ]
       );
 
@@ -1207,6 +1223,7 @@ export class OrderService {
       eventBus.emit(ORDER_EVENTS.ORDER_PAID, {
         orderId: order.id,
         orderNumber: order.order_number,
+        queueNumber: order.daily_queue_number,
         orderType,
         displayTableNumber,
         totalAmount: order.total_amount,
@@ -1241,6 +1258,7 @@ export class OrderService {
           storeName: 'RUANG TEMU',
           tagline: 'Coffee, Eatery, Community',
           orderNumber: order.order_number,
+          queueNumber: order.daily_queue_number,
           orderType: order.order_type,
           table: displayTableNumber,
           date: order.created_at,
@@ -1595,6 +1613,8 @@ export class OrderService {
       eventBus.emit(ORDER_EVENTS.ORDER_VOIDED, {
         orderId: order.id,
         orderNumber: order.order_number,
+        queueNumber: order.daily_queue_number,
+        orderCreatedAt: order.created_at instanceof Date ? order.created_at.toISOString() : order.created_at,
         orderType: order.order_type,
         displayTableNumber: order.table_number || 'Bawa Pulang',
         reason: `${reason}${restock ? ' (Bahan Dikembalikan ke Stok)' : ' (Bahan Dianggap Limbah)'}`,

@@ -208,6 +208,8 @@ END $$;
 CREATE TABLE IF NOT EXISTS orders (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     order_number VARCHAR(50) UNIQUE NOT NULL,
+    queue_date DATE NULL,
+    daily_queue_number INT NULL,
     shift_id UUID NOT NULL REFERENCES cashier_shifts(id),
     cashier_id UUID NULL REFERENCES users(id),
     table_id UUID NULL REFERENCES dining_tables(id),

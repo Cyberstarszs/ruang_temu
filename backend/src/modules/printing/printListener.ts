@@ -32,6 +32,7 @@ export function initializePrintListener() {
           const formatted = formatEscPosCustomerReceipt(
             {
               orderNumber: event.orderNumber,
+              queueNumber: event.queueNumber,
               orderType: event.orderType,
               tableNumber: event.displayTableNumber,
               cashierName: event.cashierName || 'Kasir',
@@ -116,6 +117,8 @@ export function initializePrintListener() {
           {
             orderId: event.orderId,
             orderNumber: event.orderNumber,
+            queueNumber: event.queueNumber,
+            orderCreatedAt: event.createdAt,
             tableNumber: event.displayTableNumber,
             orderType: event.orderType === 'DINE_IN' ? 'DINE-IN' : 'TAKEAWAY',
             items: barItems,
@@ -135,6 +138,8 @@ export function initializePrintListener() {
           {
             orderId: event.orderId,
             orderNumber: event.orderNumber,
+            queueNumber: event.queueNumber,
+            orderCreatedAt: event.createdAt,
             tableNumber: event.displayTableNumber,
             orderType: event.orderType === 'DINE_IN' ? 'DINE-IN' : 'TAKEAWAY',
             items: kitchenItems,
@@ -176,6 +181,8 @@ export function initializePrintListener() {
           {
             orderId: event.orderId,
             orderNumber: event.orderNumber,
+            queueNumber: event.queueNumber,
+            orderCreatedAt: event.orderCreatedAt,
             tableNumber: event.displayTableNumber,
             orderType: event.orderType,
             items: barItems,
@@ -195,6 +202,8 @@ export function initializePrintListener() {
           {
             orderId: event.orderId,
             orderNumber: event.orderNumber,
+            queueNumber: event.queueNumber,
+            orderCreatedAt: event.orderCreatedAt,
             tableNumber: event.displayTableNumber,
             orderType: event.orderType,
             items: kitchenItems,
