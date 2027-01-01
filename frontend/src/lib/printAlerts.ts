@@ -1,4 +1,5 @@
 let lastPrintFailureBeepAt = 0;
+let printFailureVibrationTimers: number[] = [];
 
 export function playPrintFailureBeep(): void {
   if (typeof window === 'undefined') return;
@@ -7,8 +8,19 @@ export function playPrintFailureBeep(): void {
   lastPrintFailureBeepAt = now;
 
   try {
-    // Android/HP yang mendukung Vibration API akan bergetar bersamaan dengan alarm suara.
-    window.navigator.vibrate?.([180, 90, 180, 90, 300]);
+    // Getar berulang 3 putaran agar kasir sadar printer gagal cetak,
+    // walaupun sedang tidak menatap layar. Berhenti sendiri setelah ~3 detik.
+    printFailureVibrationTimers.forEach((timer) => window.clearTimeout(timer));
+    printFailureVibrationTimers = [];
+    const pattern = [250, 100, 250, 100, 400];
+    window.navigator.vibrate?.(pattern);
+    for (let cycle = 1; cycle < 3; cycle += 1) {
+      printFailureVibrationTimers.push(
+        window.setTimeout(() => {
+          try { window.navigator.vibrate?.(pattern); } catch {}
+        }, cycle * 1200)
+      );
+    }
   } catch {}
 
   try {

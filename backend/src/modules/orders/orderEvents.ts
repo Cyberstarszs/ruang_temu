@@ -23,6 +23,7 @@ export interface PreparedOrderItem {
 export interface OrderPaidEvent {
   orderId: string;
   orderNumber: string;
+  queueNumber?: number | null;
   orderType: 'DINE_IN' | 'TAKEAWAY';
   displayTableNumber: string;
   totalAmount: number;
@@ -50,6 +51,8 @@ export interface OrderPaidEvent {
 export interface OrderVoidedEvent {
   orderId: string;
   orderNumber: string;
+  queueNumber?: number | null;
+  orderCreatedAt?: string | null;
   orderType: string;
   displayTableNumber: string;
   reason: string;

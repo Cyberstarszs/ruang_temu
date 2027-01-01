@@ -23,6 +23,7 @@ export type PrintDocType =
 
 export interface CustomerReceiptPrintData {
   orderNumber: string;
+  queueNumber?: number | null;
   orderType: string;
   tableNumber?: string | null;
   cashierName?: string;
@@ -60,6 +61,8 @@ export interface PrintJobData {
   orderId: string | null;
   heldOrderId?: string | null;
   orderNumber: string;
+  queueNumber?: number | null;
+  orderCreatedAt?: string | null;
   tableNumber: string;
   orderType: string;
   customerName?: string | null;
@@ -145,6 +148,22 @@ const httpAgents = new Map<string, HttpAgentHeartbeat>();
 const transientTestJobs = new Map<string, TransientTestJob>();
 const testAckWaiters = new Map<string, (res: TestAckResult) => void>();
 const localPrinterStatuses = new Map<'BAR' | 'KITCHEN' | 'CASHIER', LocalPrinterStatus>();
+
+function formatWibTime(value?: string | null): string {
+  const date = value ? new Date(value) : new Date();
+  return date.toLocaleTimeString('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  });
+}
+
+function formatQueueNumber(value?: number | null): string | null {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? String(Math.trunc(n)).padStart(3, '0') : null;
+}
 
 function sanitizeEscPosText(input: string): string {
   return (input || '')
@@ -312,8 +331,10 @@ export function formatPlainTextChecker(
     }
   }
   lines.push(dash);
+  const queueNumber = formatQueueNumber(job.queueNumber);
+  if (queueNumber) lines.push(`NO. URUT    : ${queueNumber}`);
   lines.push(`No. Pesanan : ${job.orderNumber}`);
-  lines.push(`Waktu       : ${new Date().toLocaleTimeString('id-ID')}`);
+  lines.push(`Waktu       : ${formatWibTime(job.orderCreatedAt)} WIB`);
   lines.push(`Tipe / Meja : ${job.orderType} / ${job.tableNumber}`);
   if (job.customerName) {
     lines.push(`Pelanggan   : ${job.customerName}`);
@@ -373,8 +394,12 @@ export function formatEscPosChecker(
   text += `${dash}\n`;
   text += `${ESC}a\x00`;
   text += `${ESC}!\x00`;
+  const queueNumber = formatQueueNumber(job.queueNumber);
+  if (queueNumber) {
+    text += `${ESC}!\x18NO. URUT    : ${queueNumber}\n${ESC}!\x00`;
+  }
   text += `No. Pesanan : ${sanitizeEscPosText(job.orderNumber)}\n`;
-  text += `Waktu       : ${sanitizeEscPosText(new Date().toLocaleTimeString('id-ID'))}\n`;
+  text += `Waktu       : ${sanitizeEscPosText(formatWibTime(job.orderCreatedAt))} WIB\n`;
   text += `Tipe / Meja : ${sanitizeEscPosText(job.orderType)} / ${sanitizeEscPosText(job.tableNumber)}\n`;
   if (job.customerName) {
     text += `Pelanggan   : ${sanitizeEscPosText(job.customerName)}\n`;
@@ -437,6 +462,8 @@ export function formatEscPosCustomerReceipt(
     hour: '2-digit',
     minute: '2-digit',
   });
+  const receiptQueueNumber = formatQueueNumber(data.queueNumber);
+  if (receiptQueueNumber) out += `No. Urut: ${receiptQueueNumber}\n`;
   out += `No   : ${sanitizeEscPosText(data.orderNumber)}\n`;
   out += `Tgl  : ${sanitizeEscPosText(tgl)}\n`;
   out += `Kasir: ${sanitizeEscPosText(data.cashierName || 'Kasir')}\n`;
