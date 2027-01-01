@@ -207,6 +207,8 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       attendance_shift2_clock_out_time,
       attendance_shift3_clock_in_time,
       attendance_shift3_clock_out_time,
+      attendance_shift4_clock_in_time,
+      attendance_shift4_clock_out_time,
       attendance_shift_window_before_minutes,
       attendance_shift_window_after_minutes,
       attendance_require_cafe_wifi,
@@ -307,6 +309,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       attendance_shift1_clock_in_time, attendance_shift1_clock_out_time,
       attendance_shift2_clock_in_time, attendance_shift2_clock_out_time,
       attendance_shift3_clock_in_time, attendance_shift3_clock_out_time,
+      attendance_shift4_clock_in_time, attendance_shift4_clock_out_time,
     ].map((value) => typeof value === 'string' && /^\d{2}:\d{2}$/.test(value.trim()) ? value.trim() : undefined);
     const parsedShiftWindowBefore = attendance_shift_window_before_minutes !== undefined && Number.isFinite(Number(attendance_shift_window_before_minutes))
       ? Math.max(0, Math.min(720, Math.round(Number(attendance_shift_window_before_minutes)))) : undefined;
@@ -707,9 +710,11 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
           attendance_shift2_clock_out_time = COALESCE($4, attendance_shift2_clock_out_time),
           attendance_shift3_clock_in_time = COALESCE($5, attendance_shift3_clock_in_time),
           attendance_shift3_clock_out_time = COALESCE($6, attendance_shift3_clock_out_time),
-          attendance_shift_window_before_minutes = COALESCE($7, attendance_shift_window_before_minutes),
-          attendance_shift_window_after_minutes = COALESCE($8, attendance_shift_window_after_minutes),
-          updated_at = CURRENT_TIMESTAMP WHERE id = $9 RETURNING *`,
+          attendance_shift4_clock_in_time = COALESCE($7, attendance_shift4_clock_in_time),
+          attendance_shift4_clock_out_time = COALESCE($8, attendance_shift4_clock_out_time),
+          attendance_shift_window_before_minutes = COALESCE($9, attendance_shift_window_before_minutes),
+          attendance_shift_window_after_minutes = COALESCE($10, attendance_shift_window_after_minutes),
+          updated_at = CURRENT_TIMESTAMP WHERE id = $11 RETURNING *`,
         [...validShiftTimes, parsedShiftWindowBefore, parsedShiftWindowAfter, result.rows[0].id]
       );
       result = shiftResult;

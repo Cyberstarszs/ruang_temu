@@ -575,6 +575,8 @@ CREATE TABLE IF NOT EXISTS store_settings (
     attendance_shift2_clock_out_time VARCHAR(5) NOT NULL DEFAULT '00:00',
     attendance_shift3_clock_in_time VARCHAR(5) NOT NULL DEFAULT '19:00',
     attendance_shift3_clock_out_time VARCHAR(5) NOT NULL DEFAULT '02:00',
+    attendance_shift4_clock_in_time VARCHAR(5) NOT NULL DEFAULT '11:00',
+    attendance_shift4_clock_out_time VARCHAR(5) NOT NULL DEFAULT '18:00',
     attendance_shift_window_before_minutes INT NOT NULL DEFAULT 60,
     attendance_shift_window_after_minutes INT NOT NULL DEFAULT 60,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

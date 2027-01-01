@@ -729,7 +729,7 @@ export const api = {
       photoBase64: string;
       faceDescriptor: number[];
       notes?: string;
-      shiftNumber: 1 | 2 | 3;
+      shiftNumber: 1 | 2 | 3 | 4;
     }) =>
       request<{ success: boolean; data: any; message: string }>('/attendance/clock-in', {
         method: 'POST',

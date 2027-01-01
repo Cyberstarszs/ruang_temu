@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 import { useCloseButtonNudge } from '@/lib/useCloseButtonNudge';
 import { ShiftAuditItem, CashMovement, CashJournalData } from '@/types';
 import { DateRangePicker, DateRange } from '@/components/ui/date-range-picker';
@@ -42,6 +43,7 @@ const JOURNAL_CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function AdminShiftsView() {
+  const { user } = useAuth();
   const [shifts, setShifts] = useState<ShiftAuditItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -363,7 +365,8 @@ export function AdminShiftsView() {
           {depositRequests.filter((r) => r.status === 'PENDING').map((r) => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '9px 0', borderTop: '1px solid #f5e7b5', fontSize: 12 }}>
               <span><b>{isNonCashDeposit(r) ? `Non-tunai ${r.payment_method || ''}` : 'Setoran Harian'}</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')} {r.receipt_url && <button type="button" onClick={() => setViewingReceipt(r.receipt_url)} style={{ marginLeft: 8, border: 0, background: 'transparent', color: '#1b4332', textDecoration: 'underline', cursor: 'pointer' }}>Lihat bukti</button>}{isNonCashDeposit(r) && <small style={{ display: 'block', marginTop: 3, color: '#92400e' }}>Diproses otomatis saat setoran tunai shift disetujui.</small>}</span>
-              {!isNonCashDeposit(r) && <span style={{ display: 'flex', gap: 6 }}><button type="button" onClick={() => handleDepositDecision(r, true)} style={{ padding: '6px 10px', border: 0, borderRadius: 7, background: '#1b4332', color: '#fff', fontWeight: 700 }}>Setujui</button><button type="button" onClick={() => handleDepositDecision(r, false)} style={{ padding: '6px 10px', border: '1px solid #fecaca', borderRadius: 7, background: '#fff', color: '#b91c1c', fontWeight: 700 }}>Tolak</button></span>}
+              {!isNonCashDeposit(r) && r.recipient_owner_id === user?.id && <span style={{ display: 'flex', gap: 6 }}><button type="button" onClick={() => handleDepositDecision(r, true)} style={{ padding: '6px 10px', border: 0, borderRadius: 7, background: '#1b4332', color: '#fff', fontWeight: 700 }}>Setujui</button><button type="button" onClick={() => handleDepositDecision(r, false)} style={{ padding: '6px 10px', border: '1px solid #fecaca', borderRadius: 7, background: '#fff', color: '#b91c1c', fontWeight: 700 }}>Tolak</button></span>}
+              {!isNonCashDeposit(r) && r.recipient_owner_id !== user?.id && <small style={{ color: '#64748b' }}>Menunggu Owner penerima: {r.recipient_owner_name}</small>}
             </div>
           ))}
         </div>

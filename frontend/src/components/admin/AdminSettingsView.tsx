@@ -108,6 +108,8 @@ export function AdminSettingsView() {
   const [attendanceShift2Out, setAttendanceShift2Out] = useState('00:00');
   const [attendanceShift3In, setAttendanceShift3In] = useState('19:00');
   const [attendanceShift3Out, setAttendanceShift3Out] = useState('02:00');
+  const [attendanceShift4In, setAttendanceShift4In] = useState('11:00');
+  const [attendanceShift4Out, setAttendanceShift4Out] = useState('18:00');
   const [attendanceShiftWindowBefore, setAttendanceShiftWindowBefore] = useState('60');
   const [attendanceShiftWindowAfter, setAttendanceShiftWindowAfter] = useState('60');
   const [attendanceRequireCafeWifi, setAttendanceRequireCafeWifi] = useState(false);
@@ -215,6 +217,8 @@ export function AdminSettingsView() {
         setAttendanceShift2Out(d.attendance_shift2_clock_out_time || '00:00');
         setAttendanceShift3In(d.attendance_shift3_clock_in_time || '19:00');
         setAttendanceShift3Out(d.attendance_shift3_clock_out_time || '02:00');
+        setAttendanceShift4In(d.attendance_shift4_clock_in_time || '11:00');
+        setAttendanceShift4Out(d.attendance_shift4_clock_out_time || '18:00');
         setAttendanceShiftWindowBefore(String(d.attendance_shift_window_before_minutes ?? 60));
         setAttendanceShiftWindowAfter(String(d.attendance_shift_window_after_minutes ?? 60));
         setAttendanceLateTolerance(
@@ -358,6 +362,8 @@ export function AdminSettingsView() {
         attendance_shift2_clock_out_time: attendanceShift2Out,
         attendance_shift3_clock_in_time: attendanceShift3In,
         attendance_shift3_clock_out_time: attendanceShift3Out,
+        attendance_shift4_clock_in_time: attendanceShift4In,
+        attendance_shift4_clock_out_time: attendanceShift4Out,
         attendance_shift_window_before_minutes: Math.max(0, Number(attendanceShiftWindowBefore) || 60),
         attendance_shift_window_after_minutes: Math.max(0, Number(attendanceShiftWindowAfter) || 60),
         attendance_require_cafe_wifi: attendanceRequireCafeWifi,
@@ -1753,11 +1759,12 @@ export function AdminSettingsView() {
                 </div>
 
                 <div style={{ background: '#fbfbf9', padding: '12px', borderRadius: '8px', border: '1px solid #e7e8e3', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  <strong style={{ fontSize: '12px', color: '#1c2826' }}>Jadwal Absensi 3 Shift</strong>
+                  <strong style={{ fontSize: '12px', color: '#1c2826' }}>Jadwal Absensi 4 Shift</strong>
                   {[
                     ['Shift 1', attendanceShift1In, setAttendanceShift1In, attendanceShift1Out, setAttendanceShift1Out],
                     ['Shift 2', attendanceShift2In, setAttendanceShift2In, attendanceShift2Out, setAttendanceShift2Out],
                     ['Shift 3', attendanceShift3In, setAttendanceShift3In, attendanceShift3Out, setAttendanceShift3Out],
+                    ['Shift 4', attendanceShift4In, setAttendanceShift4In, attendanceShift4Out, setAttendanceShift4Out],
                   ].map(([label, inTime, setIn, outTime, setOut]: any) => (
                     <div key={label} style={{ display: 'grid', gridTemplateColumns: '90px 1fr 1fr', gap: '8px', alignItems: 'center' }}>
                       <strong style={{ fontSize: '11px', color: '#4b5563' }}>{label}</strong>

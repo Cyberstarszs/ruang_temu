@@ -843,6 +843,9 @@ export async function approveDepositRequest(req: Request, res: Response, next: N
     const request = d.rows[0];
     if (request.status !== 'PENDING') throw { statusCode: 409, message: 'Pengajuan setoran sudah diproses.' };
     if (request.deposit_type === 'SETORAN_NON_TUNAI') throw { statusCode: 409, message: 'Setoran non-tunai diproses otomatis saat setoran tunai pada shift yang sama disetujui.' };
+    if (request.deposit_type === 'SETORAN_HARIAN' && request.recipient_owner_id !== req.user?.id) {
+      throw { statusCode: 403, message: 'Hanya Owner penerima setoran yang dapat menyetujui setoran tunai ini.' };
+    }
     const shift = await client.query(`SELECT id, status, opening_cash FROM cashier_shifts WHERE id = $1 FOR UPDATE`, [request.shift_id]);
     if (!shift.rows[0] || shift.rows[0].status !== 'OPEN') throw { statusCode: 400, message: 'Shift asal setoran sudah tidak terbuka.' };
     const fin = await computeShiftFinancials(client, request.shift_id, shift.rows[0].opening_cash);
@@ -880,8 +883,14 @@ export async function rejectDepositRequest(req: Request, res: Response, next: Ne
     const reason = String(req.body?.reason || '').trim();
     if (reason.length < 3) { res.status(400).json({ success: false, message: 'Alasan penolakan wajib diisi.' }); return; }
     await client.query('BEGIN');
-    const result = await client.query(`UPDATE cash_deposit_requests SET status='REJECTED', approved_by=$1, rejection_reason=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='PENDING' AND deposit_type <> 'SETORAN_NON_TUNAI' RETURNING id, shift_id, deposit_type`, [req.user?.id, reason, requestId]);
-    if (!result.rows[0]) { await client.query('ROLLBACK'); res.status(409).json({ success: false, message: 'Pengajuan tidak ditemukan atau sudah diproses.' }); return; }
+    const pending = await client.query(`SELECT id, shift_id, deposit_type, recipient_owner_id FROM cash_deposit_requests WHERE id=$1 AND status='PENDING' AND deposit_type <> 'SETORAN_NON_TUNAI' FOR UPDATE`, [requestId]);
+    if (!pending.rows[0]) { await client.query('ROLLBACK'); res.status(409).json({ success: false, message: 'Pengajuan tidak ditemukan atau sudah diproses.' }); return; }
+    if (pending.rows[0].deposit_type === 'SETORAN_HARIAN' && pending.rows[0].recipient_owner_id !== req.user?.id) {
+      await client.query('ROLLBACK');
+      res.status(403).json({ success: false, message: 'Hanya Owner penerima setoran yang dapat menolak setoran tunai ini.' });
+      return;
+    }
+    const result = await client.query(`UPDATE cash_deposit_requests SET status='REJECTED', approved_by=$1, rejection_reason=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3 RETURNING id, shift_id, deposit_type`, [req.user?.id, reason, requestId]);
     await client.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_REJECTED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, requestId, JSON.stringify({ reason })]);
     if (result.rows[0].deposit_type === 'SETORAN_HARIAN') {
       await autoRejectNonCashDeposits(client as any, result.rows[0].shift_id, req.user?.id || null, reason, requestId);

@@ -83,7 +83,7 @@ export default function AbsensiPage() {
   } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
-  const [selectedShiftNumber, setSelectedShiftNumber] = useState<1 | 2 | 3>(1);
+  const [selectedShiftNumber, setSelectedShiftNumber] = useState<1 | 2 | 3 | 4>(1);
 
   // Face Scanner live status
   const [faceStatus, setFaceStatus] = useState<FaceDetectionStatus>({
@@ -798,11 +798,12 @@ export default function AbsensiPage() {
                   <label style={{ display: 'block', fontSize: '11.5px', fontWeight: 600, color: '#374151', marginBottom: '5px' }}>Pilih Shift</label>
                   <ShadcnSelect
                     value={String(selectedShiftNumber)}
-                    onChange={(value) => setSelectedShiftNumber(Number(value) as 1 | 2 | 3)}
+                    onChange={(value) => setSelectedShiftNumber(Number(value) as 1 | 2 | 3 | 4)}
                     options={(config?.shifts || [
                       { number: 1, clockIn: '08:00', clockOut: '16:00' },
                       { number: 2, clockIn: '17:00', clockOut: '00:00' },
                       { number: 3, clockIn: '19:00', clockOut: '02:00' },
+                      { number: 4, clockIn: '11:00', clockOut: '18:00' },
                     ]).map((shift) => ({
                       value: String(shift.number),
                       label: `Shift ${shift.number} · ${shift.clockIn}–${shift.clockOut}`,

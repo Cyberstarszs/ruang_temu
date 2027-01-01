@@ -157,6 +157,7 @@ async function getAttendanceConfig() {
            attendance_shift1_clock_in_time, attendance_shift1_clock_out_time,
            attendance_shift2_clock_in_time, attendance_shift2_clock_out_time,
            attendance_shift3_clock_in_time, attendance_shift3_clock_out_time,
+           attendance_shift4_clock_in_time, attendance_shift4_clock_out_time,
            attendance_shift_window_before_minutes, attendance_shift_window_after_minutes,
            attendance_require_cafe_wifi, attendance_allowed_ips,
            attendance_min_face_match_pct, attendance_max_gps_accuracy_meters
@@ -188,10 +189,10 @@ async function getAttendanceConfig() {
       s.attendance_max_gps_accuracy_meters !== null && s.attendance_max_gps_accuracy_meters !== undefined
         ? Math.min(1000, Math.max(10, Number(s.attendance_max_gps_accuracy_meters)))
         : DEFAULT_MAX_GPS_ACCURACY_METERS,
-    shifts: [1, 2, 3].map((n) => ({
+    shifts: [1, 2, 3, 4].map((n) => ({
       number: n,
       clockIn: s[`attendance_shift${n}_clock_in_time`] || (n === 1 ? '08:00' : n === 2 ? '17:00' : '19:00'),
-      clockOut: s[`attendance_shift${n}_clock_out_time`] || (n === 1 ? '16:00' : n === 2 ? '00:00' : '02:00'),
+      clockOut: s[`attendance_shift${n}_clock_out_time`] || (n === 1 ? '16:00' : n === 2 ? '00:00' : n === 3 ? '02:00' : '18:00'),
     })),
     shiftWindowBeforeMinutes:
       s.attendance_shift_window_before_minutes !== null && s.attendance_shift_window_before_minutes !== undefined
@@ -398,7 +399,7 @@ export async function clockIn(req: Request, res: Response, next: NextFunction): 
     const config = await getAttendanceConfig();
     const selectedShift = getShiftSchedule(config, shiftNumber);
     if (!selectedShift) {
-      res.status(400).json({ success: false, message: 'Pilih Shift 1, Shift 2, atau Shift 3 sebelum absen masuk.' });
+      res.status(400).json({ success: false, message: 'Pilih salah satu dari 4 shift sebelum absen masuk.' });
       return;
     }
     const scheduleInMinutes = parseTimeToMinutes(selectedShift.clockIn, 8 * 60);

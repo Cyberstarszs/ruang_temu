@@ -869,7 +869,7 @@ export interface AttendanceConfig {
   requireCafeWifi?: boolean;
   minFaceMatchPct?: number;
   maxGpsAccuracyMeters?: number;
-  shifts?: Array<{ number: 1 | 2 | 3; clockIn: string; clockOut: string }>;
+  shifts?: Array<{ number: 1 | 2 | 3 | 4; clockIn: string; clockOut: string }>;
   shiftWindowBeforeMinutes?: number;
   shiftWindowAfterMinutes?: number;
 }
@@ -886,7 +886,7 @@ export interface AttendanceRecord {
   clock_out?: string | null;
   total_hours?: number | null;
   status: 'PRESENT' | 'LATE' | 'PERMIT' | 'SICK';
-  shift_number?: 1 | 2 | 3 | null;
+  shift_number?: 1 | 2 | 3 | 4 | null;
   scheduled_clock_in_time?: string | null;
   scheduled_clock_out_time?: string | null;
   late_minutes?: number;
