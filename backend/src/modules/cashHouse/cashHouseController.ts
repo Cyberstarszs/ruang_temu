@@ -1,8 +1,24 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
 import { ensureOwnerAccount, getAccountBalance, recordCashLedgerEntry, recordCashTransfer } from './cashHouseService';
+import { saveValidatedBase64Image } from '../../utils/imageUpload';
 
 const CATEGORIES = ['RESTOK_DAPUR', 'RESTOK_BAR', 'PEMBELIAN_PO', 'OPERASIONAL', 'DIVIDEN', 'LAIN_LAIN', 'PENGELUARAN_OWNER'] as const;
+
+export async function uploadCashReceipt(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const image = req.body?.image;
+    if (typeof image !== 'string' || !image) {
+      res.status(400).json({ success: false, message: 'Foto bukti wajib dikirimkan.' });
+      return;
+    }
+    const saved = await saveValidatedBase64Image({ dataUrl: image, targetSubdir: 'receipts', prefix: 'cash_entry' });
+    res.json({ success: true, message: 'Bukti foto berhasil diunggah.', data: saved });
+  } catch (err: any) {
+    if (err?.statusCode) { res.status(err.statusCode).json({ success: false, message: err.message }); return; }
+    next(err);
+  }
+}
 
 function isValidExpenseCategory(value: unknown): value is (typeof CATEGORIES)[number] {
   return typeof value === 'string' && (CATEGORIES as readonly string[]).includes(value);
@@ -36,6 +52,9 @@ export async function createCashEntry(req: Request, res: Response, next: NextFun
     const numericAmount = Number(amount);
     if (!accountId || !['CASH_IN', 'CASH_OUT'].includes(type) || !Number.isFinite(numericAmount) || numericAmount <= 0 || !String(description || '').trim()) {
       res.status(400).json({ success: false, message: 'Akun, jenis, nominal, dan keterangan wajib diisi.' }); return;
+    }
+    if (typeof receiptUrl !== 'string' || !/^\/uploads\/receipts\/[a-zA-Z0-9_-]+\.(jpg|png|webp)$/i.test(receiptUrl)) {
+      res.status(400).json({ success: false, message: 'Bukti foto kas masuk/keluar wajib dilampirkan.' }); return;
     }
     if (type === 'CASH_OUT' && !CATEGORIES.includes(category)) { res.status(400).json({ success: false, message: 'Kategori pengeluaran tidak valid.' }); return; }
     await client.query('BEGIN');

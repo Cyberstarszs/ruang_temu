@@ -438,6 +438,7 @@ export const api = {
 
   cashHouse: {
     getOverview: () => request<{ success: boolean; data: any }>('/cash-house/overview'),
+    uploadReceipt: (image: string) => request<{ success: boolean; data: { url: string }; message: string }>('/cash-house/receipts/upload', { method: 'POST', body: JSON.stringify({ image }) }),
     createEntry: (payload: { accountId: string; type: 'CASH_IN' | 'CASH_OUT'; amount: number; category: string; description: string; receiptUrl?: string }) =>
       request<{ success: boolean; message: string }>('/cash-house/entries', { method: 'POST', body: JSON.stringify(payload) }),
     transfer: (payload: { sourceAccountId: string; destinationAccountId: string; amount: number; description: string; receiptUrl?: string }) =>

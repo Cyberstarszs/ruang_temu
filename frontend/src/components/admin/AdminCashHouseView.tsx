@@ -26,6 +26,7 @@ export function AdminCashHouseView() {
   const [entryAmount, setEntryAmount] = useState('');
   const [entryCategory, setEntryCategory] = useState('OPERASIONAL');
   const [entryDescription, setEntryDescription] = useState('');
+  const [entryReceipt, setEntryReceipt] = useState<File | null>(null);
   const [sourceAccount, setSourceAccount] = useState('');
   const [destinationAccountId, setDestinationAccountId] = useState('');
   const [transferAmount, setTransferAmount] = useState('');
@@ -48,16 +49,28 @@ export function AdminCashHouseView() {
 
   useEffect(() => { void load(); }, []);
   const accounts = data.accounts || [];
-  const canSubmitEntry = Boolean(entryAccount && Number(entryAmount) > 0 && entryDescription.trim());
+  const canSubmitEntry = Boolean(entryAccount && Number(entryAmount) > 0 && entryDescription.trim() && entryReceipt);
   const canSubmitTransfer = Boolean(sourceAccount && destinationAccountId && Number(transferAmount) > 0 && transferDescription.trim());
+
+  const readImageDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Gagal membaca foto.'));
+    reader.onerror = () => reject(new Error('Gagal membaca foto.'));
+    reader.readAsDataURL(file);
+  });
 
   const submitEntry = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (!entryReceipt) { setNotice({ type: 'error', text: 'Bukti foto wajib dilampirkan.' }); return; }
     setSaving(true); setNotice(null);
     try {
-      const response = await api.cashHouse.createEntry({ accountId: entryAccount, type: entryType, amount: Number(entryAmount), category: entryType === 'CASH_IN' ? 'LAIN_LAIN' : entryCategory, description: entryDescription });
+      if (entryReceipt.size > 5 * 1024 * 1024) throw new Error('Ukuran foto maksimal 5 MB.');
+      const upload = await api.cashHouse.uploadReceipt(await readImageDataUrl(entryReceipt));
+      if (!upload.success || !upload.data?.url) throw new Error(upload.message || 'Gagal mengunggah bukti foto.');
+      const receiptUrl = upload.data.url;
+      const response = await api.cashHouse.createEntry({ accountId: entryAccount, type: entryType, amount: Number(entryAmount), category: entryType === 'CASH_IN' ? 'LAIN_LAIN' : entryCategory, description: entryDescription, receiptUrl });
       if (!response.success) throw new Error(response.message);
-      setEntryAmount(''); setEntryDescription(''); setNotice({ type: 'success', text: response.message }); await load();
+      setEntryAmount(''); setEntryDescription(''); setEntryReceipt(null); setNotice({ type: 'success', text: response.message }); await load();
     } catch (err: any) { setNotice({ type: 'error', text: err.message || 'Gagal mencatat kas.' }); }
     finally { setSaving(false); }
   };
@@ -92,6 +105,9 @@ export function AdminCashHouseView() {
           {entryType === 'CASH_OUT' && <Select value={entryCategory} onValueChange={setEntryCategory}><SelectTrigger><SelectValue placeholder="Kategori" /></SelectTrigger><SelectContent>{categories.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select>}
           <NumberInput required allowDecimal value={entryAmount} onChange={(e) => setEntryAmount(e.target.value)} placeholder="Nominal" style={{ height: 40, width: '100%', boxSizing: 'border-box', border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
           <input required value={entryDescription} onChange={(e) => setEntryDescription(e.target.value)} placeholder="Keterangan transaksi" style={{ height: 40, border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
+          <label style={{ display: 'grid', gap: 6, color: '#475569', fontSize: 11.5, fontWeight: 700 }}>Bukti foto (wajib, JPG/PNG/WebP maks. 5 MB)
+            <input required type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setEntryReceipt(event.target.files?.[0] || null)} style={{ fontSize: 12, fontWeight: 500 }} />
+          </label>
           <button type="submit" disabled={saving || loading || !canSubmitEntry} aria-busy={saving} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, padding: '0 16px', border: 0, borderRadius: 10, background: entryType === 'CASH_OUT' ? '#b45309' : '#15803d', color: '#fff', fontWeight: 800, cursor: saving || loading || !canSubmitEntry ? 'not-allowed' : 'pointer', opacity: saving || loading || !canSubmitEntry ? 0.6 : 1, boxShadow: saving || loading || !canSubmitEntry ? 'none' : '0 4px 10px rgba(180, 83, 9, 0.18)', transition: 'opacity 160ms ease, transform 160ms ease, box-shadow 160ms ease' }}>
             {saving ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowDownToLine size={16} />}
             {saving ? 'Menyimpan...' : entryType === 'CASH_OUT' ? 'Simpan Kas Keluar' : 'Simpan Kas Masuk'}
