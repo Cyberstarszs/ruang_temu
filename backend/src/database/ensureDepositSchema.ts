@@ -11,7 +11,10 @@ export async function ensureDepositSchema(): Promise<void> {
         id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
         shift_id UUID NOT NULL REFERENCES cashier_shifts(id),
         amount NUMERIC(12,2) NOT NULL CHECK (amount > 0),
-        deposit_type VARCHAR(30) NOT NULL CHECK (deposit_type IN ('SETORAN_HARIAN', 'DIVIDEN_HARIAN')),
+        deposit_type VARCHAR(30) NOT NULL CHECK (deposit_type IN ('SETORAN_HARIAN', 'DIVIDEN_HARIAN', 'SETORAN_NON_TUNAI')),
+        payment_channel VARCHAR(20) NOT NULL DEFAULT 'CASH' CHECK (payment_channel IN ('CASH', 'NON_CASH')),
+        payment_method VARCHAR(30) NULL,
+        order_id UUID NULL REFERENCES orders(id) ON DELETE SET NULL,
         recipient_owner_id UUID NOT NULL REFERENCES users(id),
         requested_by UUID NOT NULL REFERENCES users(id),
         approved_by UUID NULL REFERENCES users(id),
@@ -20,6 +23,7 @@ export async function ensureDepositSchema(): Promise<void> {
         receipt_url TEXT NULL,
         rejection_reason TEXT NULL,
         cash_movement_id UUID NULL REFERENCES cash_movements(id) ON DELETE SET NULL,
+        cash_transfer_id UUID NULL REFERENCES cash_transfers(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
         decided_at TIMESTAMPTZ NULL
       );
@@ -28,6 +32,14 @@ export async function ensureDepositSchema(): Promise<void> {
       CREATE INDEX IF NOT EXISTS idx_cash_deposit_requests_owner
         ON cash_deposit_requests(recipient_owner_id, status, created_at DESC);
       ALTER TABLE cash_deposit_requests ADD COLUMN IF NOT EXISTS receipt_url TEXT NULL;
+      ALTER TABLE cash_deposit_requests ADD COLUMN IF NOT EXISTS payment_channel VARCHAR(20) NOT NULL DEFAULT 'CASH';
+      ALTER TABLE cash_deposit_requests ADD COLUMN IF NOT EXISTS payment_method VARCHAR(30) NULL;
+      ALTER TABLE cash_deposit_requests ADD COLUMN IF NOT EXISTS order_id UUID NULL REFERENCES orders(id) ON DELETE SET NULL;
+      ALTER TABLE cash_deposit_requests ADD COLUMN IF NOT EXISTS cash_transfer_id UUID NULL REFERENCES cash_transfers(id) ON DELETE SET NULL;
+      ALTER TABLE cash_deposit_requests DROP CONSTRAINT IF EXISTS cash_deposit_requests_deposit_type_check;
+      ALTER TABLE cash_deposit_requests ADD CONSTRAINT cash_deposit_requests_deposit_type_check CHECK (deposit_type IN ('SETORAN_HARIAN', 'DIVIDEN_HARIAN', 'SETORAN_NON_TUNAI'));
+      ALTER TABLE cash_deposit_requests DROP CONSTRAINT IF EXISTS cash_deposit_requests_payment_channel_check;
+      ALTER TABLE cash_deposit_requests ADD CONSTRAINT cash_deposit_requests_payment_channel_check CHECK (payment_channel IN ('CASH', 'NON_CASH'));
       UPDATE cash_movements cm
       SET recipient_owner_id = (
         SELECT (al.details->>'recipientOwnerId')::uuid FROM audit_logs al

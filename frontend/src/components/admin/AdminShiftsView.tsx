@@ -206,6 +206,7 @@ export function AdminShiftsView() {
   };
 
   const handleDepositDecision = async (request: any, approve: boolean) => {
+    if (request?.deposit_type === 'SETORAN_NON_TUNAI') return;
     try {
       const res = approve
         ? await api.shifts.approveDepositRequest(request.id)
@@ -330,7 +331,9 @@ export function AdminShiftsView() {
     return Array.from(categories).sort((a, b) => a.localeCompare(b));
   }, [journalData]);
   const journalCategoryLabel = (category: string) => JOURNAL_CATEGORY_LABELS[category] || category.replace(/_/g, ' ');
+  const isNonCashDeposit = (request: any) => request.deposit_type === 'SETORAN_NON_TUNAI';
   const pendingDepositCount = depositRequests.filter((r) => r.status === 'PENDING').length;
+  const pendingNonCashCount = depositRequests.filter((r) => r.status === 'PENDING' && isNonCashDeposit(r)).length;
   const depositRequestsInPeriod = useMemo(() => depositRequests.filter((request) => {
     const requestDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(request.created_at));
     return (!dateRange.from || requestDate >= dateRange.from) && (!dateRange.to || requestDate <= dateRange.to);
@@ -352,14 +355,15 @@ export function AdminShiftsView() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       {pendingDepositCount > 0 && (
         <div style={{ background: '#fffdf5', border: '1px solid #f3d58a', borderRadius: '12px', padding: '14px 18px' }}>
+          {pendingNonCashCount > 0 && <div style={{ marginBottom: 8, color: '#92400e', fontSize: 11.5 }}>Setoran non-tunai ({pendingNonCashCount}) akan otomatis disetujui atau REJECTED mengikuti keputusan setoran tunai pada shift yang sama.</div>}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', color: '#92400e', marginBottom: 10 }}>
             <div style={{ fontWeight: 800 }}>Pengajuan Setoran Owner <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 22, height: 22, padding: '0 6px', marginLeft: 5, borderRadius: 999, background: '#f59e0b', color: '#fff', fontSize: 11 }}>{pendingDepositCount}</span></div>
             <a href="/rumah-kas" style={{ color: '#1b4332', fontSize: 11.5, fontWeight: 700, textDecoration: 'none' }}>Lihat Rumah Kas →</a>
           </div>
           {depositRequests.filter((r) => r.status === 'PENDING').map((r) => (
             <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', padding: '9px 0', borderTop: '1px solid #f5e7b5', fontSize: 12 }}>
-              <span><b>Setoran Harian</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')} {r.receipt_url && <button type="button" onClick={() => setViewingReceipt(r.receipt_url)} style={{ marginLeft: 8, border: 0, background: 'transparent', color: '#1b4332', textDecoration: 'underline', cursor: 'pointer' }}>Lihat bukti</button>}</span>
-              <span style={{ display: 'flex', gap: 6 }}><button type="button" onClick={() => handleDepositDecision(r, true)} style={{ padding: '6px 10px', border: 0, borderRadius: 7, background: '#1b4332', color: '#fff', fontWeight: 700 }}>Setujui</button><button type="button" onClick={() => handleDepositDecision(r, false)} style={{ padding: '6px 10px', border: '1px solid #fecaca', borderRadius: 7, background: '#fff', color: '#b91c1c', fontWeight: 700 }}>Tolak</button></span>
+              <span><b>{isNonCashDeposit(r) ? `Non-tunai ${r.payment_method || ''}` : 'Setoran Harian'}</b> · {r.requested_by_name} → {r.recipient_owner_name} · Rp {Number(r.amount).toLocaleString('id-ID')} {r.receipt_url && <button type="button" onClick={() => setViewingReceipt(r.receipt_url)} style={{ marginLeft: 8, border: 0, background: 'transparent', color: '#1b4332', textDecoration: 'underline', cursor: 'pointer' }}>Lihat bukti</button>}{isNonCashDeposit(r) && <small style={{ display: 'block', marginTop: 3, color: '#92400e' }}>Diproses otomatis saat setoran tunai shift disetujui.</small>}</span>
+              {!isNonCashDeposit(r) && <span style={{ display: 'flex', gap: 6 }}><button type="button" onClick={() => handleDepositDecision(r, true)} style={{ padding: '6px 10px', border: 0, borderRadius: 7, background: '#1b4332', color: '#fff', fontWeight: 700 }}>Setujui</button><button type="button" onClick={() => handleDepositDecision(r, false)} style={{ padding: '6px 10px', border: '1px solid #fecaca', borderRadius: 7, background: '#fff', color: '#b91c1c', fontWeight: 700 }}>Tolak</button></span>}
             </div>
           ))}
         </div>

@@ -31,6 +31,63 @@ function generateOrderNumber(): string {
   return `RT-${todayStr}-${timeMs}${rand}`;
 }
 
+async function createNonCashDepositRequest(
+  client: any,
+  args: {
+    shiftId: string;
+    amount: number;
+    paymentMethod: string;
+    orderId: string;
+    orderNumber: string;
+    requestedBy: string;
+  },
+) {
+  const ownerRes = await client.query(
+    `SELECT id FROM users
+     WHERE LOWER(username) = LOWER('pipink') AND role = 'OWNER' AND is_active = TRUE
+     LIMIT 1`,
+  );
+  if (ownerRes.rows.length === 0) {
+    throw {
+      statusCode: 409,
+      message: 'Owner default non-tunai pipink tidak ditemukan atau tidak aktif.',
+    };
+  }
+
+  const recipientOwnerId = ownerRes.rows[0].id;
+  const requestRes = await client.query(
+    `INSERT INTO cash_deposit_requests
+      (shift_id, amount, deposit_type, payment_channel, payment_method, order_id, recipient_owner_id, requested_by, note)
+     VALUES ($1, $2, 'SETORAN_NON_TUNAI', 'NON_CASH', $3, $4, $5, $6, $7)
+     RETURNING id`,
+    [
+      args.shiftId,
+      args.amount,
+      args.paymentMethod,
+      args.orderId,
+      recipientOwnerId,
+      args.requestedBy,
+      `Otomatis dari transaksi ${args.orderNumber}`,
+    ],
+  );
+  await client.query(
+    `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+     VALUES ($1, 'DEPOSIT_NON_CASH_REQUESTED', 'cash_deposit_requests', $2, $3::jsonb)`,
+    [
+      args.requestedBy,
+      requestRes.rows[0].id,
+      JSON.stringify({
+        orderId: args.orderId,
+        orderNumber: args.orderNumber,
+        amount: args.amount,
+        paymentMethod: args.paymentMethod,
+        recipientOwnerId,
+      }),
+    ],
+  );
+  return requestRes.rows[0].id;
+}
+
 export interface DirectCheckoutInput {
   clientOfflineId?: string;
   suppressPrint?: boolean;
@@ -82,7 +139,7 @@ export class OrderService {
       await client.query('BEGIN');
 
       const orderResult = await client.query(
-        `SELECT id, order_number, status, total_amount, shift_id FROM orders WHERE id = $1 FOR UPDATE`,
+        `SELECT id, order_number, status, total_amount, shift_id, cashier_id FROM orders WHERE id = $1 FOR UPDATE`,
         [id],
       );
       if (orderResult.rows.length === 0) throw { statusCode: 404, message: 'Transaksi tidak ditemukan.' };
@@ -101,12 +158,38 @@ export class OrderService {
         throw { statusCode: 409, message: 'Total detail pembayaran tidak sama dengan total transaksi.' };
       }
 
+      const existingNonCashDeposit = await client.query(
+        `SELECT status FROM cash_deposit_requests
+         WHERE order_id = $1 AND deposit_type = 'SETORAN_NON_TUNAI'
+         ORDER BY created_at DESC LIMIT 1`,
+        [id],
+      );
+      if (existingNonCashDeposit.rows[0]?.status === 'APPROVED') {
+        throw { statusCode: 409, message: 'Metode pembayaran tidak dapat diubah setelah setoran non-tunai diproses.' };
+      }
+
       await client.query('DELETE FROM order_payments WHERE order_id = $1', [id]);
       await client.query(
         `INSERT INTO order_payments (order_id, payment_method, amount_paid, cash_received, cash_change, reference_number)
          VALUES ($1, $2::payment_method_enum, $3, $4, $5, $6)`,
         [id, body.paymentMethod, totalPaid, body.paymentMethod === 'CASH' ? totalPaid : null, 0, null],
       );
+
+      await client.query(
+        `DELETE FROM cash_deposit_requests
+         WHERE order_id = $1 AND deposit_type = 'SETORAN_NON_TUNAI' AND status = 'PENDING'`,
+        [id],
+      );
+      if (body.paymentMethod !== 'CASH') {
+        await createNonCashDepositRequest(client, {
+          shiftId: order.shift_id,
+          amount: totalPaid,
+          paymentMethod: body.paymentMethod,
+          orderId: id,
+          orderNumber: order.order_number,
+          requestedBy: user?.id || order.cashier_id,
+        });
+      }
       await client.query(
         `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
          VALUES ($1, 'CHANGE_PAYMENT_METHOD', 'orders', $2, $3::jsonb)`,
@@ -979,6 +1062,20 @@ export class OrderService {
         );
       }
 
+      const nonCashPayments = paymentsList!.filter(
+        (pay) => pay.method !== 'CASH' && Number(pay.amount || 0) > 0,
+      );
+      for (const pay of nonCashPayments) {
+        await createNonCashDepositRequest(client, {
+          shiftId: effectiveShiftId,
+          amount: Number(pay.amount),
+          paymentMethod: pay.method,
+          orderId: order.id,
+          orderNumber: order.order_number,
+          requestedBy: user?.id || order.cashier_id,
+        });
+      }
+
       // 8. Deduct Ingredient Stock Atomically (aggregated, sorted to avoid deadlocks, locked FOR UPDATE, zero negative balance allowed)
       const aggregatedDeductions = new Map<string, number>();
       for (const ded of stockDeductions) {
@@ -1387,6 +1484,34 @@ export class OrderService {
         `UPDATE orders SET status = 'CANCELLED', updated_at = NOW() WHERE id = $1`,
         [order.id]
       );
+
+      const pendingNonCashRes = await client.query(
+        `UPDATE cash_deposit_requests
+         SET status = 'REJECTED',
+             approved_by = $1,
+             rejection_reason = $2,
+             decided_at = CURRENT_TIMESTAMP
+         WHERE order_id = $3 AND deposit_type = 'SETORAN_NON_TUNAI' AND status = 'PENDING'
+         RETURNING id, amount, payment_method, recipient_owner_id`,
+        [manager.id, `Transaksi dibatalkan (VOID): ${reason}`, order.id],
+      );
+      for (const request of pendingNonCashRes.rows) {
+        await client.query(
+          `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+           VALUES ($1, 'DEPOSIT_NON_CASH_AUTO_REJECTED', 'cash_deposit_requests', $2, $3::jsonb)`,
+          [
+            manager.id,
+            request.id,
+            JSON.stringify({
+              amount: request.amount,
+              paymentMethod: request.payment_method,
+              recipientOwnerId: request.recipient_owner_id,
+              reason: `Transaksi dibatalkan (VOID): ${reason}`,
+              orderId: order.id,
+            }),
+          ],
+        );
+      }
 
       // 1. Rollback promo voucher usage count
       if (order.promo_id) {

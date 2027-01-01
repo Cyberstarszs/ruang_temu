@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { pool } from '../../config/database';
 import { saveValidatedBase64Image } from '../../utils/imageUpload';
-import { ensureOwnerAccount, ensureShiftAccount, recordCashTransfer } from '../cashHouse/cashHouseService';
+import { ensureNonCashAccount, ensureOwnerAccount, ensureShiftAccount, recordCashLedgerEntry, recordCashTransfer } from '../cashHouse/cashHouseService';
 
 interface Queryable {
   query: (text: string, params?: any[]) => Promise<{ rows: any[] }>;
@@ -25,6 +25,67 @@ interface ShiftFinancials {
 }
 
 const REQUIRED_CASH_FLOAT = 200_000;
+
+async function autoApproveNonCashDeposits(client: Queryable, shiftId: string, approvedBy: string | null, cashRequestId: string) {
+  const pending = await client.query(
+    `SELECT * FROM cash_deposit_requests
+     WHERE shift_id = $1 AND status = 'PENDING' AND deposit_type = 'SETORAN_NON_TUNAI'
+     ORDER BY created_at ASC
+     FOR UPDATE`,
+    [shiftId]
+  );
+  for (const request of pending.rows) {
+    const sourceAccountId = await ensureNonCashAccount(client as any, request.payment_method);
+    await recordCashLedgerEntry(client as any, {
+      accountId: sourceAccountId,
+      direction: 'IN',
+      amount: Number(request.amount),
+      category: 'PENJUALAN_NON_TUNAI',
+      description: `Penerimaan ${request.payment_method || 'non-tunai'} untuk pesanan ${request.order_id || '-'}`,
+      performedBy: approvedBy,
+    });
+    const destinationAccountId = await ensureOwnerAccount(client as any, request.recipient_owner_id);
+    const transfer = await recordCashTransfer(client as any, {
+      sourceAccountId,
+      destinationAccountId,
+      amount: Number(request.amount),
+      category: 'SETORAN_NON_TUNAI',
+      description: `Setoran ${request.payment_method || 'non-tunai'} ke Owner dari pesanan ${request.order_id || '-'}`,
+      performedBy: approvedBy,
+      referenceType: 'NON_CASH_DEPOSIT_REQUEST',
+      referenceId: request.id,
+      checkBalance: true,
+    });
+    await client.query(
+      `UPDATE cash_deposit_requests
+       SET status = 'APPROVED', approved_by = $1, cash_transfer_id = $2, decided_at = CURRENT_TIMESTAMP
+       WHERE id = $3`,
+      [approvedBy, transfer.id, request.id]
+    );
+    await client.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'DEPOSIT_NON_CASH_AUTO_APPROVED', 'cash_deposit_requests', $2, $3::jsonb)`,
+      [approvedBy, request.id, JSON.stringify({ amount: request.amount, paymentMethod: request.payment_method, recipientOwnerId: request.recipient_owner_id, cashRequestId, cashTransferId: transfer.id })]
+    );
+  }
+}
+
+async function autoRejectNonCashDeposits(client: Queryable, shiftId: string, rejectedBy: string | null, reason: string, cashRequestId: string) {
+  const rejected = await client.query(
+    `UPDATE cash_deposit_requests
+     SET status = 'REJECTED', approved_by = $1, rejection_reason = $2, decided_at = CURRENT_TIMESTAMP
+     WHERE shift_id = $3 AND status = 'PENDING' AND deposit_type = 'SETORAN_NON_TUNAI'
+     RETURNING id, amount, payment_method, recipient_owner_id`,
+    [rejectedBy, `Setoran tunai ditolak: ${reason}`, shiftId]
+  );
+  for (const request of rejected.rows) {
+    await client.query(
+      `INSERT INTO audit_logs (user_id, action, target_table, target_id, details)
+       VALUES ($1, 'DEPOSIT_NON_CASH_AUTO_REJECTED', 'cash_deposit_requests', $2, $3::jsonb)`,
+      [rejectedBy, request.id, JSON.stringify({ amount: request.amount, paymentMethod: request.payment_method, recipientOwnerId: request.recipient_owner_id, reason, cashRequestId })]
+    );
+  }
+}
 
 /** Computes live Tunai & Non-Tunai shift totals using consistent payment_channel filtering. */
 async function computeShiftFinancials(
@@ -760,7 +821,7 @@ export async function createDepositRequest(req: Request, res: Response, next: Ne
     const ownerRes = await client.query(`SELECT id FROM users WHERE id = $1 AND role = 'OWNER' AND is_active = TRUE`, [recipientOwnerId]);
     if (!ownerRes.rows[0]) throw { statusCode: 400, message: 'Owner penerima tidak valid atau tidak aktif.' };
     const fin = await computeShiftFinancials(client, shiftId, shiftRes.rows[0].opening_cash);
-    const pendingRes = await client.query(`SELECT COALESCE(SUM(amount), 0) AS total FROM cash_deposit_requests WHERE shift_id = $1 AND status = 'PENDING'`, [shiftId]);
+    const pendingRes = await client.query(`SELECT COALESCE(SUM(amount), 0) AS total FROM cash_deposit_requests WHERE shift_id = $1 AND status = 'PENDING' AND deposit_type = 'SETORAN_HARIAN'`, [shiftId]);
     const pendingTotal = Number(pendingRes.rows[0].total || 0);
     if (pendingTotal > 0) throw { statusCode: 409, message: `Sudah ada pengajuan setoran yang masih menunggu persetujuan sebesar Rp ${pendingTotal.toLocaleString('id-ID')}. Selesaikan pengajuan tersebut sebelum membuat pengajuan baru.` };
     const availableAfterReserve = Number(fin.expectedCash);
@@ -781,6 +842,7 @@ export async function approveDepositRequest(req: Request, res: Response, next: N
     if (!d.rows[0]) throw { statusCode: 404, message: 'Pengajuan setoran tidak ditemukan.' };
     const request = d.rows[0];
     if (request.status !== 'PENDING') throw { statusCode: 409, message: 'Pengajuan setoran sudah diproses.' };
+    if (request.deposit_type === 'SETORAN_NON_TUNAI') throw { statusCode: 409, message: 'Setoran non-tunai diproses otomatis saat setoran tunai pada shift yang sama disetujui.' };
     const shift = await client.query(`SELECT id, status, opening_cash FROM cashier_shifts WHERE id = $1 FOR UPDATE`, [request.shift_id]);
     if (!shift.rows[0] || shift.rows[0].status !== 'OPEN') throw { statusCode: 400, message: 'Shift asal setoran sudah tidak terbuka.' };
     const fin = await computeShiftFinancials(client, request.shift_id, shift.rows[0].opening_cash);
@@ -803,20 +865,30 @@ export async function approveDepositRequest(req: Request, res: Response, next: N
     });
     await client.query(`UPDATE cash_deposit_requests SET status='APPROVED', approved_by=$1, cash_movement_id=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3`, [req.user?.id, movement.rows[0].id, request.id]);
     await client.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_APPROVED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, request.id, JSON.stringify({ amount: request.amount, depositType: request.deposit_type, cashMovementId: movement.rows[0].id })]);
+    if (request.deposit_type === 'SETORAN_HARIAN') {
+      await autoApproveNonCashDeposits(client as any, request.shift_id, req.user?.id || null, request.id);
+    }
     await client.query('COMMIT');
-    res.json({ success: true, message: 'Setoran berhasil disetujui dan masuk jurnal kas.', data: { id: request.id, cashMovementId: movement.rows[0].id } });
+    res.json({ success: true, message: request.deposit_type === 'SETORAN_HARIAN' ? 'Setoran tunai berhasil disetujui. Setoran non-tunai pada shift ini juga otomatis masuk ke Owner default.' : 'Setoran berhasil disetujui dan masuk jurnal kas.', data: { id: request.id, cashMovementId: movement.rows[0].id } });
   } catch (err: any) { await client.query('ROLLBACK').catch(() => {}); if (err.statusCode) { res.status(err.statusCode).json({ success: false, message: err.message }); return; } next(err); } finally { client.release(); }
 }
 
 export async function rejectDepositRequest(req: Request, res: Response, next: NextFunction): Promise<void> {
+  const client = await pool.connect();
   try {
+    const requestId = String(req.params.id);
     const reason = String(req.body?.reason || '').trim();
     if (reason.length < 3) { res.status(400).json({ success: false, message: 'Alasan penolakan wajib diisi.' }); return; }
-    const result = await pool.query(`UPDATE cash_deposit_requests SET status='REJECTED', approved_by=$1, rejection_reason=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='PENDING' RETURNING id`, [req.user?.id, reason, req.params.id]);
-    if (!result.rows[0]) { res.status(409).json({ success: false, message: 'Pengajuan tidak ditemukan atau sudah diproses.' }); return; }
-    await pool.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_REJECTED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, req.params.id, JSON.stringify({ reason })]);
-    res.json({ success: true, message: 'Pengajuan setoran ditolak.' });
-  } catch (err) { next(err); }
+    await client.query('BEGIN');
+    const result = await client.query(`UPDATE cash_deposit_requests SET status='REJECTED', approved_by=$1, rejection_reason=$2, decided_at=CURRENT_TIMESTAMP WHERE id=$3 AND status='PENDING' AND deposit_type <> 'SETORAN_NON_TUNAI' RETURNING id, shift_id, deposit_type`, [req.user?.id, reason, requestId]);
+    if (!result.rows[0]) { await client.query('ROLLBACK'); res.status(409).json({ success: false, message: 'Pengajuan tidak ditemukan atau sudah diproses.' }); return; }
+    await client.query(`INSERT INTO audit_logs (user_id, action, target_table, target_id, details) VALUES ($1, 'DEPOSIT_REJECTED', 'cash_deposit_requests', $2, $3::jsonb)`, [req.user?.id, requestId, JSON.stringify({ reason })]);
+    if (result.rows[0].deposit_type === 'SETORAN_HARIAN') {
+      await autoRejectNonCashDeposits(client as any, result.rows[0].shift_id, req.user?.id || null, reason, requestId);
+    }
+    await client.query('COMMIT');
+    res.json({ success: true, message: result.rows[0].deposit_type === 'SETORAN_HARIAN' ? 'Pengajuan setoran tunai dan setoran non-tunai pada shift ini ditolak.' : 'Pengajuan setoran ditolak.' });
+  } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); } finally { client.release(); }
 }
 
 export async function getDepositSummary(req: Request, res: Response, next: NextFunction): Promise<void> {

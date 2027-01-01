@@ -25,6 +25,22 @@ export async function ensureShiftAccount(client: PoolClient, shiftId: string): P
   return result.rows[0].id;
 }
 
+export async function ensureNonCashAccount(client: PoolClient, paymentMethod: string): Promise<string> {
+  const method = String(paymentMethod || '').toUpperCase();
+  const isQris = method === 'QRIS';
+  const code = isQris ? 'NONCASH_QRIS' : `NONCASH_${method || 'OTHER'}`;
+  const name = isQris ? 'QRIS Ruang Temu' : `Non-Tunai ${method || 'Lainnya'}`;
+  const accountType = isQris ? 'QRIS' : 'BANK';
+  const result = await client.query(
+    `INSERT INTO cash_accounts (code, name, account_type)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, is_active = TRUE
+     RETURNING id`,
+    [code, name, accountType]
+  );
+  return result.rows[0].id;
+}
+
 export async function getAccountBalance(client: PoolClient, accountId: string): Promise<number> {
   const result = await client.query(
     `SELECT a.opening_balance + COALESCE(SUM(CASE WHEN l.direction = 'IN' THEN l.amount ELSE -l.amount END), 0) AS balance
