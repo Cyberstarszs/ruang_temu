@@ -39,7 +39,7 @@ export async function getCashHouseOverview(req: Request, res: Response, next: Ne
     // Jangan memasukkannya ke total Rumah Kas agar saldo tidak terdistorsi oleh
     // histori kasir lama yang belum dimirror sebagai ledger Rumah Kas.
     const totalBalance = balances
-      .filter((account) => ['HOUSE', 'OWNER', 'BANK', 'QRIS'].includes(account.account_type))
+      .filter((account) => ['HOUSE', 'OWNER', 'BANK'].includes(account.account_type))
       .reduce((sum, account) => sum + Number(account.balance || 0), 0);
     res.json({ success: true, data: { accounts: balances, totalBalance, categories: CATEGORIES, ledger: ledger.rows } });
   } catch (err) { next(err); }
