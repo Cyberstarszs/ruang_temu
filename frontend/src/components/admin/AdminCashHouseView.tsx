@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { NumberInput } from '@/components/ui/number-input';
-import { ArrowDownToLine, ArrowLeftRight, LoaderCircle, RefreshCw, WalletCards } from 'lucide-react';
+import { ArrowDownToLine, ArrowLeftRight, Camera, ImagePlus, LoaderCircle, RefreshCw, WalletCards } from 'lucide-react';
 
 const money = (value: unknown) => `Rp ${Number(value || 0).toLocaleString('id-ID')}`;
 const categories = [
@@ -105,9 +105,15 @@ export function AdminCashHouseView() {
           {entryType === 'CASH_OUT' && <Select value={entryCategory} onValueChange={setEntryCategory}><SelectTrigger className="border-2 border-[#aeb8aa] bg-white"><SelectValue placeholder="Kategori" /></SelectTrigger><SelectContent>{categories.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select>}
           <NumberInput required allowDecimal value={entryAmount} onChange={(e) => setEntryAmount(e.target.value)} placeholder="Nominal" style={{ height: 40, width: '100%', boxSizing: 'border-box', border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
           <input required value={entryDescription} onChange={(e) => setEntryDescription(e.target.value)} placeholder="Keterangan transaksi" style={{ height: 40, border: '1px solid #d1d5db', borderRadius: 8, padding: '0 10px' }} />
-          <label style={{ display: 'grid', gap: 6, color: '#475569', fontSize: 11.5, fontWeight: 700 }}>Bukti foto (wajib, JPG/PNG/WebP maks. 5 MB)
-            <input required type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => setEntryReceipt(event.target.files?.[0] || null)} style={{ fontSize: 12, fontWeight: 500 }} />
-          </label>
+          <div style={{ display: 'grid', gap: 7 }}>
+            <span style={{ color: '#475569', fontSize: 11.5, fontWeight: 700 }}>Bukti foto wajib <span style={{ color: '#94a3b8', fontWeight: 500 }}>· JPG, PNG, atau WebP · maks. 5 MB</span></span>
+            <label htmlFor="cash-entry-receipt" style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 9, minHeight: 48, padding: '0 14px', border: '1.5px solid #aeb8aa', borderRadius: 10, background: entryReceipt ? '#f0fdf4' : '#f8faf8', color: entryReceipt ? '#166534' : '#334155', fontSize: 12.5, fontWeight: 750, cursor: 'pointer', transition: 'background 140ms ease, border-color 140ms ease' }}>
+              {entryReceipt ? <ImagePlus size={17} /> : <Camera size={17} />}
+              <span>{entryReceipt ? 'Ganti bukti foto' : 'Ambil atau pilih bukti foto'}</span>
+              <input id="cash-entry-receipt" required type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={(event) => setEntryReceipt(event.target.files?.[0] || null)} style={{ position: 'absolute', width: 1, height: 1, padding: 0, margin: -1, overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0 }} />
+            </label>
+            {entryReceipt && <span style={{ color: '#64746b', fontSize: 11.5, overflowWrap: 'anywhere' }}>Foto dipilih: {entryReceipt.name}</span>}
+          </div>
           <button type="submit" disabled={saving || loading || !canSubmitEntry} aria-busy={saving} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, padding: '0 16px', border: 0, borderRadius: 10, background: entryType === 'CASH_OUT' ? '#b45309' : '#15803d', color: '#fff', fontWeight: 800, cursor: saving || loading || !canSubmitEntry ? 'not-allowed' : 'pointer', opacity: saving || loading || !canSubmitEntry ? 0.6 : 1, boxShadow: saving || loading || !canSubmitEntry ? 'none' : '0 4px 10px rgba(180, 83, 9, 0.18)', transition: 'opacity 160ms ease, transform 160ms ease, box-shadow 160ms ease' }}>
             {saving ? <LoaderCircle size={16} className="animate-spin" /> : <ArrowDownToLine size={16} />}
             {saving ? 'Menyimpan...' : entryType === 'CASH_OUT' ? 'Simpan Kas Keluar' : 'Simpan Kas Masuk'}
