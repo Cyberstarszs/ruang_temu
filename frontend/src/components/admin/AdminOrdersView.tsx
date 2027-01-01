@@ -79,6 +79,7 @@ export function AdminOrdersView() {
     totalCashOutMovements: number;
     netCashFlow: number;
   } | null>(null);
+  const [depositRequests, setDepositRequests] = useState<any[]>([]);
 
   // Filter States: Default tanggal adalah hari ini (Asia/Jakarta)
   const [dateRange, setDateRange] = useState<DateRange>(() => {
@@ -150,6 +151,20 @@ export function AdminOrdersView() {
       isMounted = false;
     };
   }, [dateRange.from, dateRange.to, cashierFilter]);
+
+  useEffect(() => {
+    let isMounted = true;
+    api.shifts.getDepositRequests()
+      .then((res) => {
+        if (isMounted && res.success) setDepositRequests(res.data || []);
+      })
+      .catch(() => {
+        if (isMounted) setDepositRequests([]);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [dateRange.from, dateRange.to]);
 
   // Floating Popover for multi-item menu details
   const [popover, setPopover] = useState<{
@@ -536,6 +551,28 @@ export function AdminOrdersView() {
     }
     return stats;
   }, [serverSummary, localPaidOrders, orders, cashierFilter]);
+
+  const nonCashDepositSummary = useMemo(() => {
+    const inRange = depositRequests.filter((request) => {
+      if (request.deposit_type !== 'SETORAN_NON_TUNAI') return false;
+      const requestDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(request.created_at));
+      return (!dateRange.from || requestDate >= dateRange.from) && (!dateRange.to || requestDate <= dateRange.to);
+    });
+    return inRange.reduce(
+      (summary, request) => {
+        const amount = Number(request.amount || 0);
+        if (request.status === 'APPROVED') {
+          summary.approvedAmount += amount;
+          summary.approvedCount += 1;
+        } else if (request.status === 'PENDING') {
+          summary.pendingAmount += amount;
+          summary.pendingCount += 1;
+        }
+        return summary;
+      },
+      { approvedAmount: 0, approvedCount: 0, pendingAmount: 0, pendingCount: 0 },
+    );
+  }, [depositRequests, dateRange.from, dateRange.to]);
 
   const cashierReportSummary = useMemo(() => {
     if (cashierFilter === 'ALL') return { paidCount: paidOrders.length, revenue: totalRevenue };
@@ -1007,6 +1044,26 @@ export function AdminOrdersView() {
             </b>
             <span style={{ fontSize: '11px', color: '#4d7c5a', fontWeight: 600 }}>
               Penjualan tunai + kas masuk − pengeluaran/setoran
+            </span>
+          </div>
+          <div
+            style={{
+              textAlign: 'left',
+              padding: '10px 12px',
+              borderRadius: '10px',
+              border: '1.5px solid #2563eb',
+              background: '#eff6ff',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '3px',
+            }}
+          >
+            <span style={{ fontSize: '11px', fontWeight: 700, color: '#2563eb' }}>Non-Tunai Disetorkan</span>
+            <b style={{ fontSize: '14.5px', color: '#1d4ed8' }}>
+              Rp {nonCashDepositSummary.approvedAmount.toLocaleString('id-ID')}
+            </b>
+            <span style={{ fontSize: '11px', color: '#1e40af', fontWeight: 600 }}>
+              {nonCashDepositSummary.approvedCount} pengajuan disetujui · Pending Rp {nonCashDepositSummary.pendingAmount.toLocaleString('id-ID')}
             </span>
           </div>
         </div>
