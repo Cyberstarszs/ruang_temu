@@ -78,6 +78,9 @@ interface PaymentModalProps {
   orderNote?: string;
   orderType?: string;
   tableNumber?: string | null;
+  ignoreStockEnabled: boolean;
+  stockOverrideToken: string | null;
+  onRequireOwnerReauth: () => void;
 }
 
 export function PaymentModal({
@@ -88,6 +91,9 @@ export function PaymentModal({
   orderNote,
   orderType,
   tableNumber,
+  ignoreStockEnabled,
+  stockOverrideToken,
+  onRequireOwnerReauth,
 }: PaymentModalProps) {
   const [method, setMethod] = useState<'CASH' | 'QRIS' | 'DEBIT_CARD' | 'BANK_TRANSFER' | 'SPLIT'>('CASH');
   const [cashReceived, setCashReceived] = useState<number>(Math.ceil(grandTotal / 10000) * 10000 || grandTotal);
@@ -106,6 +112,9 @@ export function PaymentModal({
   const [qrisCountdownSec, setQrisCountdownSec] = useState(0);
   const [allowManualQrisConfirm, setAllowManualQrisConfirm] = useState(false);
   const [qrisDynamicEnabled, setQrisDynamicEnabled] = useState(true);
+  const [stockOverrideValidated, setStockOverrideValidated] = useState(false);
+  const [stockOverrideValidating, setStockOverrideValidating] = useState(false);
+  const canUseQrisWithStockOverride = !ignoreStockEnabled || stockOverrideValidated;
   const autoCompletedRef = useRef(false);
   const activeIntentIdRef = useRef<string | null>(null);
 
@@ -144,6 +153,39 @@ export function PaymentModal({
       : method === 'SPLIT' && isSplitValid && normalizedSplitQris > 0
       ? normalizedSplitQris
       : 0;
+
+  useEffect(() => {
+    if (activeQrisAmount <= 0 || !ignoreStockEnabled) {
+      setStockOverrideValidated(!ignoreStockEnabled || activeQrisAmount <= 0);
+      setStockOverrideValidating(false);
+      return;
+    }
+    let active = true;
+    setStockOverrideValidated(false);
+    setStockOverrideValidating(true);
+    if (!stockOverrideToken) {
+      setStockOverrideValidating(false);
+      setQrisError('Otorisasi Abaikan Stok tidak tersedia. Minta otorisasi Owner ulang sebelum pembayaran QRIS.');
+      onRequireOwnerReauth();
+      return;
+    }
+    api.qris.validateStockOverride(stockOverrideToken)
+      .then((res) => {
+        if (!active) return;
+        setStockOverrideValidated(res.success);
+        if (!res.success) {
+          setQrisError(res.message || 'Otorisasi Owner perlu diperbarui sebelum membuat QRIS.');
+          onRequireOwnerReauth();
+        }
+      })
+      .catch((err: any) => {
+        if (!active) return;
+        setQrisError(err.message || 'Gagal memeriksa otorisasi Owner sebelum membuat QRIS.');
+        if (err.statusCode === 403 || err.statusCode === 409) onRequireOwnerReauth();
+      })
+      .finally(() => { if (active) setStockOverrideValidating(false); });
+    return () => { active = false; };
+  }, [activeQrisAmount, ignoreStockEnabled, stockOverrideToken, onRequireOwnerReauth]);
 
   const generateQrisIntent = useCallback(async (targetAmount: number) => {
     if (targetAmount <= 0 || !qrisDynamicEnabled) return;
@@ -205,6 +247,11 @@ export function PaymentModal({
     };
 
     try {
+      if (ignoreStockEnabled) {
+        if (!stockOverrideToken) throw { statusCode: 403, message: 'Otorisasi Abaikan Stok tidak tersedia. Minta otorisasi Owner ulang.' };
+        const validation = await api.qris.validateStockOverride(stockOverrideToken);
+        if (!validation.success) throw { statusCode: 409, message: validation.message || 'Otorisasi Owner perlu diperbarui.' };
+      }
       let data: QrisIntentState;
       if (!isOnline) {
         data = await buildLocalOfflineIntent();
@@ -216,6 +263,7 @@ export function PaymentModal({
           }
           data = res.data;
         } catch (err: any) {
+          if (err.statusCode === 403 || err.statusCode === 409) onRequireOwnerReauth();
           if (isNetworkOrServerDownError(err)) {
             data = await buildLocalOfflineIntent();
           } else {
@@ -237,12 +285,13 @@ export function PaymentModal({
       const diffSec = Math.max(0, Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
       setQrisCountdownSec(diffSec);
     } catch (err: any) {
+      if (err.statusCode === 403 || err.statusCode === 409) onRequireOwnerReauth();
       setQrisError(err.message || 'Gagal membuat QRIS dinamis.');
       setQrisIntent(null);
     } finally {
       setQrisLoading(false);
     }
-  }, [isOnline, qrisDynamicEnabled]);
+  }, [isOnline, qrisDynamicEnabled, ignoreStockEnabled, stockOverrideToken, onRequireOwnerReauth]);
 
   useEffect(() => {
     return () => {
@@ -254,7 +303,7 @@ export function PaymentModal({
   }, []);
 
   useEffect(() => {
-    if (activeQrisAmount <= 0 || !qrisDynamicEnabled) {
+    if (activeQrisAmount <= 0 || !qrisDynamicEnabled || (ignoreStockEnabled && !stockOverrideValidated)) {
       if (activeIntentIdRef.current && !activeIntentIdRef.current.startsWith('LOCAL-QRIS-')) {
         api.qris.cancelIntent(activeIntentIdRef.current).catch(() => {});
         activeIntentIdRef.current = null;
@@ -270,7 +319,7 @@ export function PaymentModal({
     }, delayMs);
 
     return () => clearTimeout(timer);
-  }, [method, activeQrisAmount, generateQrisIntent, qrisDynamicEnabled]);
+  }, [method, activeQrisAmount, generateQrisIntent, qrisDynamicEnabled, ignoreStockEnabled, stockOverrideValidated]);
 
   useEffect(() => {
     if (!socket) return;
@@ -384,6 +433,10 @@ export function PaymentModal({
     async (overrideRef?: string) => {
       setErrorMessage('');
       const isQrisPayment = method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0);
+      if (isQrisPayment && ignoreStockEnabled && !stockOverrideValidated) {
+        setErrorMessage('Otorisasi Owner belum tervalidasi. QRIS belum dapat digunakan.');
+        return;
+      }
       if (qrisDynamicEnabled && isQrisPayment && qrisIntent?.status !== 'PAID' && allowManualQrisConfirm && !qrisIntent) {
         setErrorMessage('QRIS belum berhasil dibuat oleh server. Perbaiki koneksi atau pengaturan sebelum mengonfirmasi pembayaran.');
         return;
@@ -487,6 +540,8 @@ export function PaymentModal({
       qrisIntent,
       allowManualQrisConfirm,
       qrisDynamicEnabled,
+      ignoreStockEnabled,
+      stockOverrideValidated,
       onProcessPayment,
     ]
   );
@@ -872,7 +927,12 @@ export function PaymentModal({
             </div>
           )}
 
-          {method === 'QRIS' && !qrisDynamicEnabled && (
+          {method === 'QRIS' && !qrisDynamicEnabled && !canUseQrisWithStockOverride && (
+            <div style={{ padding: '18px 12px', borderRadius: '8px', backgroundColor: '#fffbeb', color: '#92400e', fontSize: '12.5px', textAlign: 'center' }}>
+              {stockOverrideValidating ? 'Memeriksa otorisasi Owner sebelum menampilkan QRIS...' : qrisError || 'Otorisasi Owner perlu diperbarui sebelum QRIS ditampilkan.'}
+            </div>
+          )}
+          {method === 'QRIS' && !qrisDynamicEnabled && canUseQrisWithStockOverride && (
             <div style={{ padding: '14px 12px', borderRadius: '8px', backgroundColor: '#f6f8f5', color: '#374151', fontSize: '12.5px', textAlign: 'center' }}>
               <img
                 src="/ruang-temu-qris-static.jpeg"
@@ -1129,6 +1189,7 @@ export function PaymentModal({
             disabled={
               isSubmitting ||
               (method === 'CASH' && cashReceived < grandTotal) ||
+              ((method === 'QRIS' || (method === 'SPLIT' && normalizedSplitQris > 0)) && !canUseQrisWithStockOverride) ||
               (method === 'QRIS' && qrisDynamicEnabled && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent)) ||
               (method === 'SPLIT' && (!isSplitValid || (qrisDynamicEnabled && normalizedSplitQris > 0 && qrisIntent?.status !== 'PAID' && (!allowManualQrisConfirm || !qrisIntent))))
             }

@@ -7,6 +7,7 @@ import {
   getQrisLogs,
   receiveBankNotification,
   simulateBankNotification,
+  validateStockOverrideForQris,
 } from './qrisController';
 
 const router = Router();
@@ -18,6 +19,7 @@ router.all('/notify', receiveBankNotification);
 router.use(requireAuth, requireRoles('OWNER', 'CASHIER'));
 
 router.post('/intent', createQrisIntent);
+router.post('/validate-stock-override', validateStockOverrideForQris);
 router.get('/intent/:id', getQrisIntentStatus);
 router.post('/intent/:id/cancel', cancelQrisIntent);
 router.get('/logs', getQrisLogs);

@@ -211,6 +211,18 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
     setTimeout(() => setToastMessage(''), 2500);
   };
 
+  const requireStockOverrideReauthorization = useCallback(() => {
+    setIgnoreStockEnabled(false);
+    setStockOverrideToken(null);
+    setPaymentModalOpen(false);
+    try {
+      localStorage.setItem('ruang_temu_ignore_stock_mode', 'false');
+      localStorage.removeItem('ruang_temu_stock_override_token');
+    } catch {}
+    setToastMessage('Otorisasi Abaikan Stok perlu diperbarui. Aktifkan kembali dan minta persetujuan Owner sebelum membuat QRIS.');
+    setTimeout(() => setToastMessage(''), 5000);
+  }, []);
+
   const validateOrderDetails = (intent: 'payment' | 'split' = 'payment') => {
     if (orderType === 'TAKEAWAY') {
       if (takeawayName.trim()) return true;
@@ -1289,6 +1301,9 @@ export function PosScreen({ onSwitchToAdmin }: PosScreenProps = {}) {
           grandTotal={grandTotal}
           onClose={() => setPaymentModalOpen(false)}
           onProcessPayment={handleProcessPayment}
+          ignoreStockEnabled={ignoreStockEnabled}
+          stockOverrideToken={stockOverrideToken}
+          onRequireOwnerReauth={requireStockOverrideReauthorization}
           claimedDownPayment={claimedDownPayment}
           orderNote={orderNote}
           orderType={orderType}

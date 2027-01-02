@@ -1055,6 +1055,10 @@ export const api = {
 
   // Dynamic QRIS & Bank Notification Listener
   qris: {
+    validateStockOverride: (stockOverrideToken: string) =>
+      request<{ success: boolean; data: { remainingSeconds: number }; message?: string }>('/qris/validate-stock-override', {
+        method: 'POST', body: JSON.stringify({ stockOverrideToken }),
+      }),
     createIntent: (payload: { amount: number; shiftId?: string | null }) =>
       request<{
         success: boolean;

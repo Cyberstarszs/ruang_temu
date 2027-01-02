@@ -1,5 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
+import jwt from 'jsonwebtoken';
 import { pool } from '../../config/database';
+import { getJwtSecret } from '../../middlewares/auth';
 import { emitToClients, safeTokenEqual } from '../../services/websocketService';
 import {
   DEFAULT_QRIS_STATIC,
@@ -8,6 +10,30 @@ import {
   parseBankNotification,
   toDynamicQris,
 } from '../../utils/qrisEngine';
+
+export async function validateStockOverrideForQris(req: Request, res: Response): Promise<void> {
+  const token = typeof req.body?.stockOverrideToken === 'string' ? req.body.stockOverrideToken : '';
+  try {
+    const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as { sub?: string; purpose?: string; exp?: number };
+    if (decoded.purpose !== 'STOCK_OVERRIDE' || !decoded.sub || !decoded.exp) {
+      res.status(403).json({ success: false, message: 'Otorisasi Abaikan Stok tidak valid. Minta otorisasi Owner ulang.' });
+      return;
+    }
+    const owner = await pool.query(`SELECT id FROM users WHERE id=$1 AND role='OWNER' AND is_active=TRUE`, [decoded.sub]);
+    if (!owner.rows[0]) {
+      res.status(403).json({ success: false, message: 'Owner yang memberi otorisasi sudah tidak aktif. Minta otorisasi ulang.' });
+      return;
+    }
+    const remainingSeconds = decoded.exp - Math.floor(Date.now() / 1000);
+    if (remainingSeconds < 15 * 60) {
+      res.status(409).json({ success: false, message: 'Otorisasi Abaikan Stok akan segera kedaluwarsa. Minta otorisasi Owner ulang sebelum QRIS dibuat.', data: { remainingSeconds } });
+      return;
+    }
+    res.json({ success: true, data: { remainingSeconds } });
+  } catch {
+    res.status(403).json({ success: false, message: 'Otorisasi Abaikan Stok sudah kedaluwarsa atau tidak valid. Minta otorisasi Owner ulang.' });
+  }
+}
 
 async function getQrisConfig() {
   const res = await pool.query(
